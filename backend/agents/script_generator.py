@@ -3123,6 +3123,9 @@ def _generate(state: QAState, pages: dict, cases: list[dict], save, rejected: li
             for c in cases:
                 if c.get("my_test") and c["id"] in gone:
                     kept.append(dict(c, kind="mine", ai=False, files=[], tests=[],
+                                     completed_design={key: c[key] for key in
+                                         ("steps", "expected", "pages", "guest", "test_data", "type", "priority",
+                                          "assertions", "preconditions") if key in c} if c.get("requirement_test") else {},
                                      skip_reason=(("Blocked: " if c.get("blocked_by_provider") else "Design failed: ")
                                                   + (c.get("design_error") or why or "no validated script")[:350]
                                                   if c.get("requirement_test") else

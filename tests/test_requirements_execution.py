@@ -553,3 +553,20 @@ def test_module_launcher_serves_the_registry_used_by_jira(monkeypatch):
         runpy.run_path(server.__file__, run_name="__main__")
     assert exit_info.value.code == 0
     assert served == [server.app]
+
+
+def test_missing_case_is_idempotent_reviewable_and_scoped(api):
+    path = "/api/requirements/items/jira-main/QPL-2/test-cases?draft_missing=true"
+    out = api.client.post(path, headers=api.H)
+    assert out.status_code == 200, out.text
+    case = out.json()["test_cases"][0]
+    assert case["status"] == "awaiting_approval" and case["source_id"] == "QPL-2"
+    assert api.client.post(path, headers=api.H).json()["created"] == []
+    route = "/api/requirements/test-cases/" + case["id"]
+    assert api.client.put(route, json={"expected": "The catalog is visible"}, headers=api.H).status_code == 200
+    assert api.client.post(route+"/approve", headers=api.H).json()["test_case"]["status"] == "approved"
+    payload = {"strategy": "requirements", "scope": {"all_approved": True, "requirements": ["QPL-2"]},
+               "target": {"url": "https://shop.example/", "authorized": True}}
+    assert api.client.post("/api/requirements/executions/preflight", json=payload, headers=api.H).json()["case_ids"] == [case["id"]]
+    payload["scope"]["requirements"] = ["QPL-77"]
+    assert api.client.post("/api/requirements/executions/preflight", json=payload, headers=api.H).json()["case_ids"] == []

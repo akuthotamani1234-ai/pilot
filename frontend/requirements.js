@@ -1266,17 +1266,17 @@
       c.test_data_needs.length ? h("div", { class: "rq-issue" }, h("b", { text: "Needs test data: " }), c.test_data_needs.join("; "), " (entered in the Execution Center, never invented).") : null,
       h("dl", { class: "rq-kv" }, h("dt", { text: "Requirement" }), h("dd", { text: `${c.requirement_id} — ${c.requirement_title}` }),
         h("dt", { text: "Criteria" }), h("dd", { text: c.criterion_ids.join(", ") }), h("dt", { text: "Source" }),
-        h("dd", { text: `${c.source_id} version ${c.source_version}` }), h("dt", { text: "Approved idea" }),
-        h("dd", { text: `${c.suggestion_id} by ${c.reviewer || "—"}${c.edited_by ? ` (edited by ${c.edited_by})` : ""}` }),
-        h("dt", { text: "Expected basis" }), h("dd", { text: c.expected_basis === "explicit" ? "quoted from the requirement" : "inferred (not stated in the requirement)" })),
+        h("dd", { text: `${c.source_id} version ${c.source_version}` }), h("dt", { text: c.origin === "source_draft" ? "Draft source" : "Approved idea" }),
+        h("dd", { text: c.origin === "source_draft" ? "Imported Jira issue" : `${c.suggestion_id} by ${c.reviewer || "—"}${c.edited_by ? ` (edited by ${c.edited_by})` : ""}` }),
+        h("dt", { text: "Expected basis" }), h("dd", { text: c.expected_basis === "needs_review" ? "Enter the observable expected result in Edit test case." : c.expected_basis === "reviewed" ? "Confirmed by the reviewer" : c.expected_basis === "explicit" ? "quoted from the requirement" : "inferred (not stated in the requirement)" })),
       h("h3", { class: "rq-sub", text: "Preconditions" }), h("ul", { class: "rq-list" }, (c.preconditions.length ? c.preconditions : ["—"]).map((x) => h("li", { text: x }))),
       h("h3", { class: "rq-sub", text: "Steps" }), h("ol", { class: "rq-list" }, c.steps.map((x) => h("li", { text: x }))),
       h("h3", { class: "rq-sub", text: "Expected result" }), h("p", { text: c.expected }),
       h("h3", { class: "rq-sub", text: "Checks" }), h("ul", { class: "rq-list" }, c.assertions.map((x) => h("li", { text: x }))),
       h("h3", { class: "rq-sub", text: "Requirement evidence" }), c.evidence.map((ev) => h("blockquote", { class: "rq-quote", text: `${ev.source} v${ev.version} (${ev.locator}): ${ev.quote}` })),
       c.status === "awaiting_approval" && S.caps.can_review ? h("div", { class: "rq-row" }, h("button", { class: "primary", type: "button", text: "Approve this version",
-        onclick: async () => { try { await api(`/test-cases/${encodeURIComponent(id)}/approve`, { method: "POST" }); tcDetail(id); tcList(); } catch (err) { banner(err.message); } } })) : null,
-      editable ? h("details", {}, h("summary", { text: "Edit test case" }), form) : null,
+        onclick: async () => { try { await api(`/test-cases/${encodeURIComponent(id)}/approve`, { method: "POST" }); tcDetail(id); tcList(); if (S.view === "execution") refreshCaseCoverage(); } catch (err) { banner(err.message); } } })) : null,
+      editable ? h("details", { open: c.origin === "source_draft" && !c.expected }, h("summary", { text: "Edit test case" }), form) : null,
       h("h3", { class: "rq-sub", text: `Results (${d.results.length})` }),
       d.results.length ? h("ul", { class: "rq-audit" }, d.results.map((r) => h("li", {}, h("time", { text: when(r.at) }), resultBadge(r.status),
         h("span", { text: resultDetail(r) }), ...evidenceLinks(r)))) : h("p", { class: "small", text: "Not run yet." }),
@@ -1395,14 +1395,44 @@
     const scope = document.querySelector(`input[name=exScope][value=${S.presetScope || "selected"}]`);
     if (scope) scope.checked = true;
     if (S.presetScope && S.presetScope !== "selected") $("exAdvanced").open = true;
-    S.caseCriteria = [];
-    try {
-      if (X.selected.size) {
-        const data = await api("/test-cases");
-        S.caseCriteria = [...new Set(data.test_cases.filter(c => X.selected.has(c.id)).flatMap(c => c.criterion_ids))];
-      }
-    } catch (err) { /* (shown without criteria) */ }
+    await refreshCaseCoverage();
     tcCount(); execSummary(); resolveTarget(); exList(); aiProviders();
+  }
+  async function refreshCaseCoverage() {
+    const box = $("xcCoverage"), keys = draftReqs();
+    S.approvedScopeIds = [];
+    box.replaceChildren();
+    S.caseCriteria = [];
+
+    try {
+      const { test_cases: cases } = await api("/test-cases");
+      S.approvedScopeIds = cases.filter(c => runnable(c) && (!keys.length || keys.includes(c.requirement_id))).map(c => c.id);
+      S.caseCriteria = [...new Set(cases.filter(c => X.selected.has(c.id)).flatMap(c => c.criterion_ids))];
+      const missing = [], rows = [];
+      for (const key of keys) {
+        const own = cases.filter(c => c.requirement_id === key);
+        const drafts = own.filter(c => c.status === "awaiting_approval");
+        if (!own.length) missing.push(key);
+        rows.push(h("li", {}, h("b", { text: key }), " · ", own.length ?
+          `${own.filter(runnable).length} approved of ${own.length}` : "No test cases",
+          ...drafts.map(c => h("button", { type: "button", class: "secondary", text: `Review ${c.id}`,
+            onclick: () => tcDetail(c.id).catch(err => banner(err.message)) }))));
+      }
+      if (!keys.length) return;
+      box.append(h("h3", { text: "Test cases by selected requirement" }), h("ul", { class: "rq-list" }, rows));
+      if (missing.length) box.append(h("button", { type: "button", class: "secondary", id: "xcGenerateMissing",
+        text: `Generate missing test cases (${missing.length})`, onclick: async event => {
+          event.currentTarget.disabled = true;
+          try {
+            const conns = await connOf(missing);
+            for (const key of missing) {
+              if (!conns[key]) throw new Error(`${key} is unavailable in the imported Jira workspace.`);
+              await api(`/items/${encodeURIComponent(conns[key])}/${encodeURIComponent(key)}/test-cases?draft_missing=true`, { method: "POST" });
+            }
+          } catch (error) { banner(error.message); }
+          await refreshCaseCoverage(); execSummary();
+        } }));
+    } catch (error) { box.textContent = error.message; }
   }
   document.querySelectorAll("input[name=exStrategy]").forEach((r) => r.addEventListener("change", () => {
     execSummary(); if (WF.draft) saveDraft({ strategy: r.value });
@@ -1415,7 +1445,7 @@
     const mode = document.querySelector("input[name=exScope]:checked").value;
     const selected = [...X.selected];
     const scope = { selected: { test_case_ids: selected }, requirements: { requirements: list($("exReqs").value).map((x) => x.toUpperCase()) },
-      all_approved: { all_approved: true }, failed: { failed: true }, impacted: { impacted: true }, regression: { regression: true },
+      all_approved: { all_approved: true, requirements: draftReqs() }, failed: { failed: true }, impacted: { impacted: true }, regression: { regression: true },
       epic: { epic: $("exEpic").value.trim().toUpperCase() } }[mode];
     const url = $("exUrl").value.trim();
     const android = $("xcApp").value === "android", androidApp = android && $("exAndMode").value === "installed";
@@ -1435,12 +1465,6 @@
     if (submit.disabled) return;
     submit.disabled = true;
     try {
-      if (!androidApp && !apiRun && !iosRun) {
-        out.textContent = "Checking the website…";
-        let reach;
-        try { reach = await checkTarget(); } catch (err) { return fail(err.message); }
-        if (!reach || !reach.ok) return fail(`The website could not be used: ${reach ? reach.message : "no answer"} Your selection is kept: correct the address and run again.`);
-      }
       const projects = TG.projects || [];
       const target = { type: $("xcApp").value, url, authorized: true, environment: $("exEnv").value,
         test_username: $("exUser").value.trim(), test_password: $("exPass").value, llm_provider: $("exAi").value, llm_model: $("exModel").value.trim(),
@@ -2020,10 +2044,12 @@
   }
   $("tgCheck").addEventListener("click", () => checkTarget().catch((e) => { $("tgCheckOut").textContent = e.message; }));
   $("exEnv").addEventListener("change", () => { if (WF.draft) saveDraft({ environment: $("exEnv").value, target_url: "" }).then(() => resolveTarget()); });
+  document.querySelectorAll("input[name=exScope]").forEach(r => r.addEventListener("change", execSummary));
   function execSummary() {
-    const reqs = draftReqs(), cases = draftCases();
+    const reqs = draftReqs(), selected = draftCases();
+    const cases = document.querySelector("input[name=exScope]:checked")?.value === "all_approved" ? (S.approvedScopeIds || []) : selected;
     const strategy = document.querySelector("input[name=exStrategy]:checked").value;
-    $("exSelCount").textContent = cases.length;
+    $("exSelCount").textContent = selected.length;
     $("xcSummary").replaceChildren(...kids(
       strategy === "autonomous" ? h("p", { class: "small", text: "Autonomous testing: no Jira requirement is needed. Qpilot explores the application (website, app or API) and tests what it finds." })
         : [h("span", { class: "small", text: "Requirements:" }), reqs.length ? reqs.map((k) => h("span", { class: "rq-chip", text: k })) : h("a", { href: "#explorer", text: "choose requirements" }),
@@ -2130,8 +2156,8 @@
         $("livePause").replaceChildren(h("div", { class: "rq-issue", role: "alert" }, h("b", { text: "Interrupted — " }),
           `${bdone} of ${bs.length} batches completed. `,
           ex.provider_failure ? h("p", { text: ex.provider_failure }) : null,
-          ex.login_outcome === "invalid_credentials" ? h("p", { text: "The website rejected the test account. Check the username and password before resuming." }) : null,
-          ex.login_outcome === "invalid_credentials" ? h("label", { class: "small" }, "Test username",
+          (ex.login_outcome || d.archived?.login_outcome) === "invalid_credentials" ? h("p", { text: "The website rejected the test account. Check the username and password before resuming." }) : null,
+          (ex.login_outcome || d.archived?.login_outcome) === "invalid_credentials" ? h("label", { class: "small" }, "Test username",
             h("input", { id: "resumeUser", value: t.test_username || "", autocomplete: "off" })) : null,
           h("label", { for: "resumePass", class: "small", text: "Test password (never stored)" }), h("input", { id: "resumePass", type: "password", autocomplete: "off" }),
           h("label", { for: "resumeKey", class: "small" }, "Provider API key (optional)",
@@ -2179,10 +2205,19 @@
       } else
       $("lvCases").replaceChildren(h("ul", { class: "rq-audit" }, [...ex.case_ids, ...Object.keys(excluded)].map((c) => h("li", {}, h("b", { text: c }),
         byCase[c] ? resultBadge(byCase[c].status) : excluded[c] ? badge(excluded[c], "warn") : badge(!running ? "—" : LV.steps?.[c] ? LV.steps[c] : testing ? "awaiting individual result" : `waiting (${live.current || "starting"})`, "info"),
+        Number.isInteger(byCase[c]?.checks) ? h("span", { class: "small", text: `${byCase[c].checks} recorded assertions` }) : null,
         byCase[c] && (byCase[c].actual || byCase[c].reason) ? h("span", { class: "small", text: resultDetail(byCase[c]) }) : null))));
       $("lvSearch").hidden = !ex.case_ids.length;
       filterScenarios();
       if (LV.job && /^\d+$/.test(String(LV.job))) retryEvidence = await liveRun(LV.job, running);
+      if (!job && d.archived) {
+        const a = d.archived;
+        if (a.image) $("lvScreens").replaceChildren(h("figure", {}, h("img", { src: a.image, alt: "Recorded browser capture" }),
+          h("figcaption", { text: "Recorded browser capture" })));
+        if (a.agents.length) $("lvAgents").replaceChildren(h("ul", {}, a.agents.map(agent =>
+          h("li", { text: `${agent.name} · ${agent.status}` }))));
+        if (a.events.length) $("lvLog").replaceChildren(...a.events.map(e => h("li", { text: `${e.worker} · ${e.text} (${e.status})` })));
+      }
       if (ex.provider_failure) {
         if (!$("lvScreens").querySelector("figure")) {
           $("lvScreens").replaceChildren(h("p", { class: "small", text: "The browser did not publish a live frame." }));

@@ -163,6 +163,41 @@ def instruction(case: dict) -> str:
     return " ".join(parts)
 
 
+def draft_missing(db, tenant: str, requirement_id: str, source_row: dict, actor: str) -> dict:
+    """Draft from the imported source when no case exists. Human review supplies any missing oracle."""
+    source = source_row["source"]
+    if not source_row["present"]:
+        raise ValueError("This source is no longer visible in Jira.")
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        existing = list_cases(db, tenant, requirement_id)
+        if existing:
+            return {"created": [], "test_cases": existing}
+        content = source_row["content"]
+        description = str(content.get("description") or "").strip()
+        criterion = str(content.get("acceptance_criteria") or "").strip()
+        text = criterion or description or source.title
+        from ..objective import checkout_only, destructive, needs_payment_sandbox
+        demo, sandbox = checkout_only(text), needs_payment_sandbox(text)
+        risk = destructive(text)
+        case = dict(id=f"TC-{requirement_id}-1", tenant_id=tenant, requirement_id=requirement_id,
+                    connection_id=source.connection_id, source_key=source.key, source_kind=source.kind.value,
+                    source_id=source.source_id, source_version=source.version, source_versions={source.key: source.version},
+                    requirement_title=source.title, title=source.title, steps=[line for line in text.splitlines() if line],
+                    expected=criterion, expected_basis="explicit" if criterion else "needs_review",
+                    criterion_ids=[], preconditions=[], assertions=[], test_data_needs=[], reviewer="", edited_by="",
+                    suggestion_id="", suggestion_fingerprint="source-draft", approval_id="", origin="source_draft",
+                    evidence=[dict(source=source.source_id, version=source.version, url=source.url,
+                                   locator="acceptance criteria" if criterion else "description" if description else "title",
+                                   quote=text[:2000])], work_item=content.get("type", ""), kind="positive", basis="inferred",
+                    platform="web", automation="pending", priority="medium", demo_checkout=demo, payment_sandbox=sandbox,
+                    blocked_reason=f"Protected action: {risk}" if risk and not (demo or sandbox) else "",
+                    version=1, status="awaiting_approval", created_at=_now(), approved_at="")
+        case["fingerprint"] = _content_fp(case)
+        _save(db, tenant, case, f"drafted from imported source by {actor}")
+    return {"created": [case["id"]], "test_cases": [case]}
+
+
 def generate(db, tenant: str, requirement_id: str, *, actor: str = "system", audit_db=None) -> dict:
     """Accepted scenarios of a requirement's current analysis -> stored executable test cases."""
     analysis = store.get_analysis(db, tenant, requirement_id)
@@ -244,7 +279,7 @@ def generate(db, tenant: str, requirement_id: str, *, actor: str = "system", aud
               f"approved scenario {s.id} (reviewed by {case['reviewer'] or 'unknown'})")
         out["updated" if old else "created"].append(case["id"])
     for fp, old in existing.items():  # (scenarios no longer accepted, or gone with a changed requirement)
-        if fp not in seen and old["status"] != "stale":
+        if fp not in seen and old["status"] != "stale" and old.get("origin") != "source_draft":
             old.update(status="stale", stale_reason="its scenario is no longer accepted in the current analysis")
             _save(db, tenant, old, "stale: scenario no longer accepted")
             out["stale"].append(old["id"])
@@ -298,6 +333,12 @@ def approve_case(db, tenant: str, case_id: str, reviewer: str) -> dict:
         raise LookupError(case_id)
     if case["status"] not in ("awaiting_approval", "requires_review"):
         raise ValueError(f"{case_id} is {case['status']}, not waiting for approval")
+    if case.get("origin") == "source_draft" and (not case.get("expected", "").strip() or not any(
+            step.strip() for step in case.get("steps", []))):
+        raise ValueError("Review the steps and enter an observable expected result before approving this draft.")
+    if case.get("origin") == "source_draft":
+        case["expected_basis"] = "reviewed"
+        case["automation"] = "manual" if case.get("blocked_reason") else "automated"
     case.update(status="blocked" if case.get("blocked_reason") else "approved", reviewer=reviewer,
                 approved_at=_now())
     _save(db, tenant, case, f"approved by {reviewer}")
@@ -368,6 +409,10 @@ def tests_for_execution(db, tenant: str, ex: dict) -> list[dict]:
     tests = _tests_for(cases, by_id, ex.get("prerequisites") or {})
     if (ex["target"].get("type") or "web") == "web":
         _attach_automation(db, tenant, by_id, ex["target"], tests)
+        for test in tests:
+            design = (ex.get("resume_designs") or {}).get(test["tc"])
+            if design and not test.get("automation"):
+                test["resume_design"] = design
     return tests
 
 
@@ -720,7 +765,13 @@ def collect(db, tenant: str, execution_id: str, run_dir: Path, run_status: str =
         if not Path(run_dir).is_dir():
             result["run_folder"] = ""
         rec = by_tc.get(cid) or {}
-        result["designed"] = bool(rec.get("tests") or result["status"] in ("Passed", "Failed", "Flaky", "Requires review"))
+        if rec.get("kind") == "flow" or rec.get("completed_design"):
+            design = rec.get("completed_design") or rec
+            if design.get("steps") and design.get("expected"):
+                ex.setdefault("resume_designs", {})[cid] = {key: design[key] for key in
+                    ("steps", "expected", "pages", "guest", "test_data", "type", "priority", "assertions", "preconditions")
+                    if key in design}
+        result["designed"] = bool(cid in (ex.get("resume_designs") or {}) or rec.get("tests") or result["status"] in ("Passed", "Failed", "Flaky", "Requires review"))
         if result["status"] not in ("Passed", "Failed", "Flaky", "Requires review"):
             result.update(_nonexecution(result, rec))
         if rec.get("automation_source"):

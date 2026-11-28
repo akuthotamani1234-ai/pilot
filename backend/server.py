@@ -5372,9 +5372,7 @@ def main() -> None:
         if state == "free":
             print("Replaced the UI that was already open (now running the latest version).")
         else:
-            old = port
-            port = next((p for p in range(port + 1, port + 20) if not _port_in_use(p)), port + 20)
-            print(f"Port {old} is used by another program (or an old UI window - you can close it). Using port {port}.")
+            raise SystemExit(f"Port {port} is occupied. Close the existing application or explicitly set UI_PORT.")
     url = f"http://127.0.0.1:{port}"
     print(f"\n  Qpilot UI running at {url}   (close this window to stop it)\n")
     if _schedules():

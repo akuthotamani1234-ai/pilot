@@ -14,6 +14,7 @@ Each problem has a message and a recovery action; 'blocking' problems stop the r
 """
 from __future__ import annotations
 
+import hashlib
 import os
 import threading
 import time
@@ -50,6 +51,8 @@ def ai_status(requested: str = "", model: str = "", api_key: str = "") -> dict:
         ok = bool(entry.get("running") and entry.get("installed"))
         out.update(ready=ok, reason="" if ok else entry.get("readiness_reason", "Ollama is not ready"),
                    recovery="" if ok else "start_ollama")
+        if ok and not model:
+            out["model"] = entry["installed"][0]
         if ok and model and model not in entry.get("installed", []):
             out.update(ready=False, reason=f"The local model '{model}' is not installed in Ollama.",
                        recovery="choose_model")
@@ -67,6 +70,46 @@ def _provider_entry(provider_id: str) -> dict | None:
         if p["id"] == provider_id:
             return p
     return None
+
+
+# The UI preflight and the start API check the same credentials seconds apart.
+_READY_UNTIL = {}
+_READY_LOCK = threading.Lock()
+
+
+def probe_provider(ai: dict, key: str) -> dict:
+    from dataclasses import replace
+    from . import llm
+    from .config import settings
+
+    provider = ai["provider"]
+    options = {"llm_provider": provider, "llm_model": ai["model"]}
+    credential = ""
+    if provider in llm._PROVIDER_KEYS:
+        field, env, _ = llm._PROVIDER_KEYS[provider]
+        credential = key or os.getenv(env, "") or getattr(settings, field)
+        options[field] = credential
+    identity = (provider, ai["model"], settings.ollama_url, hashlib.sha256(credential.encode()).digest())
+    with _READY_LOCK:
+        if _READY_UNTIL.get(identity, 0) > time.monotonic():
+            return ai
+    try:
+        llm._ask_once("Reply with OK.", "", 0, timeout_s=12, config=replace(settings, **options))
+    except llm.LLMError as error:
+        diagnostics = error.diagnostics or {}
+        category = diagnostics.get("classification", "provider")
+        code = diagnostics.get("error_code")
+        reason = (f"{provider} credits are exhausted ({code or 'insufficient_quota'}). "
+                  "Restore project credits or enter a funded API key, then retry."
+                  if category == "quota" else
+                  f"{provider} readiness check failed ({code or category}). Check the selected model, key and provider availability.")
+        return dict(ai, ready=False, reason=reason, diagnostics=diagnostics,
+                    recovery="api_key" if category in ("quota", "credentials") else "choose_ai")
+    with _READY_LOCK:
+        if len(_READY_UNTIL) >= 128:
+            _READY_UNTIL.clear()
+        _READY_UNTIL[identity] = time.monotonic() + 15
+    return ai
 
 
 _BROWSER_CACHE: dict = {}
@@ -127,6 +170,12 @@ def check(*, strategy: str, case_count: int, url: str, authorized: bool, app_typ
     if strategy != "autonomous" and case_count == 0:
         problem("no_cases", "No approved test case is selected.", "select_cases")
     ai = ai_status(llm_provider, llm_model, api_key)
+    if needs_ai and authorized and ai["ready"]:
+        ai = probe_provider(ai, api_key)
+        if not ai["ready"]:
+            problem("provider_blocked", "Blocked: " + ai["reason"], ai["recovery"])
+            return {"ok": False, "problems": problems, "ai": ai, "needs_ai": True,
+                    "browser": {"skipped": True}, "seconds": round(time.time() - started, 1)}
     if needs_ai and not ai["ready"]:
         problem("ai", f"An AI provider is required to automate these {case_count} test case"
                       f"{'' if case_count == 1 else 's'}: {ai['reason']} Choose and configure an AI provider "

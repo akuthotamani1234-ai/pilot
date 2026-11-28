@@ -438,7 +438,7 @@ def _scope_cases(db, tenant: str, scope: ExecutionScope) -> list[str]:
     chosen: list[str] = list(scope.test_case_ids)
     if scope.requirements:
         chosen += [c["id"] for c in runnable if c["requirement_id"] in scope.requirements]
-    if scope.all_approved:
+    if scope.all_approved and not scope.requirements:
         chosen += [c["id"] for c in runnable]
     if scope.failed:
         chosen += [c["id"] for c in runnable if (c.get("latest_result") or {}).get("status") in ("Failed", "Blocked")]
@@ -1425,7 +1425,7 @@ def register_requirements_api(app) -> None:
 
     # -- Phase 4: test cases (approved scenarios -> executable tests)
     @app.post("/api/requirements/items/{connection_id}/{source_id}/test-cases")
-    def generate_tests(connection_id: str, source_id: str, authorization: str | None = A, x_qa_token: str | None = Q):
+    def generate_tests(connection_id: str, source_id: str, draft_missing: bool = False, authorization: str | None = A, x_qa_token: str | None = Q):
         ctx = _context(authorization, x_qa_token, "run.write")
         key = _root_key(connection_id, source_id)
         db = bridge.connect()
@@ -1434,6 +1434,11 @@ def register_requirements_api(app) -> None:
             if not row:
                 raise HTTPException(404, "Not imported in your workspace.")
             req_id = _requirement_id(row["source"])
+            if draft_missing:
+                try:
+                    return bridge.draft_missing(db, ctx["tenant"], req_id, row, ctx["actor"])
+                except ValueError as error:
+                    raise HTTPException(409, safe_error(error)) from None
             if _analysis_state(db, ctx["tenant"], req_id, key)[1] is None:
                 raise HTTPException(409, "Analyse it and accept test ideas for this connection first.")
             try:
@@ -1543,7 +1548,8 @@ def register_requirements_api(app) -> None:
         ctx = _context(authorization, x_qa_token, "run.write")
         db = bridge.connect()
         try:
-            return _preflight(db, ctx, body, _scope_cases(db, ctx["tenant"], body.scope))
+            ids = _scope_cases(db, ctx["tenant"], body.scope)
+            return {**_preflight(db, ctx, body, ids), "case_ids": ids}
         finally:
             db.close()
 
@@ -1650,7 +1656,24 @@ def register_requirements_api(app) -> None:
                 live = server._public(job) if job else None
             except (KeyError, TypeError, ValueError):  # (the live view is extra: results come from the run's files)
                 live = None
-            return {"execution": ex, "live_job_id": ex["run_id"] if job else None, "results": bridge.results(db, ctx["tenant"], execution_id),
+            rows = bridge.results(db, ctx["tenant"], execution_id)
+            archived = None
+            if not job:
+                folders = [b.get("run_folder") for b in reversed(ex.get("batches") or [])] + [
+                    r.get("run_folder") for r in rows]
+                folder = next((d for name in folders if name and (d := server._plain_run_dir(name))), None)
+                reader = ctx["actor"] if ctx["mode"] in ("principal", "oidc") else None
+                if folder and server._refuse_job({"run": folder.name}, reader) is None:
+                    from .execution_events import read_events
+                    screenshots = sorted(f for f in (folder / "screenshots").glob("*.png") if server._run_file(f))
+                    frames = sorted(f for f in (folder / "live").glob("*.jpg") if server._run_file(f))
+                    image = next(iter(frames or screenshots), None)
+                    agents = server._read_json(folder / "agents.json", {})
+                    summary = server._read_json(folder / "summary.json", {})
+                    archived = {"agents": agents.get("agents", []), "events": read_events(folder, limit=300)["events"],
+                                "image": f"/runs/{folder.name}/{image.parent.name}/{image.name}" if image else "",
+                                "login_outcome": summary.get("login_outcome")}
+            return {"execution": ex, "live_job_id": ex["run_id"] if job else None, "results": rows, "archived": archived,
                     "live": {k: live.get(k) for k in ("status", "current", "stages", "run", "lines", "elapsed",
                                                       "pages", "cases", "scripts", "report_ready", "live_pages",
                                                       "started", "tests", "id")
@@ -1684,6 +1707,27 @@ def register_requirements_api(app) -> None:
         from .atlassian import scheduler
         ctx = _context(authorization, x_qa_token, "run.write")
         db = bridge.connect()
+        try:
+            previous = bridge.get_execution(db, ctx["tenant"], execution_id)
+            if not previous:
+                raise HTTPException(404, "No such execution in your workspace.")
+            pending = scheduler.next_batch(previous)
+            if previous["status"] != "interrupted" or not pending:
+                raise HTTPException(409, "This execution has nothing to resume.")
+            stored = {k: v for k, v in (previous.get("target") or {}).items() if k in ExecutionTarget.model_fields
+                      and v not in ("[set]",)}
+            t = ExecutionTarget.model_validate({**stored, **body.model_dump(exclude_none=True)})
+            if t.use_saved_account and not (t.test_username and t.test_password):
+                user, pw = _saved_account(db, ctx["tenant"], t, previous.get("case_ids", []))
+                if user and pw:
+                    t = t.model_copy(update={"test_username": user, "test_password": pw})
+            pre = _preflight(db, ctx, ExecutionBody(strategy=previous["strategy"], target=t),
+                             pending.get("attempt_ids", pending["case_ids"]))
+            if not pre["ok"]:
+                raise HTTPException(409, next(p["message"] for p in pre["problems"] if p["blocking"]))
+        except Exception:
+            db.close()
+            raise
         with _BATCH_LOCK:
             try:
                 ex = bridge.get_execution(db, ctx["tenant"], execution_id)
@@ -1691,13 +1735,6 @@ def register_requirements_api(app) -> None:
                     raise HTTPException(404, "No such execution in your workspace.")
                 if ex.get("status") != "interrupted" or not scheduler.next_batch(ex):
                     raise HTTPException(409, "This execution has nothing to resume.")
-                stored = {k: v for k, v in (ex.get("target") or {}).items() if k in ExecutionTarget.model_fields
-                          and v not in ("[set]",)}
-                t = ExecutionTarget.model_validate({**stored, **body.model_dump(exclude_none=True)})
-                if t.use_saved_account and not (t.test_username and t.test_password):
-                    user, pw = _saved_account(db, ctx["tenant"], t, ex.get("case_ids", []))
-                    if user and pw:
-                        t = t.model_copy(update={"test_username": user, "test_password": pw})
                 launch = {"target": t, "strategy": ex["strategy"],
                           "tests": {x["tc"]: x for x in bridge.tests_for_execution(db, ctx["tenant"], ex)},
                           "caller": ctx["actor"] if ctx["mode"] in ("principal", "oidc") else None,

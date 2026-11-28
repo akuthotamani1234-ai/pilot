@@ -51,6 +51,7 @@ def load() -> list[dict]:
                     "requirement": str(item.get("requirement", ""))[:80],
                     "criteria": [str(c)[:80] for c in (item.get("criteria") or [])],
                     "title": str(item.get("title", ""))[:200],
+                    **({"resume_design": item["resume_design"]} if isinstance(item.get("resume_design"), dict) else {}),
                     **({"automation": {**{k: str(a.get(k, ""))[:30000] for k in ("code", "test", "validated_in")},
                                        "selectors": [str(x)[:300] for x in (a.get("selectors") or [])][:60],
                                        **({"design": a["design"]} if isinstance(a.get("design"), dict) else {})}}

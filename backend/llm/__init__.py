@@ -110,13 +110,13 @@ _PROVIDER_KEYS = {
 }
 
 
-def _require_api_key(provider: str) -> None:
+def _require_api_key(provider: str, config=None) -> None:
     """Raise a clear LLMError when a cloud provider has no key - without contacting that provider."""
     info = _PROVIDER_KEYS.get(provider)
     if info is None:
         return
     attr, env_name, label = info
-    if not (getattr(settings, attr, "") or "").strip():
+    if not (getattr(config or settings, attr, "") or "").strip():
         raise LLMError(
             f"{label} API key is missing. Set {env_name} or enter an API key for this run in the UI "
             "(built-in rules are used when AI is unavailable)."
@@ -389,17 +389,18 @@ def _b64(img: bytes) -> str:
 
 
 def _ask_once(prompt: str, system: str, temperature: float, images: list[bytes] = (), response_schema: dict | None = None,
-              timeout_s: float | None = None) -> tuple[str, int, int]:
+              timeout_s: float | None = None, *, config=None) -> tuple[str, int, int]:
     """One request. Returns (answer, input tokens, output tokens). images: sent with the prompt, in this order."""
-    p = settings.llm_provider
+    config = config or settings
+    p = config.llm_provider
     from ..privacy import PrivacyError, guard_provider
     try:
-        guard_provider(p, settings.ollama_url)
+        guard_provider(p, config.ollama_url)
     except PrivacyError as error:
         raise LLMError(str(error)) from error
-    _require_api_key(p)  # fail closed before any outbound cloud call when the key is blank
-    model = settings.llm_model
-    request_timeout = settings.llm_timeout if timeout_s is None else min(settings.llm_timeout, timeout_s)
+    _require_api_key(p, config)  # fail closed before any outbound cloud call when the key is blank
+    model = config.llm_model
+    request_timeout = config.llm_timeout if timeout_s is None else min(config.llm_timeout, timeout_s)
     try:
         if p == "openai":
             user = prompt if not images else [{"type": "text", "text": prompt}] + [
@@ -413,7 +414,7 @@ def _ask_once(prompt: str, system: str, temperature: float, images: list[bytes] 
                 body["temperature"] = temperature
             r = requests.post(
                 "https://api.openai.com/v1/chat/completions",
-                headers={"Authorization": f"Bearer {settings.openai_api_key}"},
+                headers={"Authorization": f"Bearer {config.openai_api_key}"},
                 json=body,
                 timeout=request_timeout,
             )
@@ -431,7 +432,7 @@ def _ask_once(prompt: str, system: str, temperature: float, images: list[bytes] 
             ]}
             r = requests.post(
                 "https://router.huggingface.co/v1/chat/completions",
-                headers={"Authorization": f"Bearer {settings.huggingface_api_key}"},
+                headers={"Authorization": f"Bearer {config.huggingface_api_key}"},
                 json=body,
                 timeout=request_timeout,
             )
@@ -444,7 +445,7 @@ def _ask_once(prompt: str, system: str, temperature: float, images: list[bytes] 
             r = requests.post(
                 "https://api.anthropic.com/v1/messages",
                 headers={
-                    "x-api-key": settings.anthropic_api_key,
+                    "x-api-key": config.anthropic_api_key,
                     "anthropic-version": "2023-06-01",
                 },
                 json={
@@ -474,7 +475,7 @@ def _ask_once(prompt: str, system: str, temperature: float, images: list[bytes] 
                 body["systemInstruction"] = {"parts": [{"text": system}]}
             r = requests.post(
                 f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-                headers={"x-goog-api-key": settings.gemini_api_key},  # header, so the key never shows in error messages
+                headers={"x-goog-api-key": config.gemini_api_key},  # header, so the key never shows in error messages
                 json=body,
                 timeout=request_timeout,
             )
@@ -487,12 +488,12 @@ def _ask_once(prompt: str, system: str, temperature: float, images: list[bytes] 
         if p == "ollama":
             from ..privacy import local_ai_request
             r = local_ai_request("POST",
-                f"{settings.ollama_url}/api/chat",
+                f"{config.ollama_url}/api/chat",
                 json={
                     "model": model,
                     "stream": False,
                     **({"format": response_schema} if response_schema is not None else {}),
-                    "options": {"temperature": temperature, "num_ctx": settings.ollama_num_ctx},
+                    "options": {"temperature": temperature, "num_ctx": config.ollama_num_ctx},
                     "messages": [
                         {"role": "system", "content": system},
                         {"role": "user", "content": prompt, **({"images": [_b64(i) for i in images]} if images else {})},

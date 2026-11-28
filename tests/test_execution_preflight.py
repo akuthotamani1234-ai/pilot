@@ -13,6 +13,7 @@ from backend import execution_preflight as pre, privacy
 from backend.atlassian import bridge
 from tests.test_requirements_execution import _accept, api  # noqa: F401
 
+real_provider_probe = pre.probe_provider
 pytestmark = pytest.mark.real_preflight
 
 
@@ -216,3 +217,24 @@ def test_a_studio_run_with_your_own_tests_never_starts_without_an_ai(monkeypatch
         started.append(server._launch_run(req, None))
     assert refused.value.status_code == 409 and "AI provider is required" in refused.value.detail
     assert why.lower() in refused.value.detail.lower() and not started
+
+
+def test_billable_readiness_classifies_exhaustion_without_starting_browser(api, policy, monkeypatch):
+    import requests
+    from backend import llm
+
+    policy("cloud")
+    monkeypatch.setenv("OPENAI_API_KEY", "test-readiness-only")
+    # Exercise the real readiness function while replacing only the outbound HTTP transport.
+    monkeypatch.setattr(pre, "probe_provider", real_provider_probe)
+    response = requests.Response()
+    response.status_code = 429
+    response._content = b'{"error":{"code":"credit_balance_exhausted","type":"insufficient_quota"}}'
+    monkeypatch.setattr(llm.requests, "post", lambda *a, **k: response)
+    check = pre.check(strategy="requirements", case_count=24, url="https://www.saucedemo.com/",
+                      authorized=True, llm_provider="openai", llm_model="gpt-4o-mini",
+                      probe=lambda *args: pytest.fail("browser started on exhausted credit"))
+    assert not check["ok"] and check["browser"]["skipped"]
+    assert check["problems"][0]["code"] == "provider_blocked"
+    assert check["ai"]["diagnostics"]["error_code"] == "credit_balance_exhausted"
+    assert "funded" in check["problems"][0]["message"]

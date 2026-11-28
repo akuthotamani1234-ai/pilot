@@ -1716,7 +1716,7 @@ def my_test_cases(pages: list[dict], tests: list[dict], start: int, run_dir=None
     # no AI is asked to design it again (its code is revalidated against this run's pages by the script generator)
     proven = []
     for t in tests:
-        d = (t.get("automation") or {}).get("design") or {}
+        d = (t.get("automation") or {}).get("design") or t.get("resume_design") or {}
         if not d.get("steps"):
             continue
         used = [s for s in (d.get("pages") or []) if s in by_slug] or [pages[0]["slug"]]

@@ -111,9 +111,10 @@ def _playwright_left_unpatched(request):
 
 @pytest.fixture(autouse=True)
 def _execution_preflight_stub(request, monkeypatch):
+    import backend.execution_preflight as pre
+    monkeypatch.setattr(pre, "probe_provider", lambda ai, key: ai)
     if request.node.get_closest_marker("real_preflight"):
         return
-    import backend.execution_preflight as pre
     monkeypatch.setattr(pre, "ai_status", lambda requested="", model="", api_key="": {
         "requested": requested, "configured": "stub", "privacy_mode": "local", "model": model, "provider": requested,
         "ready": True, "reason": "", "recovery": ""})
