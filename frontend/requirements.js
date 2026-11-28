@@ -2112,7 +2112,9 @@
       h("div", { class: "rq-logwrap" }, h("section", { class: "rq-panel", "aria-labelledby": "lvLogTitle" },
         h("h2", { id: "lvLogTitle" }, "Activity log", h("label", { class: "rq-check small" }, h("input", { type: "checkbox", id: "lvFollow", checked: true, onchange: (e) => { LV.follow = e.target.checked; if (LV.follow) jumpLatest(); } }), " follow new events")),
         h("div", { class: "rq-panel-body", id: "lvLogBody", onscroll: logScrolled }, h("p", { id: "lvLogEmpty", class: "small", text: "Waiting for the first execution event." }),
-          h("ul", { class: "rq-log", id: "lvLog" }))),
+          h("ul", { class: "rq-log", id: "lvLog" }),
+          h("details", { id: "lvWorkerOutput", hidden: true }, h("summary", { text: "Worker console" }),
+            h("pre", { id: "lvWorkerLines" })))),
         h("button", { type: "button", class: "secondary rq-jump", id: "lvJump", hidden: true, text: "Jump to latest", onclick: () => { LV.follow = true; $("lvFollow").checked = true; jumpLatest(); } })));
     }
     if (LV.loading !== id) liveTick();
@@ -2140,6 +2142,9 @@
       const d = await api(`/executions/${encodeURIComponent(id)}`);
       if (LV.id !== id || S.view !== "agents") return;  // (a newer test was started: this answer is old)
       const ex = d.execution, live = d.live || {};
+      const lines = live.lines || [];
+      $("lvWorkerOutput").hidden = !lines.length;
+      $("lvWorkerLines").textContent = lines.slice(-100).join("\n");
       const running = ["running", "queued"].includes(ex.status);
       LV.finished = !running;
       const job = d.live_job_id === undefined ? live.id : d.live_job_id;
