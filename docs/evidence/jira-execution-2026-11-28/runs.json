@@ -1,0 +1,1400 @@
+[
+  {
+    "label": "recording-1",
+    "execution": "EX-1a2a0a044f",
+    "run_folder": "www.saucedemo.com_20261128_200621",
+    "job_id": "1",
+    "selected": 24,
+    "eligible": 24,
+    "worker_cases": 20,
+    "queued": 4,
+    "authenticated": false,
+    "login_outcome": "invalid_credentials",
+    "authenticated_pages": 0,
+    "pages": 2,
+    "worker_screenshots": 3,
+    "frame_workers": [],
+    "events_by_phase": {
+      "test_design": 3
+    },
+    "provider": [
+      {
+        "phase": "test_design",
+        "role": "Test design",
+        "status": "blocked",
+        "text": "openai API quota or billing limit reached (HTTP 429). Add API credits.",
+        "timestamp": 1795876620.301549,
+        "diagnostics": {
+          "http_status": 429,
+          "error_code": "credit_balance_exhausted",
+          "error_type": "insufficient_quota",
+          "request_id": "req_cd30332509d24e61803165b1e107b7b1",
+          "classification": "quota",
+          "attempts": 1,
+          "concurrency": 1,
+          "input_tokens": null,
+          "output_tokens": null,
+          "batch_size": 9
+        }
+      },
+      {
+        "phase": "test_design",
+        "role": "Test design",
+        "status": "blocked",
+        "text": "openai API quota or billing limit reached (HTTP 429). Add API credits.",
+        "timestamp": 1795876620.316329,
+        "diagnostics": {
+          "http_status": 429,
+          "error_code": "credit_balance_exhausted",
+          "error_type": "insufficient_quota",
+          "request_id": "req_cd30332509d24e61803165b1e107b7b1",
+          "classification": "quota",
+          "cached": true,
+          "attempts": 0,
+          "concurrency": 0,
+          "input_tokens": null,
+          "output_tokens": null,
+          "batch_size": 10
+        }
+      },
+      {
+        "phase": "test_design",
+        "role": "Test design",
+        "status": "blocked",
+        "text": "openai API quota or billing limit reached (HTTP 429). Add API credits.",
+        "timestamp": 1795876620.324377,
+        "diagnostics": {
+          "http_status": 429,
+          "error_code": "credit_balance_exhausted",
+          "error_type": "insufficient_quota",
+          "request_id": "req_cd30332509d24e61803165b1e107b7b1",
+          "classification": "quota",
+          "cached": true,
+          "attempts": 0,
+          "concurrency": 0,
+          "input_tokens": null,
+          "output_tokens": null,
+          "batch_size": 1
+        }
+      }
+    ],
+    "case_results": 0,
+    "agent_registry_entries": 13,
+    "raw_statuses": {
+      "Not automated / Skipped": 20
+    },
+    "login_evidence": [
+      "the website says: \"Epic sadface: Username and password do not match any user in this service\""
+    ]
+  },
+  {
+    "label": "recording-2",
+    "execution": "EX-1a2a0a044f",
+    "run_folder": "www.saucedemo.com_20261128_200711",
+    "job_id": "2",
+    "selected": 24,
+    "eligible": 24,
+    "worker_cases": 20,
+    "queued": 4,
+    "authenticated": false,
+    "login_outcome": "invalid_credentials",
+    "authenticated_pages": 0,
+    "pages": 2,
+    "worker_screenshots": 3,
+    "frame_workers": [],
+    "events_by_phase": {
+      "test_design": 3
+    },
+    "provider": [
+      {
+        "phase": "test_design",
+        "role": "Test design",
+        "status": "blocked",
+        "text": "openai API quota or billing limit reached (HTTP 429). Add API credits.",
+        "timestamp": 1795876668.789616,
+        "diagnostics": {
+          "http_status": 429,
+          "error_code": "credit_balance_exhausted",
+          "error_type": "insufficient_quota",
+          "request_id": "req_cf5406e866c24f22b8e5bf0e7a9d0401",
+          "classification": "quota",
+          "attempts": 1,
+          "concurrency": 1,
+          "input_tokens": null,
+          "output_tokens": null,
+          "batch_size": 9
+        }
+      },
+      {
+        "phase": "test_design",
+        "role": "Test design",
+        "status": "blocked",
+        "text": "openai API quota or billing limit reached (HTTP 429). Add API credits.",
+        "timestamp": 1795876668.8030348,
+        "diagnostics": {
+          "http_status": 429,
+          "error_code": "credit_balance_exhausted",
+          "error_type": "insufficient_quota",
+          "request_id": "req_cf5406e866c24f22b8e5bf0e7a9d0401",
+          "classification": "quota",
+          "cached": true,
+          "attempts": 0,
+          "concurrency": 0,
+          "input_tokens": null,
+          "output_tokens": null,
+          "batch_size": 10
+        }
+      },
+      {
+        "phase": "test_design",
+        "role": "Test design",
+        "status": "blocked",
+        "text": "openai API quota or billing limit reached (HTTP 429). Add API credits.",
+        "timestamp": 1795876668.810891,
+        "diagnostics": {
+          "http_status": 429,
+          "error_code": "credit_balance_exhausted",
+          "error_type": "insufficient_quota",
+          "request_id": "req_cf5406e866c24f22b8e5bf0e7a9d0401",
+          "classification": "quota",
+          "cached": true,
+          "attempts": 0,
+          "concurrency": 0,
+          "input_tokens": null,
+          "output_tokens": null,
+          "batch_size": 1
+        }
+      }
+    ],
+    "case_results": 0,
+    "agent_registry_entries": 13,
+    "raw_statuses": {
+      "Not automated / Skipped": 20
+    },
+    "login_evidence": [
+      "the website says: \"Epic sadface: Username and password do not match any user in this service\""
+    ]
+  },
+  {
+    "label": "recording-3",
+    "execution": "EX-1a2a0a044f",
+    "run_folder": "www.saucedemo.com_20261128_200755",
+    "job_id": "3",
+    "selected": 24,
+    "eligible": 24,
+    "worker_cases": 20,
+    "queued": 4,
+    "authenticated": false,
+    "login_outcome": "invalid_credentials",
+    "authenticated_pages": 0,
+    "pages": 2,
+    "worker_screenshots": 3,
+    "frame_workers": [],
+    "events_by_phase": {
+      "test_design": 3
+    },
+    "provider": [
+      {
+        "phase": "test_design",
+        "role": "Test design",
+        "status": "blocked",
+        "text": "openai API quota or billing limit reached (HTTP 429). Add API credits.",
+        "timestamp": 1795876709.35459,
+        "diagnostics": {
+          "http_status": 429,
+          "error_code": "credit_balance_exhausted",
+          "error_type": "insufficient_quota",
+          "request_id": "req_d8c87013fe994b238c0769a535085f4a",
+          "classification": "quota",
+          "attempts": 1,
+          "concurrency": 1,
+          "input_tokens": null,
+          "output_tokens": null,
+          "batch_size": 9
+        }
+      },
+      {
+        "phase": "test_design",
+        "role": "Test design",
+        "status": "blocked",
+        "text": "openai API quota or billing limit reached (HTTP 429). Add API credits.",
+        "timestamp": 1795876709.368564,
+        "diagnostics": {
+          "http_status": 429,
+          "error_code": "credit_balance_exhausted",
+          "error_type": "insufficient_quota",
+          "request_id": "req_d8c87013fe994b238c0769a535085f4a",
+          "classification": "quota",
+          "cached": true,
+          "attempts": 0,
+          "concurrency": 0,
+          "input_tokens": null,
+          "output_tokens": null,
+          "batch_size": 10
+        }
+      },
+      {
+        "phase": "test_design",
+        "role": "Test design",
+        "status": "blocked",
+        "text": "openai API quota or billing limit reached (HTTP 429). Add API credits.",
+        "timestamp": 1795876709.378249,
+        "diagnostics": {
+          "http_status": 429,
+          "error_code": "credit_balance_exhausted",
+          "error_type": "insufficient_quota",
+          "request_id": "req_d8c87013fe994b238c0769a535085f4a",
+          "classification": "quota",
+          "cached": true,
+          "attempts": 0,
+          "concurrency": 0,
+          "input_tokens": null,
+          "output_tokens": null,
+          "batch_size": 1
+        }
+      }
+    ],
+    "case_results": 0,
+    "agent_registry_entries": 13,
+    "raw_statuses": {
+      "Not automated / Skipped": 20
+    },
+    "login_evidence": [
+      "the website says: \"Epic sadface: Username and password do not match any user in this service\""
+    ]
+  },
+  {
+    "label": "recording-4",
+    "execution": "EX-1a2a0a044f",
+    "run_folder": "www.saucedemo.com_20261128_200918",
+    "job_id": "4",
+    "selected": 24,
+    "eligible": 24,
+    "worker_cases": 20,
+    "queued": 4,
+    "authenticated": false,
+    "login_outcome": "invalid_credentials",
+    "authenticated_pages": 0,
+    "pages": 2,
+    "worker_screenshots": 3,
+    "frame_workers": [],
+    "events_by_phase": {
+      "test_design": 3
+    },
+    "provider": [
+      {
+        "phase": "test_design",
+        "role": "Test design",
+        "status": "blocked",
+        "text": "openai API quota or billing limit reached (HTTP 429). Add API credits.",
+        "timestamp": 1795876795.43521,
+        "diagnostics": {
+          "http_status": 429,
+          "error_code": "credit_balance_exhausted",
+          "error_type": "insufficient_quota",
+          "request_id": "req_8c05311602db4578825f5f535ff8d768",
+          "classification": "quota",
+          "attempts": 1,
+          "concurrency": 1,
+          "input_tokens": null,
+          "output_tokens": null,
+          "batch_size": 9
+        }
+      },
+      {
+        "phase": "test_design",
+        "role": "Test design",
+        "status": "blocked",
+        "text": "openai API quota or billing limit reached (HTTP 429). Add API credits.",
+        "timestamp": 1795876795.4475598,
+        "diagnostics": {
+          "http_status": 429,
+          "error_code": "credit_balance_exhausted",
+          "error_type": "insufficient_quota",
+          "request_id": "req_8c05311602db4578825f5f535ff8d768",
+          "classification": "quota",
+          "cached": true,
+          "attempts": 0,
+          "concurrency": 0,
+          "input_tokens": null,
+          "output_tokens": null,
+          "batch_size": 10
+        }
+      },
+      {
+        "phase": "test_design",
+        "role": "Test design",
+        "status": "blocked",
+        "text": "openai API quota or billing limit reached (HTTP 429). Add API credits.",
+        "timestamp": 1795876795.4584,
+        "diagnostics": {
+          "http_status": 429,
+          "error_code": "credit_balance_exhausted",
+          "error_type": "insufficient_quota",
+          "request_id": "req_8c05311602db4578825f5f535ff8d768",
+          "classification": "quota",
+          "cached": true,
+          "attempts": 0,
+          "concurrency": 0,
+          "input_tokens": null,
+          "output_tokens": null,
+          "batch_size": 1
+        }
+      }
+    ],
+    "case_results": 0,
+    "agent_registry_entries": 13,
+    "raw_statuses": {
+      "Not automated / Skipped": 20
+    },
+    "login_evidence": [
+      "the website says: \"Epic sadface: Username and password do not match any user in this service\""
+    ]
+  },
+  {
+    "label": "baseline",
+    "execution": "EX-166d1528f5",
+    "run_folder": "www.saucedemo.com_20261128_201807",
+    "job_id": "1",
+    "selected": 24,
+    "eligible": 24,
+    "worker_cases": 20,
+    "queued": 4,
+    "authenticated": false,
+    "login_outcome": "invalid_credentials",
+    "authenticated_pages": 0,
+    "pages": 2,
+    "worker_screenshots": 3,
+    "frame_workers": [
+      "explorer-1",
+      "explorer-2"
+    ],
+    "events_by_phase": {
+      "test_design": 3,
+      "discovery": 9
+    },
+    "provider": [
+      {
+        "phase": "test_design",
+        "role": "Test design",
+        "status": "blocked",
+        "text": "openai API quota or billing limit reached (HTTP 429). Add API credits.",
+        "timestamp": 1795877324.4895859,
+        "diagnostics": {
+          "http_status": 429,
+          "error_code": "credit_balance_exhausted",
+          "error_type": "insufficient_quota",
+          "request_id": "req_f9df3ee20c3b4160bcfb5f6fc846c108",
+          "classification": "quota",
+          "attempts": 1,
+          "concurrency": 1,
+          "input_tokens": null,
+          "output_tokens": null,
+          "batch_size": 9
+        }
+      },
+      {
+        "phase": "test_design",
+        "role": "Test design",
+        "status": "blocked",
+        "text": "openai API quota or billing limit reached (HTTP 429). Add API credits.",
+        "timestamp": 1795877324.5012,
+        "diagnostics": {
+          "http_status": 429,
+          "error_code": "credit_balance_exhausted",
+          "error_type": "insufficient_quota",
+          "request_id": "req_f9df3ee20c3b4160bcfb5f6fc846c108",
+          "classification": "quota",
+          "cached": true,
+          "attempts": 0,
+          "concurrency": 0,
+          "input_tokens": null,
+          "output_tokens": null,
+          "batch_size": 10
+        }
+      },
+      {
+        "phase": "test_design",
+        "role": "Test design",
+        "status": "blocked",
+        "text": "openai API quota or billing limit reached (HTTP 429). Add API credits.",
+        "timestamp": 1795877324.508967,
+        "diagnostics": {
+          "http_status": 429,
+          "error_code": "credit_balance_exhausted",
+          "error_type": "insufficient_quota",
+          "request_id": "req_f9df3ee20c3b4160bcfb5f6fc846c108",
+          "classification": "quota",
+          "cached": true,
+          "attempts": 0,
+          "concurrency": 0,
+          "input_tokens": null,
+          "output_tokens": null,
+          "batch_size": 1
+        }
+      }
+    ],
+    "case_results": 0,
+    "agent_registry_entries": 13,
+    "raw_statuses": {
+      "Not automated / Skipped": 20
+    },
+    "login_evidence": [
+      "the website says: \"Epic sadface: Username and password do not match any user in this service\""
+    ],
+    "live_at": 4.32,
+    "report_at": 44.62,
+    "restored": null,
+    "rendered_frames": null,
+    "rendered_agents": null,
+    "rendered_events": null,
+    "reports_rendered": null,
+    "status": "interrupted",
+    "counts": {
+      "Blocked": 24
+    },
+    "console": [],
+    "errors": [],
+    "scope_verified": true,
+    "stages": [
+      [
+        4.35,
+        null,
+        "running",
+        null
+      ],
+      [
+        5.36,
+        "discovery",
+        "running",
+        "www.saucedemo.com_20261128_201807"
+      ],
+      [
+        39.99,
+        "test_design",
+        "running",
+        "www.saucedemo.com_20261128_201807"
+      ],
+      [
+        42.02,
+        null,
+        "interrupted",
+        "www.saucedemo.com_20261128_201807"
+      ]
+    ]
+  },
+  {
+    "label": "exact",
+    "execution": "EX-5501688076",
+    "run_folder": "www.saucedemo.com_20261128_202127",
+    "job_id": "2",
+    "selected": 24,
+    "eligible": 24,
+    "worker_cases": 20,
+    "queued": 4,
+    "authenticated": false,
+    "login_outcome": "invalid_credentials",
+    "authenticated_pages": 0,
+    "pages": 2,
+    "worker_screenshots": 3,
+    "frame_workers": [],
+    "events_by_phase": {
+      "test_design": 3
+    },
+    "provider": [
+      {
+        "phase": "test_design",
+        "role": "Test design",
+        "status": "blocked",
+        "text": "openai API quota or billing limit reached (HTTP 429). Add API credits.",
+        "timestamp": 1795877526.5679748,
+        "diagnostics": {
+          "http_status": 429,
+          "error_code": "credit_balance_exhausted",
+          "error_type": "insufficient_quota",
+          "request_id": "req_fa5deb894eb64fe8ad8708988d1857bb",
+          "classification": "quota",
+          "attempts": 1,
+          "concurrency": 1,
+          "input_tokens": null,
+          "output_tokens": null,
+          "batch_size": 9
+        }
+      },
+      {
+        "phase": "test_design",
+        "role": "Test design",
+        "status": "blocked",
+        "text": "openai API quota or billing limit reached (HTTP 429). Add API credits.",
+        "timestamp": 1795877526.5834339,
+        "diagnostics": {
+          "http_status": 429,
+          "error_code": "credit_balance_exhausted",
+          "error_type": "insufficient_quota",
+          "request_id": "req_fa5deb894eb64fe8ad8708988d1857bb",
+          "classification": "quota",
+          "cached": true,
+          "attempts": 0,
+          "concurrency": 0,
+          "input_tokens": null,
+          "output_tokens": null,
+          "batch_size": 10
+        }
+      },
+      {
+        "phase": "test_design",
+        "role": "Test design",
+        "status": "blocked",
+        "text": "openai API quota or billing limit reached (HTTP 429). Add API credits.",
+        "timestamp": 1795877526.593771,
+        "diagnostics": {
+          "http_status": 429,
+          "error_code": "credit_balance_exhausted",
+          "error_type": "insufficient_quota",
+          "request_id": "req_fa5deb894eb64fe8ad8708988d1857bb",
+          "classification": "quota",
+          "cached": true,
+          "attempts": 0,
+          "concurrency": 0,
+          "input_tokens": null,
+          "output_tokens": null,
+          "batch_size": 1
+        }
+      }
+    ],
+    "case_results": 0,
+    "agent_registry_entries": 13,
+    "raw_statuses": {
+      "Not automated / Skipped": 20
+    },
+    "login_evidence": [
+      "the website says: \"Epic sadface: Username and password do not match any user in this service\""
+    ],
+    "live_at": 3.44,
+    "report_at": 45.87,
+    "restored": null,
+    "rendered_frames": null,
+    "rendered_agents": null,
+    "rendered_events": null,
+    "reports_rendered": null,
+    "status": "interrupted",
+    "counts": {
+      "Blocked": 24
+    },
+    "console": [],
+    "errors": [],
+    "scope_verified": true,
+    "stages": [
+      [
+        3.47,
+        null,
+        "running",
+        null
+      ],
+      [
+        4.48,
+        "discovery",
+        "running",
+        "www.saucedemo.com_20261128_202127"
+      ],
+      [
+        41.21,
+        "visual_check",
+        "running",
+        "www.saucedemo.com_20261128_202127"
+      ],
+      [
+        42.23,
+        "test_design",
+        "running",
+        "www.saucedemo.com_20261128_202127"
+      ],
+      [
+        43.25,
+        null,
+        "interrupted",
+        "www.saucedemo.com_20261128_202127"
+      ]
+    ]
+  },
+  {
+    "label": "cli-1",
+    "execution": "EX-a3e9b2b793",
+    "run_folder": "www.saucedemo.com_20261128_203125",
+    "job_id": "1",
+    "selected": 24,
+    "eligible": 24,
+    "worker_cases": 20,
+    "queued": 4,
+    "authenticated": true,
+    "login_outcome": "success",
+    "authenticated_pages": 1,
+    "pages": 2,
+    "worker_screenshots": 4,
+    "frame_workers": [
+      "explorer-1",
+      "explorer-2",
+      "explorer-primary",
+      "learner-1",
+      "learner-2",
+      "learner-3",
+      "learner-4",
+      "learner-5",
+      "learner-6"
+    ],
+    "events_by_phase": {
+      "discovery": 41,
+      "test_design": 4
+    },
+    "provider": [
+      {
+        "phase": "test_design",
+        "role": "Test design",
+        "status": "blocked",
+        "text": "openai API quota or billing limit reached (HTTP 429). Add API credits.",
+        "timestamp": 1795878135.466582,
+        "diagnostics": {
+          "http_status": 429,
+          "error_code": "credit_balance_exhausted",
+          "error_type": "insufficient_quota",
+          "request_id": "req_559c73467bea4bffa64dfa32b06ff7a0",
+          "classification": "quota",
+          "attempts": 1,
+          "concurrency": 1,
+          "input_tokens": null,
+          "output_tokens": null,
+          "batch_size": 6
+        }
+      },
+      {
+        "phase": "test_design",
+        "role": "Test design",
+        "status": "blocked",
+        "text": "openai API quota or billing limit reached (HTTP 429). Add API credits.",
+        "timestamp": 1795878135.47498,
+        "diagnostics": {
+          "http_status": 429,
+          "error_code": "credit_balance_exhausted",
+          "error_type": "insufficient_quota",
+          "request_id": "req_559c73467bea4bffa64dfa32b06ff7a0",
+          "classification": "quota",
+          "cached": true,
+          "attempts": 0,
+          "concurrency": 0,
+          "input_tokens": null,
+          "output_tokens": null,
+          "batch_size": 6
+        }
+      },
+      {
+        "phase": "test_design",
+        "role": "Test design",
+        "status": "blocked",
+        "text": "openai API quota or billing limit reached (HTTP 429). Add API credits.",
+        "timestamp": 1795878135.482425,
+        "diagnostics": {
+          "http_status": 429,
+          "error_code": "credit_balance_exhausted",
+          "error_type": "insufficient_quota",
+          "request_id": "req_559c73467bea4bffa64dfa32b06ff7a0",
+          "classification": "quota",
+          "cached": true,
+          "attempts": 0,
+          "concurrency": 0,
+          "input_tokens": null,
+          "output_tokens": null,
+          "batch_size": 6
+        }
+      },
+      {
+        "phase": "test_design",
+        "role": "Test design",
+        "status": "blocked",
+        "text": "openai API quota or billing limit reached (HTTP 429). Add API credits.",
+        "timestamp": 1795878135.490169,
+        "diagnostics": {
+          "http_status": 429,
+          "error_code": "credit_balance_exhausted",
+          "error_type": "insufficient_quota",
+          "request_id": "req_559c73467bea4bffa64dfa32b06ff7a0",
+          "classification": "quota",
+          "cached": true,
+          "attempts": 0,
+          "concurrency": 0,
+          "input_tokens": null,
+          "output_tokens": null,
+          "batch_size": 2
+        }
+      }
+    ],
+    "case_results": 0,
+    "agent_registry_entries": 13,
+    "raw_statuses": {
+      "Blocked / Blocked": 20
+    },
+    "login_evidence": [
+      "the password box is gone",
+      "the address changed to https://www.saucedemo.com/inventory.html",
+      "a log-out control is shown",
+      "still logged in after opening the page again"
+    ],
+    "live_at": 3.08,
+    "report_at": 57.17,
+    "restored": null,
+    "rendered_frames": 9,
+    "rendered_agents": 13,
+    "rendered_events": 45,
+    "reports_rendered": true,
+    "status": "interrupted",
+    "counts": {
+      "Blocked": 24
+    },
+    "console": [],
+    "errors": [],
+    "scope_verified": true,
+    "stages": [
+      [
+        3.11,
+        null,
+        "running",
+        null
+      ],
+      [
+        4.12,
+        "discovery",
+        "running",
+        "www.saucedemo.com_20261128_203125"
+      ],
+      [
+        52.63,
+        "visual_check",
+        "running",
+        "www.saucedemo.com_20261128_203125"
+      ],
+      [
+        53.64,
+        "test_design",
+        "running",
+        "www.saucedemo.com_20261128_203125"
+      ],
+      [
+        54.66,
+        null,
+        "interrupted",
+        "www.saucedemo.com_20261128_203125"
+      ]
+    ]
+  },
+  {
+    "label": "cli-2",
+    "execution": "EX-8006759ae6",
+    "run_folder": "www.saucedemo.com_20261128_203221",
+    "job_id": "2",
+    "selected": 24,
+    "eligible": 24,
+    "worker_cases": 20,
+    "queued": 4,
+    "authenticated": true,
+    "login_outcome": "success",
+    "authenticated_pages": 1,
+    "pages": 2,
+    "worker_screenshots": 4,
+    "frame_workers": [
+      "explorer-1",
+      "explorer-2",
+      "explorer-primary",
+      "learner-1",
+      "learner-2",
+      "learner-3",
+      "learner-4",
+      "learner-5",
+      "learner-6"
+    ],
+    "events_by_phase": {
+      "discovery": 41,
+      "test_design": 4
+    },
+    "provider": [
+      {
+        "phase": "test_design",
+        "role": "Test design",
+        "status": "blocked",
+        "text": "openai API quota or billing limit reached (HTTP 429). Add API credits.",
+        "timestamp": 1795878189.7181492,
+        "diagnostics": {
+          "http_status": 429,
+          "error_code": "credit_balance_exhausted",
+          "error_type": "insufficient_quota",
+          "request_id": "req_a76c7183b22f4aebb62b0e662dd60725",
+          "classification": "quota",
+          "attempts": 1,
+          "concurrency": 1,
+          "input_tokens": null,
+          "output_tokens": null,
+          "batch_size": 6
+        }
+      },
+      {
+        "phase": "test_design",
+        "role": "Test design",
+        "status": "blocked",
+        "text": "openai API quota or billing limit reached (HTTP 429). Add API credits.",
+        "timestamp": 1795878189.7276878,
+        "diagnostics": {
+          "http_status": 429,
+          "error_code": "credit_balance_exhausted",
+          "error_type": "insufficient_quota",
+          "request_id": "req_a76c7183b22f4aebb62b0e662dd60725",
+          "classification": "quota",
+          "cached": true,
+          "attempts": 0,
+          "concurrency": 0,
+          "input_tokens": null,
+          "output_tokens": null,
+          "batch_size": 6
+        }
+      },
+      {
+        "phase": "test_design",
+        "role": "Test design",
+        "status": "blocked",
+        "text": "openai API quota or billing limit reached (HTTP 429). Add API credits.",
+        "timestamp": 1795878189.735338,
+        "diagnostics": {
+          "http_status": 429,
+          "error_code": "credit_balance_exhausted",
+          "error_type": "insufficient_quota",
+          "request_id": "req_a76c7183b22f4aebb62b0e662dd60725",
+          "classification": "quota",
+          "cached": true,
+          "attempts": 0,
+          "concurrency": 0,
+          "input_tokens": null,
+          "output_tokens": null,
+          "batch_size": 6
+        }
+      },
+      {
+        "phase": "test_design",
+        "role": "Test design",
+        "status": "blocked",
+        "text": "openai API quota or billing limit reached (HTTP 429). Add API credits.",
+        "timestamp": 1795878189.7425668,
+        "diagnostics": {
+          "http_status": 429,
+          "error_code": "credit_balance_exhausted",
+          "error_type": "insufficient_quota",
+          "request_id": "req_a76c7183b22f4aebb62b0e662dd60725",
+          "classification": "quota",
+          "cached": true,
+          "attempts": 0,
+          "concurrency": 0,
+          "input_tokens": null,
+          "output_tokens": null,
+          "batch_size": 2
+        }
+      }
+    ],
+    "case_results": 0,
+    "agent_registry_entries": 13,
+    "raw_statuses": {
+      "Blocked / Blocked": 20
+    },
+    "login_evidence": [
+      "the password box is gone",
+      "the address changed to https://www.saucedemo.com/inventory.html",
+      "a log-out control is shown",
+      "still logged in after opening the page again"
+    ],
+    "live_at": 2.41,
+    "report_at": 54.56,
+    "restored": null,
+    "rendered_frames": 9,
+    "rendered_agents": 13,
+    "rendered_events": 45,
+    "reports_rendered": true,
+    "status": "interrupted",
+    "counts": {
+      "Blocked": 24
+    },
+    "console": [],
+    "errors": [],
+    "scope_verified": true,
+    "stages": [
+      [
+        2.44,
+        null,
+        "running",
+        null
+      ],
+      [
+        3.45,
+        "discovery",
+        "running",
+        "www.saucedemo.com_20261128_203221"
+      ],
+      [
+        50.01,
+        "visual_check",
+        "running",
+        "www.saucedemo.com_20261128_203221"
+      ],
+      [
+        51.02,
+        null,
+        "running",
+        "www.saucedemo.com_20261128_203221"
+      ],
+      [
+        52.04,
+        null,
+        "interrupted",
+        "www.saucedemo.com_20261128_203221"
+      ]
+    ]
+  },
+  {
+    "label": "cli-3",
+    "execution": "EX-0811ee045e",
+    "run_folder": "www.saucedemo.com_20261128_203316",
+    "job_id": "3",
+    "selected": 24,
+    "eligible": 24,
+    "worker_cases": 20,
+    "queued": 4,
+    "authenticated": false,
+    "login_outcome": "invalid_credentials",
+    "authenticated_pages": 0,
+    "pages": 2,
+    "worker_screenshots": 3,
+    "frame_workers": [
+      "explorer-1",
+      "explorer-2",
+      "explorer-primary"
+    ],
+    "events_by_phase": {
+      "discovery": 10,
+      "test_design": 3
+    },
+    "provider": [
+      {
+        "phase": "test_design",
+        "role": "Test design",
+        "status": "blocked",
+        "text": "openai API quota or billing limit reached (HTTP 429). Add API credits.",
+        "timestamp": 1795878223.3756359,
+        "diagnostics": {
+          "http_status": 429,
+          "error_code": "credit_balance_exhausted",
+          "error_type": "insufficient_quota",
+          "request_id": "req_f7e5439dce164f0981f33b09cf78c1da",
+          "classification": "quota",
+          "attempts": 1,
+          "concurrency": 1,
+          "input_tokens": null,
+          "output_tokens": null,
+          "batch_size": 9
+        }
+      },
+      {
+        "phase": "test_design",
+        "role": "Test design",
+        "status": "blocked",
+        "text": "openai API quota or billing limit reached (HTTP 429). Add API credits.",
+        "timestamp": 1795878223.388761,
+        "diagnostics": {
+          "http_status": 429,
+          "error_code": "credit_balance_exhausted",
+          "error_type": "insufficient_quota",
+          "request_id": "req_f7e5439dce164f0981f33b09cf78c1da",
+          "classification": "quota",
+          "cached": true,
+          "attempts": 0,
+          "concurrency": 0,
+          "input_tokens": null,
+          "output_tokens": null,
+          "batch_size": 10
+        }
+      },
+      {
+        "phase": "test_design",
+        "role": "Test design",
+        "status": "blocked",
+        "text": "openai API quota or billing limit reached (HTTP 429). Add API credits.",
+        "timestamp": 1795878223.3984199,
+        "diagnostics": {
+          "http_status": 429,
+          "error_code": "credit_balance_exhausted",
+          "error_type": "insufficient_quota",
+          "request_id": "req_f7e5439dce164f0981f33b09cf78c1da",
+          "classification": "quota",
+          "cached": true,
+          "attempts": 0,
+          "concurrency": 0,
+          "input_tokens": null,
+          "output_tokens": null,
+          "batch_size": 1
+        }
+      }
+    ],
+    "case_results": 0,
+    "agent_registry_entries": 13,
+    "raw_statuses": {
+      "Blocked / Blocked": 20
+    },
+    "login_evidence": [
+      "the website says: \"Epic sadface: Username and password do not match any user in this service\""
+    ],
+    "live_at": 2.5,
+    "report_at": 32.91,
+    "restored": true,
+    "rendered_frames": 3,
+    "rendered_agents": 13,
+    "rendered_events": 13,
+    "reports_rendered": true,
+    "status": "interrupted",
+    "counts": {
+      "Blocked": 24
+    },
+    "console": [],
+    "errors": [],
+    "scope_verified": true,
+    "stages": [
+      [
+        2.65,
+        null,
+        "running",
+        null
+      ],
+      [
+        3.66,
+        "discovery",
+        "running",
+        "www.saucedemo.com_20261128_203316"
+      ],
+      [
+        28.37,
+        "visual_check",
+        "running",
+        "www.saucedemo.com_20261128_203316"
+      ],
+      [
+        29.39,
+        "test_design",
+        "running",
+        "www.saucedemo.com_20261128_203316"
+      ],
+      [
+        30.41,
+        null,
+        "interrupted",
+        "www.saucedemo.com_20261128_203316"
+      ]
+    ]
+  },
+  {
+    "label": "cli-4",
+    "execution": "EX-a4c2d9d50a",
+    "run_folder": "www.saucedemo.com_20261128_203350",
+    "job_id": "4",
+    "selected": 24,
+    "eligible": 24,
+    "worker_cases": 20,
+    "queued": 4,
+    "authenticated": true,
+    "login_outcome": "success",
+    "authenticated_pages": 1,
+    "pages": 2,
+    "worker_screenshots": 4,
+    "frame_workers": [
+      "explorer-1",
+      "explorer-2",
+      "explorer-primary",
+      "learner-1",
+      "learner-2",
+      "learner-3",
+      "learner-4",
+      "learner-5",
+      "learner-6"
+    ],
+    "events_by_phase": {
+      "test_design": 4,
+      "discovery": 41
+    },
+    "provider": [
+      {
+        "phase": "test_design",
+        "role": "Test design",
+        "status": "blocked",
+        "text": "openai API quota or billing limit reached (HTTP 429). Add API credits.",
+        "timestamp": 1795878269.217404,
+        "diagnostics": {
+          "http_status": 429,
+          "error_code": "credit_balance_exhausted",
+          "error_type": "insufficient_quota",
+          "request_id": "req_73feaf9f684c49b296a4aad9c586288a",
+          "classification": "quota",
+          "attempts": 1,
+          "concurrency": 1,
+          "input_tokens": null,
+          "output_tokens": null,
+          "batch_size": 6
+        }
+      },
+      {
+        "phase": "test_design",
+        "role": "Test design",
+        "status": "blocked",
+        "text": "openai API quota or billing limit reached (HTTP 429). Add API credits.",
+        "timestamp": 1795878269.230557,
+        "diagnostics": {
+          "http_status": 429,
+          "error_code": "credit_balance_exhausted",
+          "error_type": "insufficient_quota",
+          "request_id": "req_73feaf9f684c49b296a4aad9c586288a",
+          "classification": "quota",
+          "cached": true,
+          "attempts": 0,
+          "concurrency": 0,
+          "input_tokens": null,
+          "output_tokens": null,
+          "batch_size": 6
+        }
+      },
+      {
+        "phase": "test_design",
+        "role": "Test design",
+        "status": "blocked",
+        "text": "openai API quota or billing limit reached (HTTP 429). Add API credits.",
+        "timestamp": 1795878269.239054,
+        "diagnostics": {
+          "http_status": 429,
+          "error_code": "credit_balance_exhausted",
+          "error_type": "insufficient_quota",
+          "request_id": "req_73feaf9f684c49b296a4aad9c586288a",
+          "classification": "quota",
+          "cached": true,
+          "attempts": 0,
+          "concurrency": 0,
+          "input_tokens": null,
+          "output_tokens": null,
+          "batch_size": 6
+        }
+      },
+      {
+        "phase": "test_design",
+        "role": "Test design",
+        "status": "blocked",
+        "text": "openai API quota or billing limit reached (HTTP 429). Add API credits.",
+        "timestamp": 1795878269.246763,
+        "diagnostics": {
+          "http_status": 429,
+          "error_code": "credit_balance_exhausted",
+          "error_type": "insufficient_quota",
+          "request_id": "req_73feaf9f684c49b296a4aad9c586288a",
+          "classification": "quota",
+          "cached": true,
+          "attempts": 0,
+          "concurrency": 0,
+          "input_tokens": null,
+          "output_tokens": null,
+          "batch_size": 2
+        }
+      }
+    ],
+    "case_results": 0,
+    "agent_registry_entries": 13,
+    "raw_statuses": {
+      "Blocked / Blocked": 20
+    },
+    "login_evidence": [
+      "the password box is gone",
+      "the address changed to https://www.saucedemo.com/inventory.html",
+      "a log-out control is shown",
+      "still logged in after opening the page again"
+    ],
+    "live_at": 2.67,
+    "report_at": 45.98,
+    "restored": null,
+    "rendered_frames": 9,
+    "rendered_agents": 13,
+    "rendered_events": 45,
+    "reports_rendered": true,
+    "status": "interrupted",
+    "counts": {
+      "Blocked": 24
+    },
+    "console": [],
+    "errors": [],
+    "scope_verified": true,
+    "stages": [
+      [
+        2.69,
+        null,
+        "running",
+        null
+      ],
+      [
+        3.7,
+        "discovery",
+        "running",
+        "www.saucedemo.com_20261128_203350"
+      ],
+      [
+        41.43,
+        "visual_check",
+        "running",
+        "www.saucedemo.com_20261128_203350"
+      ],
+      [
+        42.44,
+        null,
+        "running",
+        "www.saucedemo.com_20261128_203350"
+      ],
+      [
+        43.46,
+        null,
+        "interrupted",
+        "www.saucedemo.com_20261128_203350"
+      ]
+    ]
+  },
+  {
+    "label": "cli-5",
+    "execution": "EX-0d20ced29e",
+    "run_folder": "www.saucedemo.com_20261128_203436",
+    "job_id": "5",
+    "selected": 24,
+    "eligible": 24,
+    "worker_cases": 20,
+    "queued": 4,
+    "authenticated": false,
+    "login_outcome": "invalid_credentials",
+    "authenticated_pages": 0,
+    "pages": 2,
+    "worker_screenshots": 3,
+    "frame_workers": [
+      "explorer-primary"
+    ],
+    "events_by_phase": {
+      "test_design": 3,
+      "discovery": 1
+    },
+    "provider": [
+      {
+        "phase": "test_design",
+        "role": "Test design",
+        "status": "blocked",
+        "text": "openai API quota or billing limit reached (HTTP 429). Add API credits.",
+        "timestamp": 1795878311.650731,
+        "diagnostics": {
+          "http_status": 429,
+          "error_code": "credit_balance_exhausted",
+          "error_type": "insufficient_quota",
+          "request_id": "req_a88e5efe24434b8180d09213771a6155",
+          "classification": "quota",
+          "attempts": 1,
+          "concurrency": 1,
+          "input_tokens": null,
+          "output_tokens": null,
+          "batch_size": 9
+        }
+      },
+      {
+        "phase": "test_design",
+        "role": "Test design",
+        "status": "blocked",
+        "text": "openai API quota or billing limit reached (HTTP 429). Add API credits.",
+        "timestamp": 1795878311.658432,
+        "diagnostics": {
+          "http_status": 429,
+          "error_code": "credit_balance_exhausted",
+          "error_type": "insufficient_quota",
+          "request_id": "req_a88e5efe24434b8180d09213771a6155",
+          "classification": "quota",
+          "cached": true,
+          "attempts": 0,
+          "concurrency": 0,
+          "input_tokens": null,
+          "output_tokens": null,
+          "batch_size": 10
+        }
+      },
+      {
+        "phase": "test_design",
+        "role": "Test design",
+        "status": "blocked",
+        "text": "openai API quota or billing limit reached (HTTP 429). Add API credits.",
+        "timestamp": 1795878311.667988,
+        "diagnostics": {
+          "http_status": 429,
+          "error_code": "credit_balance_exhausted",
+          "error_type": "insufficient_quota",
+          "request_id": "req_a88e5efe24434b8180d09213771a6155",
+          "classification": "quota",
+          "cached": true,
+          "attempts": 0,
+          "concurrency": 0,
+          "input_tokens": null,
+          "output_tokens": null,
+          "batch_size": 1
+        }
+      }
+    ],
+    "case_results": 0,
+    "agent_registry_entries": 13,
+    "raw_statuses": {
+      "Blocked / Blocked": 20
+    },
+    "login_evidence": [
+      "the website says: \"Epic sadface: Username and password do not match any user in this service\""
+    ],
+    "live_at": 2.47,
+    "report_at": 41.78,
+    "restored": true,
+    "rendered_frames": 1,
+    "rendered_agents": 13,
+    "rendered_events": 4,
+    "reports_rendered": true,
+    "status": "interrupted",
+    "counts": {
+      "Blocked": 24
+    },
+    "console": [],
+    "errors": [],
+    "scope_verified": true,
+    "stages": [
+      [
+        2.56,
+        null,
+        "running",
+        null
+      ],
+      [
+        3.57,
+        "discovery",
+        "running",
+        "www.saucedemo.com_20261128_203436"
+      ],
+      [
+        37.05,
+        "visual_check",
+        "running",
+        "www.saucedemo.com_20261128_203436"
+      ],
+      [
+        38.06,
+        "test_design",
+        "running",
+        "www.saucedemo.com_20261128_203436"
+      ],
+      [
+        39.09,
+        null,
+        "interrupted",
+        "www.saucedemo.com_20261128_203436"
+      ]
+    ]
+  }
+]

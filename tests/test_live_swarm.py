@@ -12,7 +12,12 @@ class FakePage:
     def __init__(self):
         self.shots = 0
 
+    def locator(self, selector):
+        assert "input" in selector and "textarea" in selector
+        return self
+
     def screenshot(self, **kwargs):
+        assert kwargs["mask"] == [self]
         assert kwargs["type"] == "jpeg"
         self.shots += 1
         return JPEG

@@ -2238,6 +2238,8 @@ def discovery_agent(state: QAState, *, on_visit_start=None, on_inventory=None) -
         with pace_lock:
             pace.wait()
 
+    from ..live_frames import EventLog, write_frame
+    primary_log = EventLog(run_dir, "explorer-primary", role="Explorer")
     pools: dict = {}  # login state -> ControlPool of learner browsers (EXPLORE_WORKERS)
 
     def _learner_info(index: int) -> dict:
@@ -2840,6 +2842,9 @@ def discovery_agent(state: QAState, *, on_visit_start=None, on_inventory=None) -
                 allowed_shot = path_unless_linked(shots, shot_path.name)
                 if allowed_shot is not None:
                     page.screenshot(path=str(allowed_shot), full_page=True)
+                    if page_testable(entry):
+                        frame = write_frame(page, run_dir, primary_log.worker)
+                        primary_log.emit("Inspected page", "completed", frame=frame)
                 if visual.enabled():  # its look at desktop width: compared with the approved look (backend/visual.py)
                     try:
                         look = dict(page.evaluate(visual.VISUAL_JS), shot=entry["screenshot"])

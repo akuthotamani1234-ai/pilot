@@ -30,6 +30,12 @@ from pydantic import BaseModel, Field, PrivateAttr
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
+if __name__ == "__main__":
+    # Serve the same module (and jobs registry) that Jira imports when it starts a worker.
+    from backend.server import main
+    main()
+    raise SystemExit(0)
+
 from backend.config import _load_dotenv  # noqa: E402  (.env keys -> os.environ, so the UI knows which keys exist)
 from backend.safety import UrlError, check_target, is_private_host, redact  # noqa: E402
 
@@ -624,8 +630,8 @@ def _case_progress(d: Path, executing: bool) -> dict:
 
     rows, unfinished = [], []
     for n, c in enumerate(cases, start=1):
-        auto, how = automation_status(c, test_dir) if scripts_ready else ("Pending", "")
-        status, detail = case_result(c, results) if results or c.get("blocked") else ("Pending", "")
+        auto, how = automation_status(c, test_dir if scripts_ready else None)
+        status, detail = case_result(c, results if (results or final or c.get("blocked")) else None)
         if status in ("Not run", "Pending"):
             status, detail = ("Not automated", c.get("automation_note") or "No automated script for this case.") \
                 if auto == "Not automated" \
@@ -4181,7 +4187,7 @@ def pages_status(run: str):
     out = []
     for n, p in enumerate(pages, start=1):
         mine = [c for c in cases if p.get("slug") in (c.get("pages") or [c.get("page")])]
-        st = [case_result(c, results)[0] if results or c.get("blocked") else "Pending" for c in mine]
+        st = [case_result(c, results if (results or c.get("blocked") or (d / "results.json").exists()) else None)[0] for c in mine]
         checks = sum(len(case_hits(c, results)) for c in mine) if results else 0
         out.append({"n": n, "url": p.get("url"), "title": p.get("title"), "auth": bool(p.get("auth")),
                     "type": p.get("page_type"), "features": p.get("features") or [],
@@ -5351,7 +5357,7 @@ register_prepared_api(app, RunRequest, start_run, start_mobile_run, prepare_andr
                       AndroidPrepareRequest, _privacy_provider, key_provider, KEY_ENV)
 
 
-if __name__ == "__main__":
+def main() -> None:
     import uvicorn
 
     port = int(os.environ.get("UI_PORT", "8000"))

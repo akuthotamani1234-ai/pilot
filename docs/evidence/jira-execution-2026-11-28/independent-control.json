@@ -1,0 +1,1 @@
+{"source": "Independent Playwright target control", "checks": ["Authenticated inventory container visible", "Cart badge equals 1", "Cart contains the selected backpack"], "count": 3}

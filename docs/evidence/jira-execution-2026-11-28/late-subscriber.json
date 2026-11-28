@@ -1,0 +1,26 @@
+{
+  "execution": "EX-0d20ced29e",
+  "new_browser_context_after_terminal_state": true,
+  "events": 4,
+  "registered_agents": 13,
+  "frames": 1,
+  "case_rows": 24,
+  "network": [
+    [
+      "/api/runs/5/events",
+      200
+    ],
+    [
+      "/api/runs/5/agents",
+      200
+    ],
+    [
+      "/api/runs/5/live",
+      200
+    ],
+    [
+      "/api/runs/5/live/explorer-primary",
+      200
+    ]
+  ]
+}

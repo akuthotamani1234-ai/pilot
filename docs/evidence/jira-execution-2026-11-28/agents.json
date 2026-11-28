@@ -1,0 +1,739 @@
+{
+  "recording-1": [
+    {
+      "stage": "setup",
+      "name": "Supervisor",
+      "status": "completed"
+    },
+    {
+      "stage": "discovery",
+      "name": "Website Discovery",
+      "status": "completed"
+    },
+    {
+      "stage": "change_detection",
+      "name": "Change Detection",
+      "status": "completed"
+    },
+    {
+      "stage": "visual_check",
+      "name": "Visual Testing",
+      "status": "completed"
+    },
+    {
+      "stage": "test_design",
+      "name": "Test Design",
+      "status": "completed"
+    },
+    {
+      "stage": "review_gate",
+      "name": "Human Review",
+      "status": "completed"
+    },
+    {
+      "stage": "script_generator",
+      "name": "Script Generator",
+      "status": "completed"
+    },
+    {
+      "stage": "execution",
+      "name": "Test Execution",
+      "status": "skipped"
+    },
+    {
+      "stage": "failure_analysis",
+      "name": "Failure Analysis",
+      "status": "completed"
+    },
+    {
+      "stage": "self_healing",
+      "name": "Self-Healing",
+      "status": "skipped"
+    },
+    {
+      "stage": "report",
+      "name": "Reporting",
+      "status": "completed"
+    },
+    {
+      "stage": "save_baseline",
+      "name": "Baseline",
+      "status": "completed"
+    },
+    {
+      "stage": "integrations",
+      "name": "Integrations",
+      "status": "completed"
+    }
+  ],
+  "recording-2": [
+    {
+      "stage": "setup",
+      "name": "Supervisor",
+      "status": "completed"
+    },
+    {
+      "stage": "discovery",
+      "name": "Website Discovery",
+      "status": "completed"
+    },
+    {
+      "stage": "change_detection",
+      "name": "Change Detection",
+      "status": "completed"
+    },
+    {
+      "stage": "visual_check",
+      "name": "Visual Testing",
+      "status": "completed"
+    },
+    {
+      "stage": "test_design",
+      "name": "Test Design",
+      "status": "completed"
+    },
+    {
+      "stage": "review_gate",
+      "name": "Human Review",
+      "status": "completed"
+    },
+    {
+      "stage": "script_generator",
+      "name": "Script Generator",
+      "status": "completed"
+    },
+    {
+      "stage": "execution",
+      "name": "Test Execution",
+      "status": "skipped"
+    },
+    {
+      "stage": "failure_analysis",
+      "name": "Failure Analysis",
+      "status": "completed"
+    },
+    {
+      "stage": "self_healing",
+      "name": "Self-Healing",
+      "status": "skipped"
+    },
+    {
+      "stage": "report",
+      "name": "Reporting",
+      "status": "completed"
+    },
+    {
+      "stage": "save_baseline",
+      "name": "Baseline",
+      "status": "completed"
+    },
+    {
+      "stage": "integrations",
+      "name": "Integrations",
+      "status": "completed"
+    }
+  ],
+  "recording-3": [
+    {
+      "stage": "setup",
+      "name": "Supervisor",
+      "status": "completed"
+    },
+    {
+      "stage": "discovery",
+      "name": "Website Discovery",
+      "status": "completed"
+    },
+    {
+      "stage": "change_detection",
+      "name": "Change Detection",
+      "status": "completed"
+    },
+    {
+      "stage": "visual_check",
+      "name": "Visual Testing",
+      "status": "completed"
+    },
+    {
+      "stage": "test_design",
+      "name": "Test Design",
+      "status": "completed"
+    },
+    {
+      "stage": "review_gate",
+      "name": "Human Review",
+      "status": "completed"
+    },
+    {
+      "stage": "script_generator",
+      "name": "Script Generator",
+      "status": "completed"
+    },
+    {
+      "stage": "execution",
+      "name": "Test Execution",
+      "status": "skipped"
+    },
+    {
+      "stage": "failure_analysis",
+      "name": "Failure Analysis",
+      "status": "completed"
+    },
+    {
+      "stage": "self_healing",
+      "name": "Self-Healing",
+      "status": "skipped"
+    },
+    {
+      "stage": "report",
+      "name": "Reporting",
+      "status": "completed"
+    },
+    {
+      "stage": "save_baseline",
+      "name": "Baseline",
+      "status": "completed"
+    },
+    {
+      "stage": "integrations",
+      "name": "Integrations",
+      "status": "completed"
+    }
+  ],
+  "recording-4": [
+    {
+      "stage": "setup",
+      "name": "Supervisor",
+      "status": "completed"
+    },
+    {
+      "stage": "discovery",
+      "name": "Website Discovery",
+      "status": "completed"
+    },
+    {
+      "stage": "change_detection",
+      "name": "Change Detection",
+      "status": "completed"
+    },
+    {
+      "stage": "visual_check",
+      "name": "Visual Testing",
+      "status": "completed"
+    },
+    {
+      "stage": "test_design",
+      "name": "Test Design",
+      "status": "completed"
+    },
+    {
+      "stage": "review_gate",
+      "name": "Human Review",
+      "status": "completed"
+    },
+    {
+      "stage": "script_generator",
+      "name": "Script Generator",
+      "status": "completed"
+    },
+    {
+      "stage": "execution",
+      "name": "Test Execution",
+      "status": "skipped"
+    },
+    {
+      "stage": "failure_analysis",
+      "name": "Failure Analysis",
+      "status": "completed"
+    },
+    {
+      "stage": "self_healing",
+      "name": "Self-Healing",
+      "status": "skipped"
+    },
+    {
+      "stage": "report",
+      "name": "Reporting",
+      "status": "completed"
+    },
+    {
+      "stage": "save_baseline",
+      "name": "Baseline",
+      "status": "completed"
+    },
+    {
+      "stage": "integrations",
+      "name": "Integrations",
+      "status": "completed"
+    }
+  ],
+  "baseline": [
+    {
+      "stage": "setup",
+      "name": "Supervisor",
+      "status": "completed"
+    },
+    {
+      "stage": "discovery",
+      "name": "Website Discovery",
+      "status": "completed"
+    },
+    {
+      "stage": "change_detection",
+      "name": "Change Detection",
+      "status": "completed"
+    },
+    {
+      "stage": "visual_check",
+      "name": "Visual Testing",
+      "status": "completed"
+    },
+    {
+      "stage": "test_design",
+      "name": "Test Design",
+      "status": "completed"
+    },
+    {
+      "stage": "review_gate",
+      "name": "Human Review",
+      "status": "completed"
+    },
+    {
+      "stage": "script_generator",
+      "name": "Script Generator",
+      "status": "completed"
+    },
+    {
+      "stage": "execution",
+      "name": "Test Execution",
+      "status": "skipped"
+    },
+    {
+      "stage": "failure_analysis",
+      "name": "Failure Analysis",
+      "status": "completed"
+    },
+    {
+      "stage": "self_healing",
+      "name": "Self-Healing",
+      "status": "skipped"
+    },
+    {
+      "stage": "report",
+      "name": "Reporting",
+      "status": "completed"
+    },
+    {
+      "stage": "save_baseline",
+      "name": "Baseline",
+      "status": "completed"
+    },
+    {
+      "stage": "integrations",
+      "name": "Integrations",
+      "status": "completed"
+    }
+  ],
+  "exact": [
+    {
+      "stage": "setup",
+      "name": "Supervisor",
+      "status": "completed"
+    },
+    {
+      "stage": "discovery",
+      "name": "Website Discovery",
+      "status": "completed"
+    },
+    {
+      "stage": "change_detection",
+      "name": "Change Detection",
+      "status": "completed"
+    },
+    {
+      "stage": "visual_check",
+      "name": "Visual Testing",
+      "status": "completed"
+    },
+    {
+      "stage": "test_design",
+      "name": "Test Design",
+      "status": "completed"
+    },
+    {
+      "stage": "review_gate",
+      "name": "Human Review",
+      "status": "completed"
+    },
+    {
+      "stage": "script_generator",
+      "name": "Script Generator",
+      "status": "completed"
+    },
+    {
+      "stage": "execution",
+      "name": "Test Execution",
+      "status": "skipped"
+    },
+    {
+      "stage": "failure_analysis",
+      "name": "Failure Analysis",
+      "status": "completed"
+    },
+    {
+      "stage": "self_healing",
+      "name": "Self-Healing",
+      "status": "skipped"
+    },
+    {
+      "stage": "report",
+      "name": "Reporting",
+      "status": "completed"
+    },
+    {
+      "stage": "save_baseline",
+      "name": "Baseline",
+      "status": "completed"
+    },
+    {
+      "stage": "integrations",
+      "name": "Integrations",
+      "status": "completed"
+    }
+  ],
+  "cli-1": [
+    {
+      "stage": "setup",
+      "name": "Supervisor",
+      "status": "completed"
+    },
+    {
+      "stage": "discovery",
+      "name": "Website Discovery",
+      "status": "completed"
+    },
+    {
+      "stage": "change_detection",
+      "name": "Change Detection",
+      "status": "completed"
+    },
+    {
+      "stage": "visual_check",
+      "name": "Visual Testing",
+      "status": "completed"
+    },
+    {
+      "stage": "test_design",
+      "name": "Test Design",
+      "status": "completed"
+    },
+    {
+      "stage": "review_gate",
+      "name": "Human Review",
+      "status": "completed"
+    },
+    {
+      "stage": "script_generator",
+      "name": "Script Generator",
+      "status": "completed"
+    },
+    {
+      "stage": "execution",
+      "name": "Test Execution",
+      "status": "skipped"
+    },
+    {
+      "stage": "failure_analysis",
+      "name": "Failure Analysis",
+      "status": "completed"
+    },
+    {
+      "stage": "self_healing",
+      "name": "Self-Healing",
+      "status": "skipped"
+    },
+    {
+      "stage": "report",
+      "name": "Reporting",
+      "status": "completed"
+    },
+    {
+      "stage": "save_baseline",
+      "name": "Baseline",
+      "status": "completed"
+    },
+    {
+      "stage": "integrations",
+      "name": "Integrations",
+      "status": "completed"
+    }
+  ],
+  "cli-2": [
+    {
+      "stage": "setup",
+      "name": "Supervisor",
+      "status": "completed"
+    },
+    {
+      "stage": "discovery",
+      "name": "Website Discovery",
+      "status": "completed"
+    },
+    {
+      "stage": "change_detection",
+      "name": "Change Detection",
+      "status": "completed"
+    },
+    {
+      "stage": "visual_check",
+      "name": "Visual Testing",
+      "status": "completed"
+    },
+    {
+      "stage": "test_design",
+      "name": "Test Design",
+      "status": "completed"
+    },
+    {
+      "stage": "review_gate",
+      "name": "Human Review",
+      "status": "completed"
+    },
+    {
+      "stage": "script_generator",
+      "name": "Script Generator",
+      "status": "completed"
+    },
+    {
+      "stage": "execution",
+      "name": "Test Execution",
+      "status": "skipped"
+    },
+    {
+      "stage": "failure_analysis",
+      "name": "Failure Analysis",
+      "status": "completed"
+    },
+    {
+      "stage": "self_healing",
+      "name": "Self-Healing",
+      "status": "skipped"
+    },
+    {
+      "stage": "report",
+      "name": "Reporting",
+      "status": "completed"
+    },
+    {
+      "stage": "save_baseline",
+      "name": "Baseline",
+      "status": "completed"
+    },
+    {
+      "stage": "integrations",
+      "name": "Integrations",
+      "status": "completed"
+    }
+  ],
+  "cli-3": [
+    {
+      "stage": "setup",
+      "name": "Supervisor",
+      "status": "completed"
+    },
+    {
+      "stage": "discovery",
+      "name": "Website Discovery",
+      "status": "completed"
+    },
+    {
+      "stage": "change_detection",
+      "name": "Change Detection",
+      "status": "completed"
+    },
+    {
+      "stage": "visual_check",
+      "name": "Visual Testing",
+      "status": "completed"
+    },
+    {
+      "stage": "test_design",
+      "name": "Test Design",
+      "status": "completed"
+    },
+    {
+      "stage": "review_gate",
+      "name": "Human Review",
+      "status": "completed"
+    },
+    {
+      "stage": "script_generator",
+      "name": "Script Generator",
+      "status": "completed"
+    },
+    {
+      "stage": "execution",
+      "name": "Test Execution",
+      "status": "skipped"
+    },
+    {
+      "stage": "failure_analysis",
+      "name": "Failure Analysis",
+      "status": "completed"
+    },
+    {
+      "stage": "self_healing",
+      "name": "Self-Healing",
+      "status": "skipped"
+    },
+    {
+      "stage": "report",
+      "name": "Reporting",
+      "status": "completed"
+    },
+    {
+      "stage": "save_baseline",
+      "name": "Baseline",
+      "status": "completed"
+    },
+    {
+      "stage": "integrations",
+      "name": "Integrations",
+      "status": "completed"
+    }
+  ],
+  "cli-4": [
+    {
+      "stage": "setup",
+      "name": "Supervisor",
+      "status": "completed"
+    },
+    {
+      "stage": "discovery",
+      "name": "Website Discovery",
+      "status": "completed"
+    },
+    {
+      "stage": "change_detection",
+      "name": "Change Detection",
+      "status": "completed"
+    },
+    {
+      "stage": "visual_check",
+      "name": "Visual Testing",
+      "status": "completed"
+    },
+    {
+      "stage": "test_design",
+      "name": "Test Design",
+      "status": "completed"
+    },
+    {
+      "stage": "review_gate",
+      "name": "Human Review",
+      "status": "completed"
+    },
+    {
+      "stage": "script_generator",
+      "name": "Script Generator",
+      "status": "completed"
+    },
+    {
+      "stage": "execution",
+      "name": "Test Execution",
+      "status": "skipped"
+    },
+    {
+      "stage": "failure_analysis",
+      "name": "Failure Analysis",
+      "status": "completed"
+    },
+    {
+      "stage": "self_healing",
+      "name": "Self-Healing",
+      "status": "skipped"
+    },
+    {
+      "stage": "report",
+      "name": "Reporting",
+      "status": "completed"
+    },
+    {
+      "stage": "save_baseline",
+      "name": "Baseline",
+      "status": "completed"
+    },
+    {
+      "stage": "integrations",
+      "name": "Integrations",
+      "status": "completed"
+    }
+  ],
+  "cli-5": [
+    {
+      "stage": "setup",
+      "name": "Supervisor",
+      "status": "completed"
+    },
+    {
+      "stage": "discovery",
+      "name": "Website Discovery",
+      "status": "completed"
+    },
+    {
+      "stage": "change_detection",
+      "name": "Change Detection",
+      "status": "completed"
+    },
+    {
+      "stage": "visual_check",
+      "name": "Visual Testing",
+      "status": "completed"
+    },
+    {
+      "stage": "test_design",
+      "name": "Test Design",
+      "status": "completed"
+    },
+    {
+      "stage": "review_gate",
+      "name": "Human Review",
+      "status": "completed"
+    },
+    {
+      "stage": "script_generator",
+      "name": "Script Generator",
+      "status": "completed"
+    },
+    {
+      "stage": "execution",
+      "name": "Test Execution",
+      "status": "skipped"
+    },
+    {
+      "stage": "failure_analysis",
+      "name": "Failure Analysis",
+      "status": "completed"
+    },
+    {
+      "stage": "self_healing",
+      "name": "Self-Healing",
+      "status": "skipped"
+    },
+    {
+      "stage": "report",
+      "name": "Reporting",
+      "status": "completed"
+    },
+    {
+      "stage": "save_baseline",
+      "name": "Baseline",
+      "status": "completed"
+    },
+    {
+      "stage": "integrations",
+      "name": "Integrations",
+      "status": "completed"
+    }
+  ]
+}

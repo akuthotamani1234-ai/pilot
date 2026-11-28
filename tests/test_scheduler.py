@@ -120,7 +120,11 @@ def test_provider_block_pauses_other_batches_and_resumes_at_the_checkpoint(batch
     path = f"/api/requirements/executions/{ex_id}"
     payload = api.client.get(path, headers=api.H).json()
     assert [b["status"] for b in payload["execution"]["batches"]] == ["interrupted", "queued"]
-    assert payload["results"][0]["blocked_by_provider"]
+    attempted, waiting = sorted(payload["results"], key=lambda row: row["test_case_id"] not in ids)
+    assert attempted["blocked_by_provider"] and attempted["failure_stage"] == "Test design"
+    assert waiting["queued_before_launch"] and waiting["failure_stage"] == "Queue"
+    assert not waiting["run_id"] and not waiting["run_folder"]
+    assert payload["execution"]["batches"][0]["attempts"][0]["status"] == "interrupted"
     assert len(launched) == 1
     assert api.client.post(f"{path}/resume", headers=api.H, json={"test_password": "p"}).status_code == 200
     assert launched[-1][1] == ids
@@ -154,3 +158,26 @@ def test_validated_independent_cases_run_before_cases_waiting_for_design():
     cases = [{"id": f"TC-X-{i}", "priority": "high"} for i in range(1, 5)]
     assert scheduler.split(cases, {}, size=2, validated={"TC-X-3", "TC-X-4"}) == [
         ["TC-X-3", "TC-X-4"], ["TC-X-1", "TC-X-2"]]
+
+
+def test_cost_and_status_keep_every_interrupted_attempt(batched, monkeypatch):
+    api, launched, ex_id = batched
+    monkeypatch.setattr(api.server, "_plain_run_dir", lambda run: api.tmp / run)
+    path = f"/api/requirements/executions/{ex_id}"
+    for number in range(1, 4):
+        job, _ = launched[-1]
+        folder = api.tmp / f"run{job}"
+        (folder / "cost.json").write_text(json.dumps({"calls": 1}))
+        (folder / "summary.json").write_text(json.dumps({
+            "stop_kind": "ai_unavailable", "incomplete_reason": "Quota exhausted",
+            "login_outcome": "invalid_credentials",
+        }))
+        api.server.jobs[job].update(status="done", run=folder.name)
+        execution = api.client.get(path, headers=api.H).json()["execution"]
+        assert execution["cost"]["calls"] == number
+        assert execution["login_outcome"] == "invalid_credentials"
+        assert [a["status"] for a in execution["batches"][0]["attempts"]] == ["interrupted"] * number
+        if number < 3:
+            assert api.client.post(path + "/resume", headers=api.H, json={
+                "test_username": "demo", "test_password": "corrected",
+            }).status_code == 200

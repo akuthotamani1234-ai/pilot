@@ -120,9 +120,19 @@ def case_hits(case: dict, results: list[dict]) -> list[dict]:
     return [r for r in results if r["file"] in files and name_matches(r["test"], names)]
 
 
+def requirement_block(case: dict) -> str:
+    reason = str(case.get("skip_reason") or "")
+    if case.get("requirement_test") and (case.get("blocked_by_provider") or
+                                         reason.startswith(("Design failed:", "Blocked:"))):
+        return reason or "Blocked by the selected AI provider."
+    return ""
+
+
 def automation_status(case: dict, test_dir: Path | None) -> tuple[str, str]:
     """('Automated' | 'Not automated' | 'Pending', how) - looks for the case's test function in the scripts."""
     from .finalization import folder_is_linked
+    if requirement_block(case) and not case.get("tests"):
+        return "Blocked", ""
     if not test_dir or folder_is_linked(test_dir) or not test_dir.is_dir():
         return "Pending", ""
     contract = test_dir.parent / "qa_contracts.json"
@@ -144,12 +154,17 @@ def automation_status(case: dict, test_dir: Path | None) -> tuple[str, str]:
 
 def case_result(case: dict, results: list[dict] | None) -> tuple[str, str]:
     """Execution status of one designed case: find the test function(s) that implement it."""
+    reason = requirement_block(case)
+    if reason and not case.get("tests"):
+        return "Blocked", reason
     if results is None:
         return "Pending", ""
     if case.get("blocked"):  # a protected action: never run without explicit approval
         return "Blocked", case.get("skip_reason") or "Protected action - needs explicit approval"
     hits = case_hits(case, results)
     if not hits:
+        if reason:
+            return "Blocked", reason
         if case.get("skip_reason"):  # nothing to check on this website (e.g. no pictures at all)
             return "Skipped", case["skip_reason"]
         return "Not run", "No test with this name ran (see the Test Results sheet for this page's script)."

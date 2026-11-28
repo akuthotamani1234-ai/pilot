@@ -511,6 +511,8 @@ def _nonexecution(result: dict, case: dict) -> dict:
         stage, category, action = "Setup", "dependency", "Restore the named prerequisite and retry."
     elif result.get("blocked_by_provider") or any(k in text for k in ("http 429", "no ai was available")):
         stage = "Script generation" if case.get("design_error") else "Test design"
+        if result.get("queued_before_launch"):
+            stage = "Queue"
         category = case.get("provider_category") or ("quota" if "quota" in text or "credits" in text else
                    "rate_limit" if "429" in text else "provider_unavailable")
         action = ("Restore provider billing or project credits before retrying." if category == "quota" else
@@ -638,6 +640,8 @@ def collect(db, tenant: str, execution_id: str, run_dir: Path, run_status: str =
         summ = {}
     if not isinstance(summ, dict):
         summ = {}
+    if summ.get("login_outcome"):
+        ex["login_outcome"] = str(summ["login_outcome"])[:80]
     provider_failure = waiting_on
     if summ.get("stop_kind") == "ai_unavailable":
         provider_failure = str(summ.get("incomplete_reason") or "The selected AI provider is unavailable.")[:500]
@@ -682,6 +686,9 @@ def collect(db, tenant: str, execution_id: str, run_dir: Path, run_status: str =
         result.update(execution_id=execution_id, test_case_id=cid, run_id=ex.get("run_id", ""), at=_now(),
                       case_version=(ex.get("case_versions") or {}).get(cid),
                       source_version=(ex.get("source_versions") or {}).get(cid), run_folder=Path(run_dir).name)
+        if waiting_on and c is None:
+            result.update(queued_before_launch=True, run_id="", run_folder="",
+                          reason=f"Batch not started. {reason}")
         stored.append((cid, status, result))
     # a test that did not pass while a prerequisite it needs really failed: Blocked, naming that prerequisite
     pre = ex.get("prerequisites") or {}

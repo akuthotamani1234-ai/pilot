@@ -1,0 +1,123 @@
+[recording-1 EX-1a2a0a044f www.saucedemo.com_20261128_200621]
+[discovery] swarm: 4 workers run the tests; this run opens every product link
+[discovery] login: The website rejected the test account (wrong user name or password) - only the public pages were tested. Check the account and try again.
+[llm] openai {"attempts": 1, "batch_size": 9, "classification": "quota", "concurrency": 1, "error_code": "credit_balance_exhausted", "error_type": "insufficient_quota", "http_status": 429, "input_tokens": null, "output_tokens": null, "request_id": "req_cd30332509d24e61803165b1e107b7b1"}
+[test-design] design blocked by the AI provider: openai API quota or billing limit reached (HTTP 429). Add API credits.
+[llm] openai {"attempts": 0, "batch_size": 10, "cached": true, "classification": "quota", "concurrency": 0, "error_code": "credit_balance_exhausted", "error_type": "insufficient_quota", "http_status": 429, "input_tokens": null, "output_tokens": null, "request_id": "req_cd30332509d24e61803165b1e107b7b1"}
+[test-design] design blocked by the AI provider: openai API quota or billing limit reached (HTTP 429). Add API credits.
+[llm] openai {"attempts": 0, "batch_size": 1, "cached": true, "classification": "quota", "concurrency": 0, "error_code": "credit_balance_exhausted", "error_type": "insufficient_quota", "http_status": 429, "input_tokens": null, "output_tokens": null, "request_id": "req_cd30332509d24e61803165b1e107b7b1"}
+[test-design] design blocked by the AI provider: openai API quota or billing limit reached (HTTP 429). Add API credits.
+
+[recording-2 EX-1a2a0a044f www.saucedemo.com_20261128_200711]
+[discovery] swarm: 4 workers run the tests; this run opens every product link
+[discovery] login: The website rejected the test account (wrong user name or password) - only the public pages were tested. Check the account and try again.
+[llm] openai {"attempts": 1, "batch_size": 9, "classification": "quota", "concurrency": 1, "error_code": "credit_balance_exhausted", "error_type": "insufficient_quota", "http_status": 429, "input_tokens": null, "output_tokens": null, "request_id": "req_cf5406e866c24f22b8e5bf0e7a9d0401"}
+[test-design] design blocked by the AI provider: openai API quota or billing limit reached (HTTP 429). Add API credits.
+[llm] openai {"attempts": 0, "batch_size": 10, "cached": true, "classification": "quota", "concurrency": 0, "error_code": "credit_balance_exhausted", "error_type": "insufficient_quota", "http_status": 429, "input_tokens": null, "output_tokens": null, "request_id": "req_cf5406e866c24f22b8e5bf0e7a9d0401"}
+[test-design] design blocked by the AI provider: openai API quota or billing limit reached (HTTP 429). Add API credits.
+[llm] openai {"attempts": 0, "batch_size": 1, "cached": true, "classification": "quota", "concurrency": 0, "error_code": "credit_balance_exhausted", "error_type": "insufficient_quota", "http_status": 429, "input_tokens": null, "output_tokens": null, "request_id": "req_cf5406e866c24f22b8e5bf0e7a9d0401"}
+[test-design] design blocked by the AI provider: openai API quota or billing limit reached (HTTP 429). Add API credits.
+
+[recording-3 EX-1a2a0a044f www.saucedemo.com_20261128_200755]
+[discovery] swarm: 4 workers run the tests; this run opens every product link
+[discovery] login: The website rejected the test account (wrong user name or password) - only the public pages were tested. Check the account and try again.
+[llm] openai {"attempts": 1, "batch_size": 9, "classification": "quota", "concurrency": 1, "error_code": "credit_balance_exhausted", "error_type": "insufficient_quota", "http_status": 429, "input_tokens": null, "output_tokens": null, "request_id": "req_d8c87013fe994b238c0769a535085f4a"}
+[test-design] design blocked by the AI provider: openai API quota or billing limit reached (HTTP 429). Add API credits.
+[llm] openai {"attempts": 0, "batch_size": 10, "cached": true, "classification": "quota", "concurrency": 0, "error_code": "credit_balance_exhausted", "error_type": "insufficient_quota", "http_status": 429, "input_tokens": null, "output_tokens": null, "request_id": "req_d8c87013fe994b238c0769a535085f4a"}
+[test-design] design blocked by the AI provider: openai API quota or billing limit reached (HTTP 429). Add API credits.
+[llm] openai {"attempts": 0, "batch_size": 1, "cached": true, "classification": "quota", "concurrency": 0, "error_code": "credit_balance_exhausted", "error_type": "insufficient_quota", "http_status": 429, "input_tokens": null, "output_tokens": null, "request_id": "req_d8c87013fe994b238c0769a535085f4a"}
+[test-design] design blocked by the AI provider: openai API quota or billing limit reached (HTTP 429). Add API credits.
+
+[recording-4 EX-1a2a0a044f www.saucedemo.com_20261128_200918]
+[discovery] swarm: 4 workers run the tests; this run opens every product link
+[discovery] login: The website rejected the test account (wrong user name or password) - only the public pages were tested. Check the account and try again.
+[llm] openai {"attempts": 1, "batch_size": 9, "classification": "quota", "concurrency": 1, "error_code": "credit_balance_exhausted", "error_type": "insufficient_quota", "http_status": 429, "input_tokens": null, "output_tokens": null, "request_id": "req_8c05311602db4578825f5f535ff8d768"}
+[test-design] design blocked by the AI provider: openai API quota or billing limit reached (HTTP 429). Add API credits.
+[llm] openai {"attempts": 0, "batch_size": 10, "cached": true, "classification": "quota", "concurrency": 0, "error_code": "credit_balance_exhausted", "error_type": "insufficient_quota", "http_status": 429, "input_tokens": null, "output_tokens": null, "request_id": "req_8c05311602db4578825f5f535ff8d768"}
+[test-design] design blocked by the AI provider: openai API quota or billing limit reached (HTTP 429). Add API credits.
+[llm] openai {"attempts": 0, "batch_size": 1, "cached": true, "classification": "quota", "concurrency": 0, "error_code": "credit_balance_exhausted", "error_type": "insufficient_quota", "http_status": 429, "input_tokens": null, "output_tokens": null, "request_id": "req_8c05311602db4578825f5f535ff8d768"}
+[test-design] design blocked by the AI provider: openai API quota or billing limit reached (HTTP 429). Add API credits.
+
+[baseline EX-166d1528f5 www.saucedemo.com_20261128_201807]
+[discovery] swarm: 4 workers share this website. Each worker opens its own pages, then closes.
+[discovery] swarm: 4 workers share this website, up to 500 pages. Each worker opens its own pages, then closes.
+[discovery] login: The website rejected the test account (wrong user name or password) - only the public pages were tested. Check the account and try again.
+[llm] openai {"attempts": 1, "batch_size": 9, "classification": "quota", "concurrency": 1, "error_code": "credit_balance_exhausted", "error_type": "insufficient_quota", "http_status": 429, "input_tokens": null, "output_tokens": null, "request_id": "req_f9df3ee20c3b4160bcfb5f6fc846c108"}
+[test-design] design blocked by the AI provider: openai API quota or billing limit reached (HTTP 429). Add API credits.
+[llm] openai {"attempts": 0, "batch_size": 10, "cached": true, "classification": "quota", "concurrency": 0, "error_code": "credit_balance_exhausted", "error_type": "insufficient_quota", "http_status": 429, "input_tokens": null, "output_tokens": null, "request_id": "req_f9df3ee20c3b4160bcfb5f6fc846c108"}
+[test-design] design blocked by the AI provider: openai API quota or billing limit reached (HTTP 429). Add API credits.
+[llm] openai {"attempts": 0, "batch_size": 1, "cached": true, "classification": "quota", "concurrency": 0, "error_code": "credit_balance_exhausted", "error_type": "insufficient_quota", "http_status": 429, "input_tokens": null, "output_tokens": null, "request_id": "req_f9df3ee20c3b4160bcfb5f6fc846c108"}
+[test-design] design blocked by the AI provider: openai API quota or billing limit reached (HTTP 429). Add API credits.
+
+[exact EX-5501688076 www.saucedemo.com_20261128_202127]
+[discovery] swarm: 4 workers run the tests; this run opens every product link
+[discovery] login: The website rejected the test account (wrong user name or password) - only the public pages were tested. Check the account and try again.
+[llm] openai {"attempts": 1, "batch_size": 9, "classification": "quota", "concurrency": 1, "error_code": "credit_balance_exhausted", "error_type": "insufficient_quota", "http_status": 429, "input_tokens": null, "output_tokens": null, "request_id": "req_fa5deb894eb64fe8ad8708988d1857bb"}
+[test-design] design blocked by the AI provider: openai API quota or billing limit reached (HTTP 429). Add API credits.
+[llm] openai {"attempts": 0, "batch_size": 10, "cached": true, "classification": "quota", "concurrency": 0, "error_code": "credit_balance_exhausted", "error_type": "insufficient_quota", "http_status": 429, "input_tokens": null, "output_tokens": null, "request_id": "req_fa5deb894eb64fe8ad8708988d1857bb"}
+[test-design] design blocked by the AI provider: openai API quota or billing limit reached (HTTP 429). Add API credits.
+[llm] openai {"attempts": 0, "batch_size": 1, "cached": true, "classification": "quota", "concurrency": 0, "error_code": "credit_balance_exhausted", "error_type": "insufficient_quota", "http_status": 429, "input_tokens": null, "output_tokens": null, "request_id": "req_fa5deb894eb64fe8ad8708988d1857bb"}
+[test-design] design blocked by the AI provider: openai API quota or billing limit reached (HTTP 429). Add API credits.
+
+[cli-1 EX-a3e9b2b793 www.saucedemo.com_20261128_203125]
+[discovery] swarm: 4 workers share this website. Each worker opens its own pages, then closes.
+[discovery] swarm: 4 workers share this website, up to 2 pages. Each worker opens its own pages, then closes.
+[discovery] login: Logged in with the test account - the pages behind the login are tested too.
+[llm] openai {"attempts": 1, "batch_size": 6, "classification": "quota", "concurrency": 1, "error_code": "credit_balance_exhausted", "error_type": "insufficient_quota", "http_status": 429, "input_tokens": null, "output_tokens": null, "request_id": "req_559c73467bea4bffa64dfa32b06ff7a0"}
+[test-design] design blocked by the AI provider: openai API quota or billing limit reached (HTTP 429). Add API credits.
+[llm] openai {"attempts": 0, "batch_size": 6, "cached": true, "classification": "quota", "concurrency": 0, "error_code": "credit_balance_exhausted", "error_type": "insufficient_quota", "http_status": 429, "input_tokens": null, "output_tokens": null, "request_id": "req_559c73467bea4bffa64dfa32b06ff7a0"}
+[test-design] design blocked by the AI provider: openai API quota or billing limit reached (HTTP 429). Add API credits.
+[llm] openai {"attempts": 0, "batch_size": 6, "cached": true, "classification": "quota", "concurrency": 0, "error_code": "credit_balance_exhausted", "error_type": "insufficient_quota", "http_status": 429, "input_tokens": null, "output_tokens": null, "request_id": "req_559c73467bea4bffa64dfa32b06ff7a0"}
+[test-design] design blocked by the AI provider: openai API quota or billing limit reached (HTTP 429). Add API credits.
+[llm] openai {"attempts": 0, "batch_size": 2, "cached": true, "classification": "quota", "concurrency": 0, "error_code": "credit_balance_exhausted", "error_type": "insufficient_quota", "http_status": 429, "input_tokens": null, "output_tokens": null, "request_id": "req_559c73467bea4bffa64dfa32b06ff7a0"}
+[test-design] design blocked by the AI provider: openai API quota or billing limit reached (HTTP 429). Add API credits.
+[llm] openai {"attempts": 0, "cached": true, "classification": "quota", "concurrency": 0, "error_code": "credit_balance_exhausted", "error_type": "insufficient_quota", "http_status": 429, "input_tokens": null, "output_tokens": null, "request_id": "req_559c73467bea4bffa64dfa32b06ff7a0"}
+
+[cli-2 EX-8006759ae6 www.saucedemo.com_20261128_203221]
+[discovery] swarm: 4 workers share this website. Each worker opens its own pages, then closes.
+[discovery] swarm: 4 workers share this website, up to 2 pages. Each worker opens its own pages, then closes.  [discovery] swarm worker 2: opening https://www.saucedemo.com/favicon.ico
+[discovery] login: Logged in with the test account - the pages behind the login are tested too.
+[llm] openai {"attempts": 1, "batch_size": 6, "classification": "quota", "concurrency": 1, "error_code": "credit_balance_exhausted", "error_type": "insufficient_quota", "http_status": 429, "input_tokens": null, "output_tokens": null, "request_id": "req_a76c7183b22f4aebb62b0e662dd60725"}
+[test-design] design blocked by the AI provider: openai API quota or billing limit reached (HTTP 429). Add API credits.
+[llm] openai {"attempts": 0, "batch_size": 6, "cached": true, "classification": "quota", "concurrency": 0, "error_code": "credit_balance_exhausted", "error_type": "insufficient_quota", "http_status": 429, "input_tokens": null, "output_tokens": null, "request_id": "req_a76c7183b22f4aebb62b0e662dd60725"}
+[test-design] design blocked by the AI provider: openai API quota or billing limit reached (HTTP 429). Add API credits.
+[llm] openai {"attempts": 0, "batch_size": 6, "cached": true, "classification": "quota", "concurrency": 0, "error_code": "credit_balance_exhausted", "error_type": "insufficient_quota", "http_status": 429, "input_tokens": null, "output_tokens": null, "request_id": "req_a76c7183b22f4aebb62b0e662dd60725"}
+[test-design] design blocked by the AI provider: openai API quota or billing limit reached (HTTP 429). Add API credits.
+[llm] openai {"attempts": 0, "batch_size": 2, "cached": true, "classification": "quota", "concurrency": 0, "error_code": "credit_balance_exhausted", "error_type": "insufficient_quota", "http_status": 429, "input_tokens": null, "output_tokens": null, "request_id": "req_a76c7183b22f4aebb62b0e662dd60725"}
+[test-design] design blocked by the AI provider: openai API quota or billing limit reached (HTTP 429). Add API credits.
+[llm] openai {"attempts": 0, "cached": true, "classification": "quota", "concurrency": 0, "error_code": "credit_balance_exhausted", "error_type": "insufficient_quota", "http_status": 429, "input_tokens": null, "output_tokens": null, "request_id": "req_a76c7183b22f4aebb62b0e662dd60725"}
+
+[cli-3 EX-0811ee045e www.saucedemo.com_20261128_203316]
+[discovery] swarm: 4 workers share this website. Each worker opens its own pages, then closes.
+[discovery] swarm: 4 workers share this website, up to 2 pages. Each worker opens its own pages, then closes.  [discovery] swarm worker 2: opening https://www.saucedemo.com/favicon.ico
+[discovery] login: The website rejected the test account (wrong user name or password) - only the public pages were tested. Check the account and try again.
+[llm] openai {"attempts": 1, "batch_size": 9, "classification": "quota", "concurrency": 1, "error_code": "credit_balance_exhausted", "error_type": "insufficient_quota", "http_status": 429, "input_tokens": null, "output_tokens": null, "request_id": "req_f7e5439dce164f0981f33b09cf78c1da"}
+[test-design] design blocked by the AI provider: openai API quota or billing limit reached (HTTP 429). Add API credits.
+[llm] openai {"attempts": 0, "batch_size": 10, "cached": true, "classification": "quota", "concurrency": 0, "error_code": "credit_balance_exhausted", "error_type": "insufficient_quota", "http_status": 429, "input_tokens": null, "output_tokens": null, "request_id": "req_f7e5439dce164f0981f33b09cf78c1da"}
+[test-design] design blocked by the AI provider: openai API quota or billing limit reached (HTTP 429). Add API credits.
+[llm] openai {"attempts": 0, "batch_size": 1, "cached": true, "classification": "quota", "concurrency": 0, "error_code": "credit_balance_exhausted", "error_type": "insufficient_quota", "http_status": 429, "input_tokens": null, "output_tokens": null, "request_id": "req_f7e5439dce164f0981f33b09cf78c1da"}
+[test-design] design blocked by the AI provider: openai API quota or billing limit reached (HTTP 429). Add API credits.
+
+[cli-4 EX-a4c2d9d50a www.saucedemo.com_20261128_203350]
+[discovery] swarm: 4 workers share this website. Each worker opens its own pages, then closes.
+[discovery] swarm: 4 workers share this website, up to 2 pages. Each worker opens its own pages, then closes.
+[discovery] login: Logged in with the test account - the pages behind the login are tested too.
+[llm] openai {"attempts": 1, "batch_size": 6, "classification": "quota", "concurrency": 1, "error_code": "credit_balance_exhausted", "error_type": "insufficient_quota", "http_status": 429, "input_tokens": null, "output_tokens": null, "request_id": "req_73feaf9f684c49b296a4aad9c586288a"}
+[test-design] design blocked by the AI provider: openai API quota or billing limit reached (HTTP 429). Add API credits.
+[llm] openai {"attempts": 0, "batch_size": 6, "cached": true, "classification": "quota", "concurrency": 0, "error_code": "credit_balance_exhausted", "error_type": "insufficient_quota", "http_status": 429, "input_tokens": null, "output_tokens": null, "request_id": "req_73feaf9f684c49b296a4aad9c586288a"}
+[test-design] design blocked by the AI provider: openai API quota or billing limit reached (HTTP 429). Add API credits.
+[llm] openai {"attempts": 0, "batch_size": 6, "cached": true, "classification": "quota", "concurrency": 0, "error_code": "credit_balance_exhausted", "error_type": "insufficient_quota", "http_status": 429, "input_tokens": null, "output_tokens": null, "request_id": "req_73feaf9f684c49b296a4aad9c586288a"}
+[test-design] design blocked by the AI provider: openai API quota or billing limit reached (HTTP 429). Add API credits.
+[llm] openai {"attempts": 0, "batch_size": 2, "cached": true, "classification": "quota", "concurrency": 0, "error_code": "credit_balance_exhausted", "error_type": "insufficient_quota", "http_status": 429, "input_tokens": null, "output_tokens": null, "request_id": "req_73feaf9f684c49b296a4aad9c586288a"}
+[test-design] design blocked by the AI provider: openai API quota or billing limit reached (HTTP 429). Add API credits.
+[llm] openai {"attempts": 0, "cached": true, "classification": "quota", "concurrency": 0, "error_code": "credit_balance_exhausted", "error_type": "insufficient_quota", "http_status": 429, "input_tokens": null, "output_tokens": null, "request_id": "req_73feaf9f684c49b296a4aad9c586288a"}
+
+[cli-5 EX-0d20ced29e www.saucedemo.com_20261128_203436]
+[discovery] swarm: 4 workers run the tests; this run opens every product link
+[discovery] login: The website rejected the test account (wrong user name or password) - only the public pages were tested. Check the account and try again.
+[llm] openai {"attempts": 1, "batch_size": 9, "classification": "quota", "concurrency": 1, "error_code": "credit_balance_exhausted", "error_type": "insufficient_quota", "http_status": 429, "input_tokens": null, "output_tokens": null, "request_id": "req_a88e5efe24434b8180d09213771a6155"}
+[test-design] design blocked by the AI provider: openai API quota or billing limit reached (HTTP 429). Add API credits.
+[llm] openai {"attempts": 0, "batch_size": 10, "cached": true, "classification": "quota", "concurrency": 0, "error_code": "credit_balance_exhausted", "error_type": "insufficient_quota", "http_status": 429, "input_tokens": null, "output_tokens": null, "request_id": "req_a88e5efe24434b8180d09213771a6155"}
+[test-design] design blocked by the AI provider: openai API quota or billing limit reached (HTTP 429). Add API credits.
+[llm] openai {"attempts": 0, "batch_size": 1, "cached": true, "classification": "quota", "concurrency": 0, "error_code": "credit_balance_exhausted", "error_type": "insufficient_quota", "http_status": 429, "input_tokens": null, "output_tokens": null, "request_id": "req_a88e5efe24434b8180d09213771a6155"}
+[test-design] design blocked by the AI provider: openai API quota or billing limit reached (HTTP 429). Add API credits.

@@ -43,7 +43,8 @@ def write_frame(page, run_dir: Path, worker: str, *, min_gap_s: float = 0.35, fo
     folder = Path(run_dir) / LIVE_DIR
     try:
         folder.mkdir(parents=True, exist_ok=True)
-        data = page.screenshot(type="jpeg", quality=50, timeout=2500, animations="disabled", caret="initial")
+        data = page.screenshot(type="jpeg", quality=50, timeout=2500, animations="disabled", caret="initial",
+                               mask=[page.locator("input:not([type=button]):not([type=submit]),textarea")])
         target = folder / worker_file(worker)
         tmp = folder / f".{target.stem}.{uuid.uuid4().hex[:8]}.tmp"
         tmp.write_bytes(data)

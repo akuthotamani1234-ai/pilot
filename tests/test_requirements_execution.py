@@ -524,3 +524,32 @@ def test_historical_429_displays_a_block_without_changing_the_audit_record(db, p
     corrected, = bridge.results(db, "t1", ex["id"])
     assert corrected["recorded_status"] == original["status"] and corrected["error_category"] == "http_429_unspecified"
     assert db.execute("SELECT status FROM req_results").fetchone()[0] == original["status"]
+
+
+def test_provider_block_agrees_in_raw_worker_and_jira_results(tmp_path):
+    from backend.excel import automation_status, case_result
+    from backend.atlassian.bridge import _result_status
+
+    reason = "Blocked: provider quota exhausted"
+    case = {"requirement_test": "TC-1", "blocked_by_provider": True, "skip_reason": reason, "tests": []}
+    assert automation_status(case, tmp_path) == ("Blocked", "")
+    status, detail = case_result(case, [])
+    assert status == "Blocked" and detail == reason
+    assert _result_status(dict(case, execution_status=status)) == "Blocked"
+
+
+def test_module_launcher_serves_the_registry_used_by_jira(monkeypatch):
+    import runpy
+    import threading
+    import uvicorn
+    from backend import server
+
+    monkeypatch.setenv("UI_PORT", "0")
+    monkeypatch.setattr(threading.Thread, "start", lambda self: None)
+    monkeypatch.setattr(server, "_schedules", lambda: [])
+    served = []
+    monkeypatch.setattr(uvicorn, "run", lambda app, **kwargs: served.append(app))
+    with pytest.raises(SystemExit) as exit_info:
+        runpy.run_path(server.__file__, run_name="__main__")
+    assert exit_info.value.code == 0
+    assert served == [server.app]

@@ -2128,7 +2128,11 @@
       if (ex.status === "interrupted") {
         $("livePause").hidden = false;
         $("livePause").replaceChildren(h("div", { class: "rq-issue", role: "alert" }, h("b", { text: "Interrupted — " }),
-          `${bdone} of ${bs.length} batches are done; the rest can go on from where it stopped. `,
+          `${bdone} of ${bs.length} batches completed. `,
+          ex.provider_failure ? h("p", { text: ex.provider_failure }) : null,
+          ex.login_outcome === "invalid_credentials" ? h("p", { text: "The website rejected the test account. Check the username and password before resuming." }) : null,
+          ex.login_outcome === "invalid_credentials" ? h("label", { class: "small" }, "Test username",
+            h("input", { id: "resumeUser", value: t.test_username || "", autocomplete: "off" })) : null,
           h("label", { for: "resumePass", class: "small", text: "Test password (never stored)" }), h("input", { id: "resumePass", type: "password", autocomplete: "off" }),
           h("label", { for: "resumeKey", class: "small" }, "Provider API key (optional)",
             h("input", { id: "resumeKey", type: "password", autocomplete: "off" })),
@@ -2136,7 +2140,8 @@
             const button = event.currentTarget;
             const password = $("resumePass");
             const key = $("resumeKey");
-            const body = { ...(password.value ? { test_password: password.value } : {}),
+            const body = { ...($("resumeUser")?.value ? { test_username: $("resumeUser").value } : {}),
+              ...(password.value ? { test_password: password.value } : {}),
               ...(key.value ? { api_key: key.value } : {}) };
             password.value = "";
             key.value = "";
@@ -2180,10 +2185,10 @@
       if (LV.job && /^\d+$/.test(String(LV.job))) retryEvidence = await liveRun(LV.job, running);
       if (ex.provider_failure) {
         if (!$("lvScreens").querySelector("figure")) {
-          $("lvScreens").replaceChildren(h("p", { class: "small", text: `No live browser frame is available. ${ex.provider_failure}` }));
+          $("lvScreens").replaceChildren(h("p", { class: "small", text: "The browser did not publish a live frame." }));
         }
         if (!$("lvAgents").querySelector("li")) {
-          $("lvAgents").replaceChildren(h("p", { class: "small", text: ex.provider_failure }));
+          $("lvAgents").replaceChildren(h("p", { class: "small", text: "No agent activity was recorded." }));
         }
         if (!$("lvLog").children.length) {
           $("lvLog").append(h("li", { text: ex.provider_failure }));

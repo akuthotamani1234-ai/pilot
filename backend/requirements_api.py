@@ -416,6 +416,7 @@ class DependencyBody(BaseModel):
 
 
 class ResumeBody(BaseModel):  # (what is never stored, given again to resume)
+    test_username: str | None = Field(default=None, max_length=200)
     test_password: str | None = Field(default=None, max_length=200)
     api_key: str | None = Field(default=None, max_length=400)
     api_token: str | None = Field(default=None, max_length=4000)
@@ -517,18 +518,21 @@ def _settle_batch(db, tenant: str, ex: dict) -> dict:
         ex = bridge.get_execution(db, tenant, ex["id"])
         current = next(b for b in ex["batches"] if b["n"] == current["n"])
         current["status"] = "done" if job.get("status") == "done" else str(job.get("status") or "failed")
-        ex["cost"] = scheduler.cost_of([server._plain_run_dir(str(b["run_folder"])) or Path("/nonexistent")
-                                        for b in ex["batches"] if b.get("run_folder")]
-                                       + ([run_dir] if run_dir else []))
+        folders = {entry["run_folder"] for batch in ex["batches"]
+                   for entry in [batch, *batch.get("attempts", [])] if entry.get("run_folder")}
         current["run_folder"] = run_dir.name if run_dir else ""
-        current.setdefault("attempts", []).append({
-            "run_id": ex["run_id"], "run_folder": current["run_folder"], "status": current["status"],
-            "case_ids": current.get("attempt_ids", current["case_ids"]),
-            "provider_failure": ex.get("provider_failure", "")})
+        if run_dir:
+            folders.add(run_dir.name)
+        ex["cost"] = scheduler.cost_of([path for name in folders if (path := server._plain_run_dir(name))])
+        attempt = {"run_id": ex["run_id"], "run_folder": current["run_folder"], "status": current["status"],
+                   "case_ids": current.get("attempt_ids", current["case_ids"]),
+                   "provider_failure": ex.get("provider_failure", "")}
+        current.setdefault("attempts", []).append(attempt)
         if ex.get("provider_failure") and job.get("status") not in ("stopped", "cancelled"):
             outcomes = {r["test_case_id"]: r for r in bridge.results(db, tenant, ex["id"])}
             current["attempt_ids"] = [cid for cid in current["case_ids"] if outcomes.get(cid, {}).get("blocked_by_provider")]
             current["status"] = "interrupted" if current["attempt_ids"] else "done"
+            attempt["status"] = current["status"]
             ex["status"] = "interrupted"
             bridge.save_execution(db, tenant, ex)
             _PENDING.pop(ex["id"], None)

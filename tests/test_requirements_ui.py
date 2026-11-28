@@ -903,10 +903,10 @@ def test_provider_block_has_an_explanation_and_a_targeted_retry(browser, studio,
     try:
         page.goto(studio.url + "/requirements#agents")
         expect(page.locator("#liveCtrl").get_by_role("button", name="Retry Provider-Blocked Tests")).to_be_visible()
-        expect(page.locator("#lvScreens")).to_contain_text(reason)
+        expect(page.locator("#lvScreens")).to_contain_text("did not publish a live frame")
         expect(page.locator("#lvScreens figure")).to_have_count(0)
         expect(page.locator("#lvCases")).to_contain_text("Blocked")
-        expect(page.locator("#lvAgents")).to_contain_text(reason)
+        expect(page.locator("#lvAgents")).to_contain_text("No agent activity was recorded")
         expect(page.locator("#lvLog")).to_contain_text(reason)
         page.reload()
         expect(page.locator("#lvCases")).to_contain_text("Blocked")
