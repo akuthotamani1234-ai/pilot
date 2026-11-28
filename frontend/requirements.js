@@ -2258,7 +2258,7 @@
         if (LV.seen.has(e.id)) continue;
         LV.seen.add(e.id);
         if (e.requirement_test) LV.steps[e.requirement_test] = e.text;
-        log.append(h("li", { class: e.status }, `${new Date(e.timestamp * 1000).toLocaleTimeString()} ${e.worker} · ${e.test} · ${e.text} (${e.status})`));
+        log.append(h("li", { class: e.status }, `${new Date(e.timestamp * 1000).toLocaleTimeString()} ${e.worker} · ${e.test || e.case_title || e.phase} · ${e.text} (${e.status})`));
         if (e.url && e.url !== "about:blank") $("lvUrl").textContent = ` · ${e.url}`;
         if (e.worker && e.worker !== "main" && e.frame != null) {  // (the worker saved a real screen with this event)
           if (!LV.workers.includes(e.worker)) LV.workers.push(e.worker);

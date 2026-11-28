@@ -213,6 +213,8 @@ def run_contracts(run_dir, url, contract_value, headless=True, completed=None, s
                         _response, blocked = open_guarded(page, url, timeout=20000)
                         if blocked:
                             raise ValueError("checkout, payment and placing an order are never tested")
+                        from .live_frames import write_frame
+                        write_frame(page, run_dir, "contract-browser", force=True)
                         if on_first_page is not None:
                             on_first_page()
                             on_first_page = None
@@ -221,6 +223,8 @@ def run_contracts(run_dir, url, contract_value, headless=True, completed=None, s
                             runtime.execute(case["contract_id"])
                         finally:
                             record["assertions_finished_ns"] = time.time_ns()
+                            if not runtime.sensitive:
+                                write_frame(page, run_dir, "contract-browser", force=True)
                     except Exception as error:
                         record.update(
                             outcome="failed" if isinstance(error, AssertionError) else "error",

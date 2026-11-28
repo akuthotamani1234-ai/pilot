@@ -181,3 +181,30 @@ def test_cost_and_status_keep_every_interrupted_attempt(batched, monkeypatch):
             assert api.client.post(path + "/resume", headers=api.H, json={
                 "test_username": "demo", "test_password": "corrected",
             }).status_code == 200
+
+
+def test_interrupted_script_generation_restores_its_design_without_design_ai(batched, monkeypatch):
+    from backend import requirement_tests
+    from backend.agents import test_design
+    api, launched, ex_id = batched
+    job, ids = launched[0]
+    cid = ids[0]
+    folder = api.tmp / f"run{job}"
+    design = {"steps": ["Open the login page"], "expected": "Login button is visible", "pages": ["home"]}
+    (folder / "test_cases.json").write_text(json.dumps([{
+        "requirement_test": cid, "kind": "mine", "completed_design": design,
+        "execution_status": "Blocked", "blocked_by_provider": True, "tests": [],
+    }]))
+    (folder / "summary.json").write_text(json.dumps({"stop_kind": "ai_unavailable", "incomplete_reason": "Quota exhausted"}))
+    monkeypatch.setattr(api.server, "_plain_run_dir", lambda name: api.tmp / name)
+    api.server.jobs[job].update(status="done", run=folder.name)
+    root = f"/api/requirements/executions/{ex_id}"
+    assert api.client.get(root, headers=api.H).json()["execution"]["status"] == "interrupted"
+    captured = []
+    monkeypatch.setattr(api.server, "_launch_run", lambda req, caller: captured.extend(req.requirement_tests) or {"id": 745})
+    assert api.client.post(root + "/resume", json={}, headers=api.H).status_code == 200
+    assert [t["tc"] for t in captured] == [cid]
+    monkeypatch.setenv(requirement_tests.ENV, json.dumps(captured))
+    monkeypatch.setattr(test_design, "ask_structured", lambda *a, **kw: pytest.fail("completed design regenerated"))
+    cases = test_design.my_test_cases([{"slug": "home", "url": "https://shop.example/"}], requirement_tests.load(), 1)
+    assert cases[0]["steps"] == design["steps"] and cases[0]["expected"] == design["expected"]
