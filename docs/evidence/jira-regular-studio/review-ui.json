@@ -1,0 +1,52 @@
+{
+  "frontend": "regular port 8000",
+  "case_api": "isolated database copy",
+  "edited_and_approved": "TC-QPL-9-1",
+  "requests": [
+    [
+      "GET",
+      "/api/requirements/test-cases",
+      200
+    ],
+    [
+      "GET",
+      "/api/requirements/test-cases/TC-QPL-9-1",
+      200
+    ],
+    [
+      "PUT",
+      "/api/requirements/test-cases/TC-QPL-9-1",
+      200
+    ],
+    [
+      "GET",
+      "/api/requirements/test-cases/TC-QPL-9-1",
+      200
+    ],
+    [
+      "GET",
+      "/api/requirements/test-cases",
+      200
+    ],
+    [
+      "POST",
+      "/api/requirements/test-cases/TC-QPL-9-1/approve",
+      200
+    ],
+    [
+      "GET",
+      "/api/requirements/test-cases/TC-QPL-9-1",
+      200
+    ],
+    [
+      "GET",
+      "/api/requirements/test-cases",
+      200
+    ],
+    [
+      "GET",
+      "/api/requirements/test-cases",
+      200
+    ]
+  ]
+}

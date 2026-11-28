@@ -1,0 +1,33 @@
+[
+  {
+    "id": "contract_empty_login",
+    "contract_id": "empty_login",
+    "title": "SauceDemo empty login displays validation",
+    "file": "qa_contracts.json",
+    "test": "test_contract_empty_login",
+    "nodeid": "qa_contracts.json::test_contract_empty_login",
+    "url": "https://www.saucedemo.com/",
+    "outcome": "passed",
+    "checks": 2,
+    "error": "",
+    "assertions_started_ns": 1795879680674141000,
+    "assertions_finished_ns": 1795879681400893000,
+    "contract_evidence": [],
+    "live_steps": [
+      {
+        "text": "empty_login: step 1 assert_visible",
+        "ok": true
+      },
+      {
+        "text": "empty_login: step 2 tap",
+        "ok": true
+      },
+      {
+        "text": "empty_login: step 3 assert_text",
+        "ok": true
+      }
+    ],
+    "authentication_verified": false,
+    "duration_s": 2.682
+  }
+]

@@ -1,0 +1,109 @@
+{
+  "errors": [],
+  "initial_coverage": [
+    "QPL-2 \u00b7 9 approved of 9",
+    "QPL-3 \u00b7 4 approved of 4",
+    "QPL-4 \u00b7 2 approved of 2",
+    "QPL-5 \u00b7 3 approved of 3",
+    "QPL-6 \u00b7 4 approved of 4",
+    "QPL-12 \u00b7 1 approved of 1",
+    "QPL-13 \u00b7 1 approved of 1",
+    "QPL-7 \u00b7 No test cases",
+    "QPL-8 \u00b7 No test cases",
+    "QPL-9 \u00b7 No test cases",
+    "QPL-10 \u00b7 No test cases",
+    "QPL-11 \u00b7 No test cases",
+    "QPL-1 \u00b7 No test cases"
+  ],
+  "draft_coverage": [
+    "QPL-2 \u00b7 9 approved of 9",
+    "QPL-3 \u00b7 4 approved of 4",
+    "QPL-4 \u00b7 2 approved of 2",
+    "QPL-5 \u00b7 3 approved of 3",
+    "QPL-6 \u00b7 4 approved of 4",
+    "QPL-12 \u00b7 1 approved of 1",
+    "QPL-13 \u00b7 1 approved of 1",
+    "QPL-7 \u00b7 0 approved of 1Review TC-QPL-7-1",
+    "QPL-8 \u00b7 0 approved of 1Review TC-QPL-8-1",
+    "QPL-9 \u00b7 0 approved of 1Review TC-QPL-9-1",
+    "QPL-10 \u00b7 0 approved of 1Review TC-QPL-10-1",
+    "QPL-11 \u00b7 0 approved of 1Review TC-QPL-11-1",
+    "QPL-1 \u00b7 0 approved of 1Review TC-QPL-1-1"
+  ],
+  "review_controls": true,
+  "preflight": {
+    "ok": false,
+    "problems": [
+      {
+        "code": "provider_blocked",
+        "message": "Blocked: openai credits are exhausted (credit_balance_exhausted). Restore project credits or enter a funded API key, then retry.",
+        "recovery": "api_key",
+        "blocking": true
+      }
+    ],
+    "case_ids": [
+      "TC-QPL-12-1",
+      "TC-QPL-13-1",
+      "TC-QPL-2-1",
+      "TC-QPL-2-2",
+      "TC-QPL-2-3",
+      "TC-QPL-2-4",
+      "TC-QPL-2-5",
+      "TC-QPL-2-6",
+      "TC-QPL-2-7",
+      "TC-QPL-2-8",
+      "TC-QPL-2-9",
+      "TC-QPL-3-1",
+      "TC-QPL-3-2",
+      "TC-QPL-3-3",
+      "TC-QPL-3-4",
+      "TC-QPL-4-1",
+      "TC-QPL-4-2",
+      "TC-QPL-5-1",
+      "TC-QPL-5-2",
+      "TC-QPL-5-3",
+      "TC-QPL-6-1",
+      "TC-QPL-6-2",
+      "TC-QPL-6-3",
+      "TC-QPL-6-4"
+    ],
+    "browser": {
+      "skipped": true
+    },
+    "seconds": 1.0
+  },
+  "provider": {
+    "http_status": 429,
+    "error_code": "credit_balance_exhausted",
+    "error_type": "insufficient_quota",
+    "request_id": "req_d08ab3a37ba84b9a96d81ef781aeb880",
+    "classification": "quota"
+  },
+  "scope": {
+    "all_approved": true,
+    "requirements": [
+      "QPL-2",
+      "QPL-3",
+      "QPL-4",
+      "QPL-5",
+      "QPL-6",
+      "QPL-12",
+      "QPL-13",
+      "QPL-7",
+      "QPL-8",
+      "QPL-9",
+      "QPL-10",
+      "QPL-11",
+      "QPL-1"
+    ]
+  },
+  "archive": {
+    "agents": 13,
+    "events": 3,
+    "image": "/runs/www.saucedemo.com_20261128_200918/screenshots/01_home.png"
+  },
+  "resume": {
+    "status": 409,
+    "detail": "Blocked: openai credits are exhausted (credit_balance_exhausted). Restore project credits or enter a funded API key, then retry."
+  }
+}

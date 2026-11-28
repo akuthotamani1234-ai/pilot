@@ -1,0 +1,149 @@
+{
+  "job": 2,
+  "samples": [
+    {
+      "status": "running",
+      "stage": null,
+      "frames": 0,
+      "events": 0,
+      "agents": 0
+    },
+    {
+      "status": "running",
+      "stage": "execution",
+      "frames": 0,
+      "events": 0,
+      "agents": 13
+    },
+    {
+      "status": "running",
+      "stage": "execution",
+      "frames": 1,
+      "events": 3,
+      "agents": 13
+    },
+    {
+      "status": "running",
+      "stage": "execution",
+      "frames": 1,
+      "events": 6,
+      "agents": 13
+    },
+    {
+      "status": "running",
+      "stage": "report",
+      "frames": 1,
+      "events": 6,
+      "agents": 13
+    },
+    {
+      "status": "running",
+      "stage": null,
+      "frames": 1,
+      "events": 6,
+      "agents": 13
+    },
+    {
+      "status": "done",
+      "stage": null,
+      "frames": 1,
+      "events": 6,
+      "agents": 13
+    }
+  ],
+  "image_http": 200,
+  "status": "done",
+  "folder": "www.saucedemo.com_20261128_205756",
+  "events": [
+    {
+      "worker": "android-31744",
+      "phase": "execution",
+      "status": "started",
+      "text": "empty_login: step 1 assert_visible"
+    },
+    {
+      "worker": "android-31744",
+      "phase": "execution",
+      "status": "passed",
+      "text": "empty_login: step 1 assert_visible"
+    },
+    {
+      "worker": "android-31744",
+      "phase": "execution",
+      "status": "started",
+      "text": "empty_login: step 2 tap"
+    },
+    {
+      "worker": "android-31744",
+      "phase": "execution",
+      "status": "passed",
+      "text": "empty_login: step 2 tap"
+    },
+    {
+      "worker": "android-31744",
+      "phase": "execution",
+      "status": "started",
+      "text": "empty_login: step 3 assert_text"
+    },
+    {
+      "worker": "android-31744",
+      "phase": "execution",
+      "status": "passed",
+      "text": "empty_login: step 3 assert_text"
+    }
+  ],
+  "agents": [
+    [
+      "setup",
+      "completed"
+    ],
+    [
+      "discovery",
+      "skipped"
+    ],
+    [
+      "change_detection",
+      "skipped"
+    ],
+    [
+      "visual_check",
+      "skipped"
+    ],
+    [
+      "test_design",
+      "completed"
+    ],
+    [
+      "review_gate",
+      "skipped"
+    ],
+    [
+      "script_generator",
+      "completed"
+    ],
+    [
+      "execution",
+      "completed"
+    ],
+    [
+      "failure_analysis",
+      "completed"
+    ],
+    [
+      "self_healing",
+      "skipped"
+    ],
+    [
+      "report",
+      "completed"
+    ],
+    [
+      "save_baseline",
+      "skipped"
+    ],
+    [
+      "integrations",
+      "skipped"
+    ]
+  ]
+}

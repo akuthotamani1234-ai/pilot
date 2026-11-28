@@ -835,7 +835,9 @@ def test_live_execution_shows_every_browser_and_every_running_execution(browser,
 
     def launch(req, caller):
         n = next(jobs)
-        server.jobs[n] = {"id": n, "status": "running", "run": f"live_{n}"}
+        server.jobs[n] = {"id": n, "status": "running", "run": f"live_{n}", "stages": [],
+                          "current": "execution", "lines": [f"Worker {n} is executing an assertion"],
+                          "started": 1, "source": req.source, "human": None}
         return {"id": n}
     monkeypatch.setattr(server, "_launch_run", launch)
     shot_ctx = browser.new_context()
@@ -885,6 +887,8 @@ def test_live_execution_shows_every_browser_and_every_running_execution(browser,
         expect(figures).to_have_count(3, timeout=10000)  # (every browser, without any event marking its frame)
         assert figures.evaluate_all("fs => fs.map(f => f.dataset.worker)") == ["gw0", "gw3", "explorer-1"]
         expect(figures.first).to_contain_text("test browser")
+        page.locator("#lvWorkerOutput summary").click()
+        expect(page.locator("#lvWorkerLines")).to_contain_text("Worker 7101 is executing an assertion")
         assert not errors, errors
     finally:
         ctx.close()

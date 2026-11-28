@@ -1,0 +1,31 @@
+[
+  {
+    "id": "contract_empty_login",
+    "contract_id": "empty_login",
+    "title": "SauceDemo empty login displays validation",
+    "file": "qa_contracts.json",
+    "test": "test_contract_empty_login",
+    "nodeid": "qa_contracts.json::test_contract_empty_login",
+    "url": "https://www.saucedemo.com/",
+    "outcome": "failed",
+    "checks": 1,
+    "error": "Expected text 'Username is required'; found 'Epic sadface: Username is required'.",
+    "assertions_started_ns": 1795879468376739000,
+    "assertions_finished_ns": 1795879476676271000,
+    "exception_type": "AssertionError",
+    "error_type": "AssertionError",
+    "contract_evidence": [],
+    "live_steps": [
+      {
+        "text": "empty_login: step 1 assert_visible",
+        "ok": true
+      },
+      {
+        "text": "empty_login: step 2 tap",
+        "ok": true
+      }
+    ],
+    "authentication_verified": false,
+    "duration_s": 8.909
+  }
+]
