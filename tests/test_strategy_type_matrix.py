@@ -81,3 +81,26 @@ def test_api_autonomous_adds_read_only_smoke_tests_for_every_simple_get():
            {"method": "POST", "path": "/pets", "params": [], "responses": {}}]
     smoke = api_testing.smoke_tests(ops)
     assert [(t.method, t.path) for t in smoke] == [("GET", "/pets")]  # (no write, no unknown id)
+
+
+def test_simultaneous_api_launches_keep_distinct_jobs_and_reports(monkeypatch, tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from types import SimpleNamespace
+    import time
+    from backend import api_testing, requirements_api, server
+
+    monkeypatch.setattr(server, "jobs", {})
+    monkeypatch.setattr(server, "RUNS", tmp_path)
+    monkeypatch.setattr(requirements_api.time, "strftime", lambda *args: "same_second")
+    monkeypatch.setattr(api_testing, "run", lambda *args, **kwargs: [])
+    target = SimpleNamespace(api_spec_url="", url="https://example.test", llm_provider=None,
+                             llm_model=None, api_token="", api_key="", api_allow=[])
+    with ThreadPoolExecutor(2) as pool:
+        jobs = list(pool.map(lambda _: requirements_api._launch_api(target, [], []), range(2)))
+    assert len(set(jobs)) == 2
+    folders = [tmp_path / server.jobs[job]["run"] for job in jobs]
+    assert len(set(folders)) == 2
+    deadline = time.monotonic() + 5
+    while any(server.jobs[job]["status"] == "running" for job in jobs) and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert all((folder / "test_cases.json").is_file() for folder in folders)

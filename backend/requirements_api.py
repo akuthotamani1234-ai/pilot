@@ -630,17 +630,18 @@ def _launch_api(t, tests: list[dict], case_ids: list[str], explore: bool = False
     explore (autonomous / hybrid): also every documented GET that needs no unknown input (api_testing.smoke_tests:
     status + response schema; read-only)."""
     from . import api_testing, server
-    job_id = max(server.jobs, default=0) + 1
     host = (urlparse(t.api_spec_url or t.url).hostname or "api").replace(":", "_")
-    run_id = f"api_{host}_{time.strftime('%Y%m%d_%H%M%S')}"
+    run_id = f"api_{host}_{time.strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:12]}"
     run_dir = server.RUNS / run_id
     run_dir.mkdir(parents=True, exist_ok=False)
-    server.jobs[job_id] = {"id": job_id, "source": t.api_spec_url or t.url, "status": "running", "proc": None,
-                           "lines": [], "pages": [], "stages": {}, "current": "API tests", "run": run_id,
-                           "started": time.time(), "llm": {"provider": t.llm_provider, "model": t.llm_model},
-                           "secrets": [v for v in (t.api_token, t.api_key) if v], "target_type": "api",
-                           "workflow": "standard", "privacy_mode": "", "principal_id": ""}
-    job = server.jobs[job_id]
+    with server.lock:
+        job_id = max(server.jobs, default=0) + 1
+        server.jobs[job_id] = {"id": job_id, "source": t.api_spec_url or t.url, "status": "running", "proc": None,
+                               "lines": [], "pages": [], "stages": {}, "current": "API tests", "run": run_id,
+                               "started": time.time(), "llm": {"provider": t.llm_provider, "model": t.llm_model},
+                               "secrets": [v for v in (t.api_token, t.api_key) if v], "target_type": "api",
+                               "workflow": "standard", "privacy_mode": "", "principal_id": ""}
+        job = server.jobs[job_id]
     auth = {"type": "bearer", "token": t.api_token} if t.api_token else None
 
     def say(line: str) -> None:
@@ -687,15 +688,16 @@ def _launch_ios(t, tests: list[dict], case_ids: list[str], strategy: str = "requ
     both. Each case's outcome goes to test_cases.json; the device screen is the run's live frame."""
     from . import ios, server
     cfg = ios.validate(t.ios)
-    job_id = max(server.jobs, default=0) + 1
-    run_id = f"ios_{re.sub(r'[^A-Za-z0-9_.-]', '_', cfg.bundle_id or 'app')}_{time.strftime('%Y%m%d_%H%M%S')}"
+    run_id = f"ios_{re.sub(r'[^A-Za-z0-9_.-]', '_', cfg.bundle_id or 'app')}_{time.strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:12]}"
     run_dir = server.RUNS / run_id
     run_dir.mkdir(parents=True, exist_ok=False)
-    job = server.jobs[job_id] = {"id": job_id, "source": cfg.bundle_id or cfg.app_path, "status": "running",
-                                 "proc": None, "lines": [], "pages": [], "stages": {}, "current": "iOS discovery",
-                                 "run": run_id, "started": time.time(), "secrets": [], "target_type": "ios",
-                                 "llm": {"provider": t.llm_provider, "model": t.llm_model}, "workflow": "standard",
-                                 "privacy_mode": "", "principal_id": ""}
+    with server.lock:
+        job_id = max(server.jobs, default=0) + 1
+        job = server.jobs[job_id] = {"id": job_id, "source": cfg.bundle_id or cfg.app_path, "status": "running",
+                                     "proc": None, "lines": [], "pages": [], "stages": {}, "current": "iOS discovery",
+                                     "run": run_id, "started": time.time(), "secrets": [], "target_type": "ios",
+                                     "llm": {"provider": t.llm_provider, "model": t.llm_model}, "workflow": "standard",
+                                     "privacy_mode": "", "principal_id": ""}
     job["stop"] = threading.Event()
 
     def work():
