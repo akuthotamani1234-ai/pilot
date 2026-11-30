@@ -4,9 +4,9 @@ React + TypeScript surface for blueprint progress and enterprise readiness.
 
 ```bash
 cd frontend/dashboard
-npm install
+npm ci
 npm run build
 ```
 
 Serve the built files from the Qpilot API at `/dashboard/` (see `backend/server.py`).  
-This scaffold does **not** complete Gate I: multi-tenant auth, approvals UX, and production hosting remain open.
+Commit the rebuilt index and its hashed assets together when changing dashboard source. The Studio serves them directly. Hosted identity-provider and multi-tenant release acceptance remain open.

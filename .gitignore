@@ -29,6 +29,8 @@ htmlcov/
 *.egg-info/
 build/
 dist/
+# Studio serves this prebuilt dashboard on installations without Node.js.
+!frontend/dashboard/dist/
 
 # Playwright output when the generated tests are run by hand outside a run folder
 test-results/

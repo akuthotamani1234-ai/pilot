@@ -226,6 +226,7 @@ export function App() {
         <label className="field">
           Bearer token
           <input
+            type="password"
             value={token}
             onChange={(e) => setToken(e.target.value)}
             placeholder="Paste JWT / dashboard bearer"
