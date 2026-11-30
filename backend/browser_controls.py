@@ -124,14 +124,14 @@ def _payment_url(hay: str) -> bool:
     return action_still_blocked("pay")[0]
 
 
-def _protected_url(url: str) -> bool:
+def _protected_url(url: str, *, allow_logout: bool = False) -> bool:
     """Payment, delete, and logout stay blocked. A control must not turn that into an allow."""
     from .swarm import is_payment_url
 
     if is_payment_url(url) and action_still_blocked("pay")[0]:
         return True
     hay = _haystack(url)
-    if _LOGOUT_URL.search(hay) and action_still_blocked("logout")[0]:
+    if _LOGOUT_URL.search(hay) and not allow_logout and action_still_blocked("logout")[0]:
         return True
     if _DELETE_URL.search(hay) and not _CART_LINE.search(hay) and action_still_blocked("delete")[0]:
         return True
@@ -174,7 +174,7 @@ def stub_response(url: str, controls: dict | None) -> dict | None:
     return {"status": 200, "content_type": "application/json", "body": '{"stub":true}'}
 
 
-def request_blocked(url: str, controls: dict | None) -> bool:
+def request_blocked(url: str, controls: dict | None, *, allow_logout: bool = False) -> bool:
     """True when this request must not be sent.
 
     A network fault fails http(s) and websocket calls except the top-level document
@@ -184,7 +184,7 @@ def request_blocked(url: str, controls: dict | None) -> bool:
     including when that address is the start page.
     """
     chosen = controls if isinstance(controls, dict) else {}
-    if _protected_url(url):
+    if _protected_url(url, allow_logout=allow_logout):
         return True
     parsed = urlparse(str(url or ""))
     if parsed.scheme not in {"http", "https", "ws", "wss"}:

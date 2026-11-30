@@ -24,7 +24,7 @@ from typing import Annotated, Literal
 from urllib.parse import urljoin, urlparse
 
 from fastapi import FastAPI, File, Form, Header, HTTPException, Query, Request, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, PrivateAttr
 
@@ -337,6 +337,7 @@ class RunRequest(BaseModel):
     contract_only: bool = False      # run only the approved contract flows; no built-in site suite
     review: bool = False              # review the test cases before the scripts are written (untick, add tests)
     # approved Jira / Confluence scenarios for THIS run only (backend/requirement_tests.py; never saved per website)
+    _approved_logout_cases: set[str] = PrivateAttr(default_factory=set)
     _validated_cases_only: bool = PrivateAttr(default=False)
     requirement_tests: list[dict] | None = None
     requirements_only: bool = False   # requirement-based testing: only those scenarios, no built-in site suite
@@ -3757,6 +3758,7 @@ def _launch_run(req: RunRequest, caller: str | None):
             if IS_WINDOWS
             else {"start_new_session": True}
         )
+        env["QA_APPROVED_LOGOUT_CASES"] = json.dumps(sorted(req._approved_logout_cases))
         payload = json.dumps(req.requirement_tests or [])
         env.pop("QA_REQUIREMENT_TESTS_FILE", None)
         env["QA_REQUIREMENT_TESTS"] = payload
@@ -4410,9 +4412,13 @@ def run_live_frame(
     path = folder / worker_file(worker)
     if folder_is_linked(folder) or path.is_symlink() or not path.is_file():
         raise HTTPException(404, "No live screen yet")
-    with path.open("rb") as f:  # (a device screen from Appium is PNG data: sent with its real type)
-        kind = "image/png" if f.read(8) == b"\x89PNG\r\n\x1a\n" else "image/jpeg"
-    return FileResponse(path, media_type=kind,
+    # A worker may atomically replace its image while the response is in flight.
+    try:
+        frame = path.read_bytes()
+    except FileNotFoundError:
+        raise HTTPException(404, "No live screen yet")
+    kind = "image/png" if frame.startswith(b"\x89PNG\r\n\x1a\n") else "image/jpeg"
+    return Response(frame, media_type=kind,
                         headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
 
 

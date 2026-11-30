@@ -88,6 +88,13 @@ def extract(code: str, test: str) -> str:
 
 def save(db, tenant: str, case: dict, run_record: dict, run_dir: Path, target: dict, execution_id: str) -> bool:
     """Keep the automation of a case that PASSED with real checks in this run. Returns True when kept."""
+    coverage = run_record.get("requirement_coverage") or {}
+    conditions = coverage.get("conditions") or []
+    if (coverage.get("status") != "complete" or coverage.get("pytest") != ["passed"] or not conditions
+            or not all(isinstance(row, dict) and row.get("assertions") and all(
+                isinstance(check, dict) and check.get("expression") and isinstance(check.get("line"), int)
+                for check in row["assertions"]) for row in conditions)):
+        return False
     tests, files = run_record.get("tests") or [], run_record.get("files") or []
     if run_record.get("execution_status") != "Passed" or len(tests) != 1 or len(files) != 1:
         return False
@@ -104,6 +111,7 @@ def save(db, tenant: str, case: dict, run_record: dict, run_dir: Path, target: d
             "scenario": {k: case.get(k) for k in ("title", "steps", "expected", "preconditions")},
             "test": str(tests[0]), "file": str(files[0]), "code": code,
             # the plan the run designed for it (so a reuse needs no AI to design the case again either)
+            "requirement_coverage": run_record.get("requirement_coverage"),
             "design": {k: run_record.get(k) for k in ("steps", "expected", "pages", "guest", "test_data",
                                                        "preconditions", "assertions", "priority", "type")},
             "selectors": sorted({m[1] for m in SELECTOR.findall(code)})[:60],
@@ -149,6 +157,19 @@ def compatible(db, tenant: str, case: dict, target: dict) -> dict | None:
         return None
     if a.get("origin") != origin(target.get("url", "")) or a.get("environment") != (target.get("environment")
                                                                                  or "test"):
+        return None
+    from ..requirement_tests import CROSS_SURFACE, SESSION_EXIT, requires_cross_surface, requires_session_exit, unspecified_negative
+    coverage = a.get("requirement_coverage") or {}
+    if coverage.get("status") != "complete" or not coverage.get("conditions"):
+        return None
+    if unspecified_negative(" ".join(case.get("steps") or [])):
+        return None
+    expectations = [case.get("expected"), *(case.get("assertions") or [])]
+    if requires_cross_surface(expectations) and not any(
+            r.get("expectation") == CROSS_SURFACE and r.get("assertions") for r in coverage["conditions"]):
+        return None
+    if requires_session_exit(expectations) and not any(
+            r.get("expectation") == SESSION_EXIT and r.get("assertions") for r in coverage["conditions"]):
         return None
     return a
 

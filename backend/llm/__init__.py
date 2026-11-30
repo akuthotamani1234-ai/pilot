@@ -8,7 +8,12 @@ Set LLM_PROVIDER=none to run without AI (rule-based fallback is used instead).
 """
 import contextlib as _contextlib
 import contextvars as _contextvars
+from concurrent.futures import Future, TimeoutError as FutureTimeout
+from functools import wraps
+import hashlib
+import inspect
 import json
+import os
 import random
 import re
 import threading
@@ -88,10 +93,28 @@ def _http_diagnostics(response) -> dict:
             value = error.get(field)
             if isinstance(value, str) and re.fullmatch(r"[a-zA-Z0-9_]{1,80}", value):
                 safe[f"error_{field}"] = redact(value, include_username=True)
+    if isinstance(error, dict) and isinstance(error.get("details"), list):
+        for detail in error["details"]:
+            if not isinstance(detail, dict) or detail.get("@type") != "type.googleapis.com/google.rpc.QuotaFailure":
+                continue
+            for v in detail.get("violations") or []:
+                if not isinstance(v, dict):
+                    continue
+                quota_id = str(v.get("quotaId") or "")
+                if "perday" in quota_id.lower() or str(v.get("quotaValue")) == "0":
+                    safe["quota_exhausted"] = True
     request_id = headers.get("x-request-id", "")
     if re.fullmatch(r"req_[a-zA-Z0-9_-]{1,96}", request_id):
         safe["request_id"] = redact(request_id, include_username=True)
     retry_after = _retry_after(headers.get("Retry-After", ""))
+    if retry_after is None and isinstance(error, dict) and isinstance(error.get("details"), list):
+        for detail in error["details"]:
+            if not isinstance(detail, dict) or detail.get("@type") != "type.googleapis.com/google.rpc.RetryInfo":
+                continue
+            delay = detail.get("retryDelay")
+            if isinstance(delay, str) and re.fullmatch(r"[0-9]{1,9}(?:\.[0-9]{1,9})?s", delay):
+                retry_after = float(delay[:-1])
+                break
     if retry_after is not None:
         safe["retry_after_s"] = retry_after
     for field in _RATE_FIELDS:
@@ -159,6 +182,8 @@ def _classify_provider_failure(provider: str, error: BaseException, timeout_s: f
             diagnostics = _http_diagnostics(error.response)
             quota = _QUOTA_ERRORS.get(diagnostics.get("error_code")) or _QUOTA_ERRORS.get(
                 diagnostics.get("error_type"))
+            if provider == "gemini" and diagnostics.get("quota_exhausted"):
+                quota = "Check the Google project quota or retry after the quota resets."
             diagnostics["classification"] = "quota" if quota else "temporary"
             if status == 429 and not quota:
                 for resource in ("requests", "tokens"):
@@ -209,6 +234,7 @@ _worker_quota: dict[str, tuple[str, dict]] = {}
 _DESIGN = _contextvars.ContextVar("qpilot_design_batch", default=None)
 _PROVIDER_SLOTS = threading.Condition()
 _IN_FLIGHT: dict[str, int] = {}
+_NEXT_REQUEST: dict[str, float] = {}
 
 
 @_contextlib.contextmanager
@@ -221,7 +247,10 @@ def _provider_slot(provider: str, deadline: float | None, log):
     with _PROVIDER_SLOTS:
         if _IN_FLIGHT.get(provider, 0) >= settings.llm_max_in_flight and log:
             log.emit(f"Waiting for a {provider} request slot", "queued", provider=provider)
-        while _IN_FLIGHT.get(provider, 0) >= settings.llm_max_in_flight:
+        rpm = os.getenv(f"{provider.upper()}_REQUESTS_PER_MINUTE", "")
+        interval = 60 / int(rpm) if rpm.isascii() and rpm.isdecimal() and 0 < len(rpm) <= 6 and int(rpm) > 0 else 0
+        while (_IN_FLIGHT.get(provider, 0) >= settings.llm_max_in_flight
+               or _NEXT_REQUEST.get(provider, 0) > time.monotonic()):
             if runctl.stopping():
                 raise LLMError(f"the run is stopping ({runctl.reason()})")
             remaining = wait_until - time.monotonic()
@@ -231,6 +260,8 @@ def _provider_slot(provider: str, deadline: float | None, log):
             _PROVIDER_SLOTS.wait(min(0.25, remaining))
         if runctl.stopping():
             raise LLMError(f"the run is stopping ({runctl.reason()})")
+        if interval:
+            _NEXT_REQUEST[provider] = time.monotonic() + interval
         concurrency = _IN_FLIGHT[provider] = _IN_FLIGHT.get(provider, 0) + 1
     try:
         yield concurrency
@@ -268,6 +299,51 @@ def optional_ai():
         _OPTIONAL.reset(token)
 
 
+def _share_pending_call(func):
+    """Within one Jira worker, join identical calls that overlap. Do not cache finished generations."""
+    pending = {}
+    lock = threading.Lock()
+    signature = inspect.signature(func)
+
+    @wraps(func)
+    def shared(*args, **kwargs):
+        if os.getenv("QA_REQUIREMENTS_ONLY") != "1":
+            return func(*args, **kwargs)
+        bound = signature.bind(*args, **kwargs)
+        bound.apply_defaults()
+        values = dict(bound.arguments)
+        values["images"] = [hashlib.sha256(img).hexdigest() for img in values.get("images") or []]
+        for label in ("agent", "page", "test"):
+            values.pop(label, None)
+        # Provider settings are process-local, including the credential of this execution.
+        key = hashlib.sha256(json.dumps([settings.llm_provider, settings.llm_model, values, _OPTIONAL.get()],
+                                       sort_keys=True).encode()).digest()
+        with lock:
+            future = pending.get(key)
+            owner = future is None
+            if owner:
+                future = pending[key] = Future()
+        if not owner:
+            try:
+                return future.result(timeout=values.get("timeout_s") or settings.llm_timeout)
+            except FutureTimeout as exc:
+                raise LLMError("Timed out waiting for the matching provider call.",
+                               diagnostics={"classification": "queue_timeout"}) from exc
+        try:
+            result = func(*args, **kwargs)
+            future.set_result(result)
+            return result
+        except BaseException as error:
+            future.set_exception(error)
+            raise
+        finally:
+            with lock:
+                pending.pop(key, None)
+
+    return shared
+
+
+@_share_pending_call
 def ask_llm(prompt: str, system: str = "", temperature: float = 0.2,
             agent: str = "", page: str = "", test: str = "", images: list[bytes] | None = None, response_schema: dict | None = None,
             timeout_s: float | None = None, max_attempts: int = 3) -> str:

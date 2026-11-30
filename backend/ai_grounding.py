@@ -48,7 +48,7 @@ def _observed_text(pages: list[dict], requirements: str = "") -> str:
         for b in page.get("behaviour", []):
             bits.append(str(b.get("message") or ""))
         bits.extend(str(m) for m in (page.get("seen") or {}).get("messages", []) or [])
-        for group in ("buttons", "inputs", "links", "forms"):
+        for group in ("buttons", "inputs", "links", "forms", "assertion_elements"):
             for el in page.get(group, []) or []:
                 bits.append(str(el.get("text") or el.get("label") or el.get("name") or el.get("placeholder") or ""))
         for name in (page.get("itemNames") or page.get("productNames") or [])[:40]:
@@ -64,7 +64,7 @@ def _observed_text(pages: list[dict], requirements: str = "") -> str:
 def _observed_selectors(pages: list[dict]) -> set[str]:
     out: set[str] = set()
     for page in pages:
-        for group in ("buttons", "inputs", "links", "forms", "hovers", "draggables"):
+        for group in ("buttons", "inputs", "links", "forms", "hovers", "draggables", "assertion_elements"):
             for el in page.get(group, []) or []:
                 sel = el.get("selector")
                 if isinstance(sel, str) and sel.strip():

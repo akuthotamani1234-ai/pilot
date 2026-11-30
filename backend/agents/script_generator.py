@@ -9,6 +9,7 @@ own mistakes once. If it still fails, its journeys are left out (the built-in te
 import ast
 import contextlib
 import json
+import os
 import re
 import shutil
 from pathlib import Path
@@ -2417,6 +2418,8 @@ def script_pages(app_map: list[dict]) -> dict[str, dict]:
 def _llm_flows(flows: list[dict], pages: dict[str, dict]) -> str:
     """The AI writes test_flows_ai.py for its large test cases (validated; one self-repair attempt)."""
     used = [pages[s] for s in dict.fromkeys(s for f in flows for s in f["pages"]) if s in pages]
+    if any(f.get("requirement_test") for f in flows):
+        used.extend(p for p in pages.values() if p.get("workflow_state") and p not in used)
     if not used:  # (without a single explored page the AI can only invent addresses and selectors)
         raise LLMError("no explored page is available for these test cases, so no test code was asked for")
     data = json.dumps([{"page": p["slug"], "url": p["url"], "logged_in": bool(p.get("auth")),
@@ -2425,6 +2428,7 @@ def _llm_flows(flows: list[dict], pages: dict[str, dict]) -> str:
                         "opener_paths": {x["selector"]: opener_path(p, x["selector"], x.get("revealed_by"))
                                          for group in ("buttons", "inputs", "forms") for x in p.get(group, [])
                                          if x.get("selector") and x.get("revealed_by")},
+                        "observed_results": p.get("assertion_elements", []),
                         "permissions": {"account_creation": settings.auto_register,
                                         "test_account_available": bool(settings.test_username and settings.test_password)},
                         "buttons": lean(p.get("buttons", [])[:30]),
@@ -2443,25 +2447,41 @@ def _llm_flows(flows: list[dict], pages: dict[str, dict]) -> str:
                            if (p.get("itemLinks") or {}).get("selector") else {}),
                         **({"on_screen": on_screen(p)} if p.get("seen") else {})} for p in used],
                       indent=1)
-    cases = json.dumps([{k: f[k] for k in ("id", "title", "guest", "pages", "test_data", "steps", "expected")}
-                        for f in flows], indent=1)
+    fields = ("id", "title", "guest", "pages", "test_data", "steps", "expected", "assertions", "instruction", "approved_expectations")
+    from ..requirement_tests import required_fields
+    fields_by_test = {flow["id"]: required_fields((flow.get("approved_expectations") or [""])[0]) for flow in flows}
+    cases = json.dumps([{key: flow[key] for key in fields if key in flow} for flow in flows], indent=1)
     from ..actions import allowed
     from .test_design import CODE_CHECKOUT_RULE, CODE_DEMO_CHECKOUT_RULE
     rule = CODE_DEMO_CHECKOUT_RULE if allowed("pay") else CODE_CHECKOUT_RULE
+    for test, names in fields_by_test.items():
+        if names:
+            rule += (f" For {test}, separately omit each of {names}, supplying the other inputs. "
+                     "Write a separate assertion on the observed field-specific error for every omission.")
     if allowed("pay") and settings.payment_sandbox:
         from .test_design import sandbox_rule
         rule += "\n" + sandbox_rule(settings.payment_sandbox)
+    logout_ids = set(json.loads(os.environ.get("QA_APPROVED_LOGOUT_CASES", "[]")))
+    isolated = [f["id"] for f in flows if f.get("requirement_test") in logout_ids]
+    if isolated:
+        rule += (" Exception for these approved logout tests only: " + ", ".join(isolated)
+                 + ". Start from the observed login URL with @pytest.mark.guest, sign in using qa_login, "
+                   "assert the authenticated URL, log out and verify the approved postconditions in that isolated session. "
+                   "If session termination is required, revisit the previously observed authenticated URL in the same "
+                   "page after logout and assert that the user is redirected to login.")
     code = extract_code(ask_llm(load_prompt("script_generator").format(pages=data, cases=cases, checkout_rule=rule),
                                 system=SYSTEM,
                                 agent="script_generator", page="site"))
 
     def problem(c: str) -> str | None:
         err = validate_script(c) or grounding_problem(c, used, _requirement_evidence())
+        if not err:
+            err = _missing_calculation(c, flows)
         if "data-qa-approved" in c or "APPROVE_JS" in c:  # (only built-in tests may plan one protected click)
             err = err or "AI code may not mark a protected click as approved"
         gone = [f["id"] for f in flows if not re.search(rf"^\s*def test_{_ident(f['id'])}\(", c, re.M)]
         # a case that needs the logged-in state must not be marked guest (it would start logged out)
-        wrong_guest = [f["id"] for f in flows if not f.get("guest") and re.search(
+        wrong_guest = [f["id"] for f in flows if not f.get("guest") and f["id"] not in isolated and re.search(
             rf"@pytest\.mark\.guest[^\n]*\n(?:\s*@[^\n]*\n)*\s*def test_{_ident(f['id'])}\(", c)]
         # the owner's / Jira test must check the result its test case QUOTES - else it could pass without checking it
         unchecked = [(f["id"], q) for f in flows if f.get("my_test") for q in quoted_expectations(f)
@@ -2487,12 +2507,12 @@ def _llm_flows(flows: list[dict], pages: dict[str, dict]) -> str:
     if err:  # one self-repair attempt (with the real controls when a selector was the problem)
         hint = ("\nREAL CONTROLS OF THE PAGES (use these selectors exactly):\n" + observed_controls_hint(used)
                 if "not observed" in err.lower() else "")
-        code = snapped(extract_code(ask_llm(load_prompt("fix_script").format(error=err, code=code) + hint
+        code = snapped(extract_code(ask_llm(load_prompt("fix_script").format(error=err, code=code) + hint + "\nTEST CASES:\n" + cases
                                             + "\nOBSERVED PAGES (use only this evidence):\n" + data,
                                             system=SYSTEM, agent="script_generator", page="site")))
         err = problem(code)
     if err and any(f.get("my_test") for f in flows):  # the owner's / Jira tests: reach the page, check what is certain
-        code = snapped(extract_code(ask_llm(load_prompt("fix_script").format(error=err, code=code) + UNSEEN_PAGE_HINT
+        code = snapped(extract_code(ask_llm(load_prompt("fix_script").format(error=err, code=code) + UNSEEN_PAGE_HINT + "\nTEST CASES:\n" + cases
                                     + "\nREAL CONTROLS OF THE PAGES (use these selectors exactly):\n"
                                     + observed_controls_hint(used) + "\nOBSERVED PAGES (use only this evidence):\n" + data,
                                     system=SYSTEM, agent="script_generator", page="site")))
@@ -2504,6 +2524,38 @@ def _llm_flows(flows: list[dict], pages: dict[str, dict]) -> str:
     if err:
         raise LLMError(f"the AI's test code failed the checks: {err}")
     return with_required_results(code, flows)
+
+
+def _missing_calculation(code: str, flows: list[dict]) -> str:
+    """Reject presence-only checks for an explicit arithmetic relation before launching pytest."""
+    relation = re.compile(r"\b(?:equals?|equal to|matches?)\b[^.;]*?\b(?:sum|plus|minus|product of|difference)\b", re.I)
+    tree = ast.parse(code)
+    functions = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
+    for flow in flows:
+        expectations = flow.get("approved_expectations") or []
+        needed = len(relation.findall(expectations[0])) if expectations else 0
+        name = "test_" + _ident(flow["id"])
+        if not needed or name not in functions:
+            continue
+        variables = {}
+        verified = 0
+        def calculates(expr):
+            return any(isinstance(n, (ast.Add, ast.Sub, ast.Mult, ast.Div)) or
+                       (isinstance(n, ast.Name) and (n.id == "sum" or variables.get(n.id)))
+                       for n in ast.walk(expr))
+        for stmt in sorted(ast.walk(functions[name]), key=lambda n: getattr(n, "lineno", 0)):
+            if isinstance(stmt, ast.Assign):
+                for target in stmt.targets:
+                    if isinstance(target, ast.Name):
+                        variables[target.id] = calculates(stmt.value)
+            if (isinstance(stmt, ast.Assert) and calculates(stmt.test) and any(
+                    isinstance(op, (ast.Eq, ast.Lt, ast.LtE, ast.Gt, ast.GtE)) for op in ast.walk(stmt.test))):
+                verified += 1
+        if verified < needed:
+            return (f"{name} needs {needed} separate numeric comparisons. Read the displayed values, "
+                    "compute each expected result from its inputs, and assert the relationship. "
+                    "A nonempty label or a non-null amount does not verify a calculation.")
+    return ""
 
 
 def with_required_results(code: str, flows: list[dict]) -> str:
@@ -2584,29 +2636,37 @@ def fix_value_expects(code: str) -> tuple[str, list[str]]:
     return code, fixes
 
 
-QUOTED_EXPECTATION = re.compile(r"""['"“‘]([^'"”’\n]{3,160})['"”’]""")
+QUOTED_EXPECTATION = re.compile(
+    r"""(?<!\w)'([^\n]*?)'(?!\w)|"([^"\n]*)"|“([^”\n]*)”|‘([^\n]*?)’(?!\w)"""
+)
 
 
 def quoted_expectations(case: dict) -> list[str]:
-    """The texts an owner's / Jira test case quotes as its expected result (from 'Expected:' / its expected field)."""
-    text = str(case.get("expected") or "")
-    instruction = str(case.get("instruction") or "")
-    if "Expected:" in instruction:
-        text += " " + instruction.split("Expected:", 1)[1].split("Check:", 1)[0]
-    if text.casefold().startswith("exploratory:"):
+    """Extract literal expected messages. Possessives and contractions are ordinary prose."""
+    expected = str(case.get("expected") or "")
+    if expected.casefold().startswith("exploratory:"):
         return []
-    return list(dict.fromkeys(q.strip() for q in QUOTED_EXPECTATION.findall(text) if q.strip()))
+    instruction = str(case.get("instruction") or "")
+    fields = [expected]
+    if "Expected:" in instruction:
+        fields.append(instruction.split("Expected:", 1)[1].split("Check:", 1)[0])
+    quotes = []
+    for field in fields:
+        for match in QUOTED_EXPECTATION.finditer(field):
+            value = next(group for group in match.groups() if group is not None).strip()
+            if 3 <= len(value) <= 160 and value not in quotes:
+                quotes.append(value)
+    return quotes
 
 
-# The last try for the owner's / Jira tests whose checks need a page exploring never reached: the test does every step
-# and checks only what is certain there; when it fails, self-healing rewrites it from the page it really reached
-# (self_healing.evidence_repair) - so the test runs instead of staying 'Not automated'.
-UNSEEN_PAGE_HINT = ("\nA page this test reaches AFTER its actions may be missing from OBSERVED PAGES (e.g. a step that "
-                    "only appears after adding something or submitting a form). Do NOT check headings, labels or texts "
-                    "of such a page: do every step and check only what is certain - the address changed, the control "
-                    "you click or fill is visible - plus every check on observed pages - and at the END the expected "
-                    "result the test case QUOTES, with expect(page.locator('body')).to_contain_text('<the quoted words>')."
-                    " Its other texts are checked later, from the real page.\n")
+# Repair must preserve the outcome even when discovery did not visit a later screen.
+UNSEEN_PAGE_HINT = (
+    "\nNavigate through the required workflow. On a later page, use labels from the case or inspect visible "
+    "content at runtime. Ground selectors in the observed controls. Check the requested outcome on its "
+    "specified screen. For required fields, exercise each field independently. For totals, read the "
+    "displayed amounts and assert the requested arithmetic. Preserve these checks during repair. If "
+    "evidence is insufficient, report the unverified condition with pytest.skip and a specific reason.\n"
+)
 FLOW_BATCH = 5  # the AI writes its large test cases 5 at a time: one bad answer loses 5 journeys, not all 20
 
 

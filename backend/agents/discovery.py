@@ -3508,6 +3508,8 @@ def discovery_agent(state: QAState, *, on_visit_start=None, on_inventory=None) -
             if role_map:
                 from ..finalization import write_text_unless_linked
                 write_text_unless_linked(run_dir, "roles.json", json.dumps(role_map, indent=2))
+        if not runctl.stopping():
+            _checkout_states(app_map, new_context, contexts[True].storage_state() if login["logged_in"] else None, run_dir)
         if site_swarm is not None:
             _close_swarm()
         _close_pools()
@@ -3681,6 +3683,134 @@ def discovery_agent(state: QAState, *, on_visit_start=None, on_inventory=None) -
 
 DENIED_TEXT = re.compile(r"access denied|not authori[sz]ed|forbidden|no permission|not allowed|insufficient (rights|"
                          r"permissions?)|\b403\b", re.I)
+
+
+def _checkout_states(app_map, new_context, storage, run_dir):
+    """Discover the reversible part of an approved checkout in an isolated, read-only network context."""
+    from .. import requirement_tests
+    from ..actions import allowed
+    from ..ai_grounding import dom_tokens
+    from ..features import page_features, page_type
+    from ..testdata import field_kind, valid_value
+
+    if not allowed("pay") or not requirement_tests.only():
+        return
+    if not any(re.search(r"check[ -]?out|order summary|order total|subtotal", t["text"], re.I)
+               for t in requirement_tests.load()):
+        return
+    def control(data, pattern):
+        return next((b["selector"] for b in data.get("buttons", [])
+                     if b.get("selector") and re.fullmatch(pattern, str(b.get("text", "")).strip(), re.I)), "")
+
+    add = r"add to (?:my |the )?(?:cart|basket|bag)"
+    listing = next((p for p in app_map if control(p, add) and (not storage or p.get("auth"))), None)
+    if not listing:
+        return
+    origin = urlparse(listing["url"])
+    ctx = new_context(storage)
+    def readonly(route):
+        dest = urlparse(route.request.url)
+        if route.request.method not in ("GET", "HEAD", "OPTIONS") or (dest.scheme, dest.netloc) != (origin.scheme, origin.netloc):
+            route.abort()
+        else:
+            route.fallback()
+    ctx.route("**/*", readonly)
+    page = ctx.new_page()
+    page.set_default_timeout(4000)
+    def observe(stage):
+        _settle(page)
+        data = page.evaluate(EXTRACT_JS)
+        data["assertion_elements"] = page.evaluate("""() => Array.from(document.querySelectorAll(
+          '[data-test],[data-testid],[role=alert],label,output')).filter(e => e.getClientRects().length &&
+          e.childElementCount < 2 && e.textContent.trim() && e.textContent.trim().length < 140).slice(0,120).map(e => {
+            const a = ['data-test','data-testid','id','role'].find(k => e.getAttribute(k));
+            return {text:e.textContent.trim(), selector:a ? '['+a+'='+JSON.stringify(e.getAttribute(a))+']' : ''};
+          })""")
+        data.update(url=page.url, final_url=page.url, title=page.title(), auth=bool(storage),
+                    status=page.evaluate("performance.getEntriesByType('navigation')[0]?.responseStatus || null"),
+                    workflow_state=stage, slug=_slug(page.url) + "_" + stage, dom_tokens=dom_tokens(page.content()),
+                    depth=listing.get("depth", 0)+1, found_by="approved workflow", behaviour=[])
+        if data["status"] == 404:
+            from ..page_status import RENDER_EVIDENCE_JS, rendered_application
+            data["rendered_application"] = rendered_application(data, page.evaluate(RENDER_EVIDENCE_JS))
+        data["features"] = [f["kind"] for f in page_features(data)]
+        data["page_type"] = page_type(data)
+        shot = "screenshots/" + data["slug"] + ".png"
+        page.screenshot(path=str(run_dir / shot))
+        data["screenshot"] = shot
+        app_map.append(data)
+        print(f"  [discovery] observed {stage}: {page.url}", flush=True)
+        return data
+
+    def observed_control(data, pattern):
+        selector = control(data, pattern)
+        if selector:
+            return selector
+        # A dynamic component may arrive after the surrounding route has rendered.
+        # Wait on its accessible name, then extract and validate the actual control again.
+        name = re.compile(f"^(?:{pattern})$", re.I)
+        try:
+            page.get_by_role("button", name=name).or_(page.get_by_role("link", name=name)).first.wait_for()
+        except PageTimeout:
+            return ""
+        refreshed = page.evaluate(EXTRACT_JS)
+        return control(refreshed, pattern)
+
+    def click(data, pattern):
+        selector = observed_control(data, pattern)
+        if not selector:
+            return False
+        page.locator(selector).first.click()
+        return True
+
+    try:
+        page.goto(listing["url"], wait_until="domcontentloaded")
+        initial = page.evaluate(EXTRACT_JS)
+        cart_selector = control(initial, r"(?:open |view |shopping |my )?(?:cart|bag|basket)(?:[, :(].*)?")
+        if not click(initial, add):
+            print("  [discovery] approved checkout could not reach an observed add control", flush=True)
+            return
+        _settle(page)
+        if cart_selector:
+            page.locator(cart_selector).first.click()
+        elif not click(page.evaluate(EXTRACT_JS), r"(?:open |view |shopping |my )?(?:cart|bag|basket)(?:[, :(].*)?"):
+            print("  [discovery] cart navigation was not identified after the state changed", flush=True)
+            return
+        checkout = re.compile(r"^(?:go to |proceed to |start )?check[ -]?out$", re.I)
+        page.get_by_role("button", name=checkout).or_(page.get_by_role("link", name=checkout)).first.wait_for()
+        cart = observe("populated_cart")
+        if not click(cart, r"(?:go to |proceed to |start )?check[ -]?out"):
+            return
+        page.locator("input:visible:not([type=submit]):not([type=button])").first.wait_for()
+        form = observe("checkout_form")
+        next_step = r"continue|next(?: step)?|review(?: order)?"
+        if not observed_control(form, next_step):
+            print("  [discovery] checkout recorded; a non-final continuation was not identified", flush=True)
+            return
+        # Exercise only an observed contact/address form. Do not touch payment details or submit an order.
+        fields = []
+        for field in form.get("inputs", []):
+            if field.get("selector") and field_kind(field) in {"names", "email", "phone", "address", "city", "zip"}:
+                fields.append((field["selector"], valid_value(field)))
+        if not fields:
+            return
+        for index, (missing, _) in enumerate(fields[:6]):
+            for selector, value in fields:
+                page.locator(selector).first.fill("" if selector == missing else value)
+            click(form, next_step)
+            if page.url != form["url"] or not page.locator(missing).first.is_visible():
+                observe("continued")
+                return
+            observe(f"validation_{index + 1}")
+        for selector, value in fields:
+            page.locator(selector).first.fill(value)
+        click(form, next_step)
+        page.locator(fields[0][0]).first.wait_for(state="hidden")
+        observe("review")
+    except Exception as error:
+        print(f"  [discovery] approved checkout observation incomplete ({type(error).__name__})", flush=True)
+    finally:
+        ctx.close()
 
 
 def _role_name(username: str) -> str:

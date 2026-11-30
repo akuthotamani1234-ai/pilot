@@ -27,6 +27,9 @@ THE OWNER'S TESTS (numbered, one test case each):
   expected "Not possible: <what is missing>". Never answer "Not possible" only because a page was not crawled or a
   step of the test is vague - plan from the owner's words instead.
 {checkout_rule}
+- When the test enters a new name into a form and the owner supplied no value, use synthetic test values
+  such as "Qpilot" and "Tester" consistently in steps and test_data. To look up an existing person or record,
+  use a value from WEBSITE or the owner's test.
 - "preconditions": what must be true before step 1 (e.g. "logged in", "on the Employee List page").
 - "assertions": each check the test makes, as "<what is checked> -> <expected result>" (e.g. "every result row's Name
   -> contains the typed name"). Only checks that the owner asked for or the evidence supports.

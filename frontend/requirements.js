@@ -2314,7 +2314,9 @@
 
   function resultDetail(r) {
     if (!r) return "";
-    return [r.phase !== r.status && r.phase, r.reason, r.actual, r.failure_stage && [r.failure_stage, r.error_category].filter(Boolean).join(" · "),
+    const coverage = r.requirement_coverage;
+    const proof = coverage ? `Pytest ${(coverage.pytest || []).join(", ") || "not run"} · Requirement coverage ${coverage.status}` : "";
+    return [proof, r.phase !== r.status && r.phase, r.reason, r.actual, r.failure_stage && [r.failure_stage, r.error_category].filter(Boolean).join(" · "),
       r.corrective_action, r.retryable == null ? "" : r.retryable ? "Retry available" : "Review required"]
       .filter(Boolean).join(" · ");
   }
@@ -2381,7 +2383,7 @@
       h("div", { class: "rq-stats" }, metricTile((ex.tally || {}).selected ?? 0, "selected"), metricTile((ex.tally || {}).executed ?? 0, "actually executed"),
         metricTile(ex.designed ?? (res.some(x => x.designed != null) ? res.filter(x => x.designed).length : "—"), "executable designs"),
         metricTile(count("Passed") + count("Flaky"), "passed", count("Passed") || count("Flaky") ? "ok" : ""), metricTile(count("Failed"), "failed", count("Failed") ? "bad" : ""),
-        metricTile(count("Requires review"), "requires review (the test failed, not the website)", count("Requires review") ? "info" : ""),
+        metricTile(count("Requires review"), "requires review (execution or assertion evidence)", count("Requires review") ? "info" : ""),
         metricTile(count("Blocked"), "blocked", count("Blocked") ? "warn" : ""), metricTile(count("Not automated"), "not automated", count("Not automated") ? "bad" : ""),
         metricTile(count("Not run") + count("Cancelled") + count("Skipped"), "skipped / not run", ""),
         metricTile((ex.exploratory || {}).cases || 0, "exploratory (not from requirements)")),
@@ -2394,7 +2396,10 @@
             h("td", { text: x.criterion_ids?.length ? x.criterion_ids.join(", ") : row.requirement ? `${row.requirement} ${String(row.criterion || "").split("#")[1] || ""}` : "" }),
             h("td", {}, resultBadge(x.status)),
             h("td", { text: x.checks ? `${x.checks} check(s); expected: ${x.expected || "—"}` : x.expected || "—" }),
-            h("td", {}, resultDetail(x), (x.retryable || ["Failed", "Requires review"].includes(x.status)) ?
+            h("td", {}, resultDetail(x), x.requirement_coverage?.conditions?.length ? h("details", {},
+              h("summary", { text: "Assertion evidence" }), h("ul", {}, x.requirement_coverage.conditions.map(c =>
+                h("li", { text: c.condition + " · " + (c.assertions.length ? c.assertions.map(a =>
+                  "line " + a.line + " " + a.expression).join(" / ") : "Missing assertion") })))) : null, (x.retryable || ["Failed", "Requires review"].includes(x.status)) ?
               h("button", { type: "button", class: "linklike", text: "Retry this case", "aria-label": "Retry " + x.test_case_id,
                 onclick: () => retryCases([x.test_case_id], ex.id).catch(err => banner(err.message)) }) : null),
             h("td", {}, ...evidenceLinks(x)));

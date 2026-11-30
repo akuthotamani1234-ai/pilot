@@ -245,3 +245,17 @@ def test_ordered_batch_corrects_count_and_preserves_invalid_items(monkeypatch, q
     monkeypatch.setattr(llm, "ask_llm", lambda *a, **k: next(replies))
     results = llm.ask_structured("Design the two tests in order", list[_Item], expected_items=2)
     assert results == [None, _Item(**valid)]
+
+
+def test_gemini_uses_rpc_retry_delay_when_http_header_is_absent():
+    response = requests.Response()
+    response.status_code = 429
+    response._content = json.dumps({"error": {"details": [
+        {"@type": "type.googleapis.com/google.rpc.RetryInfo", "retryDelay": "11.25s"}
+    ]}}).encode()
+    error = requests.HTTPError(response=response)
+    diagnostics = llm._classify_provider_failure("gemini", error, 30).diagnostics
+    assert diagnostics["retry_after_s"] == 11.25
+    assert diagnostics["classification"] == "temporary"
+    response.headers["Retry-After"] = "15"
+    assert llm._classify_provider_failure("gemini", error, 30).diagnostics["retry_after_s"] == 15

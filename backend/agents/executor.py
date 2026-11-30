@@ -207,6 +207,12 @@ def _env(run_dir: Path, test_dir: Path, results_file: Path, shot_dir: Path, stat
     crawl = state.get("crawl") or {}
     hosts = crawl.get("approved_hosts") or [urlparse(state.get("url", "")).hostname or ""]
     hosts = [h for h in dict.fromkeys(list(hosts) + settings.allowed_hosts) if h]
+    approved_logout = set(json.loads(os.environ.get("QA_APPROVED_LOGOUT_CASES", "[]")))
+    env["QA_JIRA_BROWSER_TESTS"] = json.dumps([test for case in state.get("test_cases", [])
+        if case.get("requirement_test") for test in case.get("tests", [])])
+    env["QA_LOGOUT_TESTS"] = json.dumps([
+        test for case in state.get("test_cases", []) if case.get("requirement_test") in approved_logout
+        for test in case.get("tests", []) if case.get("files") == ["test_flows_ai.py"]])
     env.update({
         "QA_RESULTS_FILE": _owned_path(results_file),
         "QA_SCREENSHOT_DIR": _owned_path(shot_dir),

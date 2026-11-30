@@ -918,6 +918,14 @@ def reporter_agent(state: QAState) -> QAState:
     state = dict(state, results=results, failures=failures, test_cases=cases)
     failures = sorted(failures, key=lambda f: SEV_ORDER.get(f.get("severity"), 9))
     fill_case_results(cases, results, failures, run_dir / "generated_tests")  # results + evidence of every case
+    from ..requirement_tests import audit_assertions
+    audit_assertions(cases, results, run_dir)
+    for case in cases:
+        evidence = case.get("requirement_coverage")
+        if case.get("execution_status") == "Passed" and evidence and evidence["status"] != "complete":
+            missing = [c["condition"] for c in evidence["conditions"] if not c["assertions"]]
+            case.update(execution_status="Inconclusive", actual_result="Requirement coverage " + evidence["status"]
+                        + ". " + ("Missing: " + "; ".join(missing) if missing else evidence.get("reason", "")))
     from .. import registry  # every feature's final status (verified / failed / ... + why) and the counts
     reg = registry.load(run_dir)
     from .. import assert_strength  # how strong each test's proof is (a passed weak test is only "smoke")

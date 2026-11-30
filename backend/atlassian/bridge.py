@@ -393,11 +393,23 @@ def _with_prerequisites(text: str, prereqs: list[dict]) -> str:
             f"Then this test: {text}")
 
 
+def _requires_logout(case: dict) -> bool:
+    """Only an affirmative action in the approved scenario can authorize ending its own session."""
+    text = " ".join([case.get("title", ""), *case.get("steps", [])])
+    logout = r"(?:log|sign)[ -]?out"
+    if re.search(r"\b(?:never|avoid|without|not|forbid(?:den)?)\b[^.;]{0,60}\b" + logout, text, re.I):
+        return False
+    return bool(re.search(r"\b(?:click(?:s)?|select(?:s)?|press(?:es)?|then|and)\s+(?:the\s+)?"
+                          + logout + r"\b|(?:^|[.;]\s*)" + logout + r"\b", text, re.I))
+
+
 def _tests_for(cases: list[dict], by_id: dict, prerequisite_info: dict) -> list[dict]:
     """The plain-English tests handed to the engine (each with its prerequisites' steps first)."""
     chains = prerequisite_info.get("chains") or {}
     return [{"id": "rq_" + re.sub(r"[^a-z0-9_]", "_", c["id"].lower()),
              "text": _with_prerequisites(instruction(c), [by_id[p] for p in chains.get(c["id"], []) if p in by_id]),
+             "logout_required": _requires_logout(c),
+             "expectations": list(dict.fromkeys(v for v in [c.get("expected"), *(c.get("assertions") or [])] if v)),
              "tc": c["id"], "prerequisite_for": [d for d, ch in chains.items() if c["id"] in ch],
              "requirement": c["requirement_id"], "criteria": c["criterion_ids"], "title": c["title"]} for c in cases]
 
@@ -423,7 +435,7 @@ def _attach_automation(db, tenant, by_id, target, tests):
         a = automations.compatible(db, tenant, by_id[t["tc"]], target)
         if a:
             t["automation"] = {"code": a["code"], "test": a["test"], "validated_in": a["evidence"]["run"],
-                               "selectors": a.get("selectors") or [],
+                               "selectors": a.get("selectors") or [], "coverage": a.get("requirement_coverage"),
                                **({"design": a["design"]} if a.get("design") else {})}
             reused[t["tc"]] = {"validated_in": a["evidence"]["run"], "passes": a.get("passes", 1)}
     return reused
@@ -728,6 +740,17 @@ def collect(db, tenant: str, execution_id: str, run_dir: Path, run_status: str =
                       "verification": c.get("verification"), "type": c.get("type"),
                       "failure_category": str(c.get("failure_category") or "")[:120],
                       "confidence": str(c.get("confidence") or "")[:20]}
+        if c and "approved_expectations" in c and not c.get("requirement_coverage"):
+            c["requirement_coverage"] = {"status": "unverified", "pytest": [], "conditions": [],
+                                         "reason": "Requirement assertion verification did not finish."}
+        if c and (assessment := c.get("requirement_coverage")):
+            result["requirement_coverage"] = assessment
+            result["pytest_outcomes"] = assessment["pytest"]
+            if status == "Passed" and assessment["status"] != "complete":
+                missing = [x["condition"] for x in assessment["conditions"] if not x["assertions"]]
+                status = "Requires review"
+                result.update(status=status, reason="Requirement coverage " + assessment["status"] + ". "
+                              + ("Missing: " + "; ".join(missing) if missing else assessment.get("reason", "")))
         result.update(execution_id=execution_id, test_case_id=cid, run_id=ex.get("run_id", ""), at=_now(),
                       case_version=(ex.get("case_versions") or {}).get(cid),
                       source_version=(ex.get("source_versions") or {}).get(cid), run_folder=Path(run_dir).name)
@@ -977,7 +1000,7 @@ def matrix(db, tenant: str) -> list[dict]:
             for c in tcs:
                 r = c.get("latest_result") or {}
                 status = r.get("status", "")
-                coverage = ("stale" if c["status"] == "stale" else "passed" if status == "Passed" else
+                coverage = ("stale" if c["status"] == "stale" else "partial" if (r.get("requirement_coverage") or {}).get("status") == "partial" else "passed" if status == "Passed" else
                             "failed" if status in ("Failed", "Flaky") else "requires review" if status == "Requires review"
                             else "blocked" if c["status"] == "blocked"
                             or status == "Blocked" else "not automated" if status == "Not automated" else "planned")

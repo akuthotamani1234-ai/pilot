@@ -12,6 +12,7 @@ Reads the application map and decides WHAT should be tested - every test case ha
 With an LLM: the model adds journeys of its own (AI flows).
 """
 import json
+import os
 import re
 import time
 from pathlib import Path
@@ -1435,6 +1436,7 @@ def _site_summary(pages: list[dict]) -> str:
                         "options": [o["text"] for o in (i.get("options") or [])][:8]} for i in p.get("inputs", [])[:15]],
             "links": [l.get("text", "")[:30] for l in p.get("links", []) if not l.get("external")][:15],
             "items_listed": (p.get("itemNames") or [])[:6],
+            "visible_results": [el["text"] for el in p.get("assertion_elements", [])][:30],
             "built_in_checks": [s["title"] for s in page_steps(p)][:12],
             "observed": _observed(p),
             **({"on_screen": on_screen(p)} if p.get("seen") else {}),
@@ -1770,12 +1772,17 @@ def my_test_cases(pages: list[dict], tests: list[dict], start: int, run_dir=None
                 start += sum(c.get("kind") == "flow" for c in cases)
                 designed.extend(cases)
             return designed
+    logout_ids = set(json.loads(os.environ.get("QA_APPROVED_LOGOUT_CASES", "[]")))
+    logout_rule = (" For the following approved tests only, explicitly log in with the test account "
+                   "in a new guest session, then perform the requested logout: "
+                   + ", ".join(t["id"] for t in tests if t.get("tc") in logout_ids))
     try:
         with design_batch(run_dir, len(tests)):
             answer = ask_structured(load_prompt("my_tests").format(
                 n=len(tests), site=_site_summary(pages),
                 checkout_rule=(DEMO_CHECKOUT_RULE + "\n" + sandbox_rule(settings.payment_sandbox) if sandbox else
-                               DEMO_CHECKOUT_RULE if demo else NO_CHECKOUT_RULE),
+                               (DEMO_CHECKOUT_RULE if demo else NO_CHECKOUT_RULE))
+                + (logout_rule if any(t.get("tc") in logout_ids for t in tests) else ""),
                 tests="\n".join(f"{n}. {t['text']}" for n, t in
                                                                        enumerate(tests, start=1))),
                 list[AICase], system=SYSTEM, agent="test_design", page="my tests", expected_items=len(tests))
@@ -1804,7 +1811,8 @@ def my_test_cases(pages: list[dict], tests: list[dict], start: int, run_dir=None
             continue
         missing = _invented(c, pages, kinds, owner_text=t["text"])
         if missing:
-            out.append(kept(t, f"Not automated: the website has no {missing}"))
+            out.append(kept(t, f"Design failed: discovery did not establish {missing}" if t.get("tc") else
+                            f"Not automated: the website has no {missing}"))
             continue
         n = start + len([x for x in out if x["kind"] == "flow"])
         used = [s for s in (c.get("pages") or []) if s in by_slug] or [pages[0]["slug"]]

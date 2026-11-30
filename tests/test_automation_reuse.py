@@ -51,7 +51,9 @@ def _run(tmp_path, status="Passed", **extra):
     (run / "generated_tests" / "test_flows_ai.py").write_text(GENERATED)
     (run / "test_cases.json").write_text(json.dumps([{
         "requirement_test": "TC-A-1", "execution_status": status, "tests": ["test_ai_flow_2"],
-        "files": ["test_flows_ai.py"], "check_count": 2, "evidence": ["screenshots/a.png"], **extra}]))
+        "files": ["test_flows_ai.py"], "requirement_coverage": {"status": "complete", "conditions": [
+            {"expectation": "Cart quantity", "assertions": [{"line": 12, "expression": 'expect(_badge(page)).to_have_text("1")'}]}],
+            "pytest": ["passed"]}, "check_count": 2, "evidence": ["screenshots/a.png"], **extra}]))
     return run
 
 

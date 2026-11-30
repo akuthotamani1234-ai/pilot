@@ -195,6 +195,14 @@ def test_a_name_the_test_types_into_a_form_is_its_own_test_data_not_an_invented_
     assert grounding_problem(clicked, pages)
 
 
+def test_possessives_in_separate_expected_fields_do_not_create_a_required_message():
+    from backend.agents.script_generator import quoted_expectations
+    expected = "The order summary shows the product's price."
+    assert quoted_expectations({"expected": expected, "instruction": "Expected: " + expected}) == []
+    assert quoted_expectations({"expected": "The buyer's form shows ‘That’s required’ or 'Try again'."}) == [
+        "That’s required", "Try again"]
+
+
 def test_a_test_must_check_the_result_its_test_case_quotes_or_it_cannot_pass():
     """Live 26 Nov 2026: 'Finishing the order shows "Thank you for your order!"' passed by checking only that the Finish
     button was visible - a pass that did not check the requirement."""

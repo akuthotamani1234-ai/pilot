@@ -22,6 +22,10 @@ STRICT RULES:
   `card.inner_text()` (its lines hold the name, and a price like "$29.99" - take it with re.search). Never read
   items by their fixed ids for an order check: ids do not move when the list is sorted. After choosing a sort
   option, read the cards again.
+- The browser opens on about:blank. An authenticated fixture restores login state only. Navigate to a URL
+  from PAGES before reading the page, including in tests that start with an authenticated user.
+- For a calculation or comparison, read the actual displayed result and its inputs and compare them.
+  A single input or a hardcoded example cannot establish the requested relationship.
 - Each test goes to its first page with `page.goto("<url>")` (use the full url from PAGES), then follows the steps,
   moving between pages by clicking like a user (or page.goto for the next page's url).
 - Check the RESULT of every step, not only that it can be clicked: after a search assert the matching item is
@@ -106,3 +110,5 @@ ADDITIONAL EVIDENCE REQUIREMENTS:
   number other than 0).
 - Respect permissions: do not create/register accounts when account_creation is false, and do not invent valid
   login credentials when test_account_available is false.
+
+When values must match across two screens, record the displayed values on the first screen and assert their content there. On the second screen compare its displayed fields to those captured values. Visibility or subtotal arithmetic alone cannot establish matching item identities and prices.

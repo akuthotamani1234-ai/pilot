@@ -613,8 +613,11 @@ def _launch_for(launch: dict, case_ids: list[str]) -> int:
         auth_mode="existing" if t.test_username and t.test_password else "auto",
         page_timeout_s=t.page_timeout_s, requirement_tests=tests,
         requirements_only=strategy == "requirements", objective_focus=strategy == "requirements", fresh=False)
+    if strategy == "requirements" and t.authorized and req.environment == "staging":
+        req._approved_logout_cases = {c["tc"] for c in tests if c.get("logout_required")}
     req._validated_cases_only = strategy == "requirements" and bool(tests) and all(
-        (case.get("automation") or {}).get("design", {}).get("steps") for case in tests)
+        (case.get("automation") or {}).get("design", {}).get("steps")
+        and ((case.get("automation") or {}).get("coverage") or {}).get("status") == "complete" for case in tests)
     job = server._launch_run(req, launch["caller"])
     if isinstance(job, JSONResponse):
         raise HTTPException(job.status_code, "not allowed")
@@ -1532,7 +1535,8 @@ def register_requirements_api(app) -> None:
             from .atlassian import automations
             reusable = all((case := bridge.get_case(db, ctx["tenant"], cid))
                            and (saved := automations.compatible(db, ctx["tenant"], case, t.public()))
-                           and (saved.get("design") or {}).get("steps") for cid in ids)
+                           and (saved.get("design") or {}).get("steps")
+                           and (saved.get("requirement_coverage") or {}).get("status") == "complete" for cid in ids)
         return execution_preflight.check(
             validated_cases_only=reusable,
             strategy=body.strategy, case_count=len(ids), url=t.url, authorized=t.authorized, app_type=t.type,

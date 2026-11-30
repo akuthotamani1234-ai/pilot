@@ -139,7 +139,7 @@ def _no_clock(_controls: dict | None = None) -> str:
     return ""
 
 
-def _no_block(_url: str, _controls: dict | None = None) -> bool:
+def _no_block(_url: str, _controls: dict | None = None, **kwargs) -> bool:
     return False
 
 
@@ -169,9 +169,13 @@ def _route_fault(url: str, navigation: bool) -> str:
     base["start_url"] = BASE_URL
     base["navigation"] = navigation
     # Faults off: what is still blocked is payment, delete, or logout, and that must not become an allow.
-    if _request_blocked(url, dict(base, network_fault=False, injected=False, service="")):
+    kwargs = {}
+    if (getattr(Locator, "_qa_logout", False) and time.monotonic() < getattr(Locator, "_qa_logout_until", 0)
+            and urlparse(url)[:2] == urlparse(BASE_URL)[:2]):
+        kwargs["allow_logout"] = True
+    if _request_blocked(url, dict(base, network_fault=False, injected=False, service=""), **kwargs):
         return "safety"
-    if _request_blocked(url, base):
+    if _request_blocked(url, base, **kwargs):
         return "fault"
     return ""
 
@@ -422,6 +426,16 @@ def _qa_record_check(text) -> None:
         item._qa_checked = getattr(item, "_qa_checked", []) + [str(text)[:2000]]
 
 
+def _assertion_evidence(item, line, comparison):
+    page = getattr(item, "_qa_page", None)
+    parsed = urlparse(page.url) if page and not page.is_closed() else None
+    url = parsed._replace(query="", fragment="").geturl() if parsed else ""
+    evidence = item.__dict__.setdefault("_qa_assertion_evidence", [])
+    if len(evidence) < 250:
+        evidence.append({"line": line, "comparison": _redact(str(comparison))[:180], "url": _redact(url),
+                         "action_count": len(getattr(item, "_qa_steps", []))})
+
+
 class _RecordingAssertions:
     """expect(x): each assertion method that returns without failing records the values it compared."""
 
@@ -434,7 +448,17 @@ class _RecordingAssertions:
             return attr
 
         def call(*args, **kwargs):
-            out = attr(*args, **kwargs)
+            caller = sys._getframe(1)
+            try:
+                out = attr(*args, **kwargs)
+            except AssertionError:
+                item = _CURRENT["item"]
+                if item is not None and Path(caller.f_code.co_filename) == Path(str(item.path)):
+                    item.__dict__.setdefault("_qa_failed_assertion_lines", []).append(caller.f_lineno)
+                raise
+            item = _CURRENT["item"]
+            if item is not None and Path(caller.f_code.co_filename) == Path(str(item.path)):
+                _assertion_evidence(item, caller.f_lineno, name + " " + str(args))
             for v in list(args) + list(kwargs.values()):
                 for one in (v if isinstance(v, (list, tuple)) else [v]):
                     _qa_record_check(getattr(one, "pattern", one) if not isinstance(one, (int, float)) else "")
@@ -501,6 +525,8 @@ def pytest_assertion_pass(item, lineno, orig, expl):
     current, checked = globals().get("_CURRENT"), globals().get("_qa_record_check")  # (tests may copy this hook alone)
     if current is not None and checked is not None and current["item"] is item:
         checked(f"{orig}\n{expl}")
+        if "_assertion_evidence" in globals() and Path(str(item.path)).name == "test_flows_ai.py":
+            _assertion_evidence(item, lineno, orig)
     _step(f"Check: {re.sub(r'\s+', ' ', orig)[:90]}", True)
 
 
@@ -1203,6 +1229,16 @@ def _refuse_protected(loc) -> None:
                     "it is finished only on a demo shop you confirm for the run (no real payment)")
     if names and globals().get("_cart_line_remove", lambda *_: False)(loc, names, landed):
         return  # (taking an item out of the test's own cart: as reversible as adding it)
+    if names and getattr(Locator, "_qa_logout", False):
+        label = next((n for n in names[:3] if n), "")
+        urls = [urlparse(urljoin(landed, u)) for u in (names[3], names[8]) if u]
+        # Restrict the exception to the exact action on the original target. All other guards still apply.
+        if (re.fullmatch(r"(?:log|sign)[ -]?out", label.strip(), re.I)
+                and urlparse(landed).netloc == urlparse(BASE_URL).netloc
+                and all(u.netloc == urlparse(BASE_URL).netloc and u.scheme in ("http", "https") for u in urls)
+                and not re.search(r"delete|remove|pay|purchase|transfer|password", " ".join(names[3:]), re.I)):
+            Locator._qa_logout_until = time.monotonic() + 5
+            return
     if names and _risky(names):
         label = next((n for n in names if n), "control").splitlines()[0][:60]
         pytest.skip(f"Blocked: '{label}' is a protected action (it could pay, order, delete, send or log out) - "
@@ -1841,6 +1877,15 @@ def page(_shared, request):
     Logged in with the test account when the website has a login, except for tests marked 'guest'."""
     kind = "user" if _login_file(AUTH_STATE) and not request.node.get_closest_marker("guest") \
         else "guest"
+    logout = (Path(str(request.node.fspath)).name == "test_flows_ai.py"
+              and request.node.name in json.loads(os.environ.get("QA_LOGOUT_TESTS", "[]")))
+    if logout:
+        kind = "guest"  # a new login, never the shared server session
+        old = _shared.pop(kind, None)
+        if old:
+            old["context"].close()
+    Locator._qa_logout_until = 0
+    Locator._qa_logout = logout
     _shared["only"](kind)
     tab = _shared.get(kind) or _shared["make"](kind)
     try:
@@ -1869,6 +1914,8 @@ def page(_shared, request):
     Locator._qa_test_name = request.node.name
     Locator._qa_guard = True  # protected clicks are refused in every generated test ...
     Locator._qa_strict = Path(str(request.node.fspath)).name in AI_FILES  # ... and AI code can't approve any
+    if Locator._qa_strict and BASE_URL and request.node.name in json.loads(os.environ.get("QA_JIRA_BROWSER_TESTS", "[]")):
+        p.goto(BASE_URL, wait_until="domcontentloaded")
     tracing = False
     if RECORD_TRACES:
         try:
@@ -1887,6 +1934,7 @@ def page(_shared, request):
     p.on = tracked_on
 
     yield p
+    Locator._qa_logout = False
 
     if cov is not None:
         _cov_save(cov)
@@ -2263,6 +2311,9 @@ def pytest_runtest_makereport(item, call):
             "test": item.name,
             "outcome": rep.outcome if rep.when == "call" or down else "error",
             "duration_s": round(rep.duration, 2),
+            "pytest_outcome": rep.outcome,
+            "passed_assertions": getattr(item, "_qa_assertion_evidence", []),
+            "failed_expect_lines": getattr(item, "_qa_failed_assertion_lines", []),
             "checks": getattr(item, "_qa_checks", 0),
             "error": None,
             "error_type": None,
