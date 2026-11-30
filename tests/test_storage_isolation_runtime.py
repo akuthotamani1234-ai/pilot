@@ -61,12 +61,19 @@ def site():
     srv.shutdown()
 
 
-def test_an_earlier_tests_web_storage_never_reaches_the_next_test(tmp_path, site):
+@pytest.mark.parametrize("jira", [False, True])
+def test_an_earlier_tests_web_storage_never_reaches_the_next_test(tmp_path, site, jira):
     tests = tmp_path / "generated_tests"
     tests.mkdir()
     shutil.copy(ROOT / "backend" / "templates" / "conftest.py", tests / "conftest.py")
     shutil.copy(ROOT / "backend" / "templates" / "pytest.ini", tests / "pytest.ini")
-    (tests / "test_shop.py").write_text(TESTS.replace("BASE", repr(site + "/")))
+    source = TESTS.replace("BASE", repr(site + "/"))
+    filename = "test_shop.py"
+    if jira:
+        filename = "test_flows_ai.py"
+        source = source.replace('page.click("#add")', 'page.evaluate("document.cookie = \'leak=previous\'")\n    page.click("#add")')
+        source += '    assert "leak=previous" not in page.evaluate("document.cookie")\n'
+    (tests / filename).write_text(source)
     auth = tmp_path / "auth.json"  # (the crawler's saved login: a cookie and its own localStorage key)
     auth.write_text(json.dumps({"cookies": [], "origins": [
         {"origin": site, "localStorage": [{"name": "session-user", "value": "standard_user"}]}]}))
@@ -75,6 +82,8 @@ def test_an_earlier_tests_web_storage_never_reaches_the_next_test(tmp_path, site
            "QA_RESULTS_FILE": str(results), "QA_RUN_DIR": str(tmp_path), "QA_BASE_URL": site + "/",
            "QA_AUTH_STATE": str(auth), "QA_TARGET_LOCAL": "1", "QA_ALLOWED_HOSTS": "127.0.0.1",
            "QA_LIVE_FRAMES": "false", "QA_TRACES": "false", "QA_SCREENSHOT_DIR": str(tmp_path / "s"), "PYTHONPATH": ""}
+    if jira:
+        env["QA_JIRA_BROWSER_TESTS"] = json.dumps(["test_a_adds", "test_b_starts_clean_but_logged_in"])
     out = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-p", "no:xdist", "."],
                          cwd=tests, env=env, capture_output=True, text=True, timeout=300, check=False)
     got = {json.loads(ln)["test"]: json.loads(ln) for ln in results.read_text().splitlines()}

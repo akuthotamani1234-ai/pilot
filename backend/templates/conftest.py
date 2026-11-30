@@ -1917,6 +1917,10 @@ def page(_shared, request):
               and request.node.name in json.loads(os.environ.get("QA_LOGOUT_TESTS", "[]")))
     if logout:
         kind = "guest"  # a new login, never the shared server session
+    jira_case = (Path(str(request.node.fspath)).name in AI_FILES and request.node.name in
+                 json.loads(os.environ.get("QA_JIRA_BROWSER_TESTS", "[]")))
+    if logout or jira_case:
+        # Approved cases each start from the original storage snapshot, including cookies and IndexedDB.
         old = _shared.pop(kind, None)
         if old:
             old["context"].close()
@@ -1950,8 +1954,7 @@ def page(_shared, request):
     Locator._qa_test_name = request.node.name
     Locator._qa_guard = True  # protected clicks are refused in every generated test ...
     Locator._qa_strict = Path(str(request.node.fspath)).name in AI_FILES  # ... and AI code can't approve any
-    request.node._qa_jira_actions = (Locator._qa_strict and request.node.name in
-                                     json.loads(os.environ.get("QA_JIRA_BROWSER_TESTS", "[]")))
+    request.node._qa_jira_actions = jira_case
     if BASE_URL and request.node._qa_jira_actions:
         p.goto(BASE_URL, wait_until="domcontentloaded")
     if logout and "qa_login" not in request.fixturenames:

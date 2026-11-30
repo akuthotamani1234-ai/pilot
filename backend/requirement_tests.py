@@ -287,7 +287,7 @@ def audit_assertions(cases, results, run_dir):
                 and all(isinstance(r, dict) for r in previous["conditions"])
                 and {r.get("expectation") for r in previous["conditions"]} == set(obligations)):
             def key(e):
-                return e.get("expression"), e.get("comparison"), e.get("url")
+                return e.get("expression"), e.get("comparison"), e.get("url"), e.get("action_count")
             runtime = {key(e): e for e in checks.values()}
             exit_checks = {key(checks[i]) for i in _verified_session_exit(checks, hit.get("live_steps", []))} if verify_exit else set()
             if all(isinstance(c.get("assertions"), list) and c["assertions"] and
