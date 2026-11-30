@@ -13,7 +13,7 @@ import pytest
 from backend import payment_sandbox as ps
 from backend.atlassian import bridge
 from backend.objective import destructive, needs_payment_sandbox
-from tests.test_requirements_execution import _accept, api  # noqa: F401
+from tests.test_requirements_execution import _accept
 
 
 def test_paying_needs_a_sandbox_and_deleting_or_transferring_never_runs():

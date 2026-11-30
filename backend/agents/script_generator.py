@@ -2609,6 +2609,12 @@ def _missing_calculation(code: str, flows: list[dict]) -> str:
     relation = re.compile(r"\b(?:equals?|equal to|matches?)\b[^.;]*?\b(?:sum|plus|minus|product of|difference)\b", re.I)
     tree = ast.parse(code)
     functions = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
+
+    def calculates(expr, variables):
+        return any(isinstance(n, (ast.Add, ast.Sub, ast.Mult, ast.Div)) or
+                   (isinstance(n, ast.Name) and (n.id == "sum" or variables.get(n.id)))
+                   for n in ast.walk(expr))
+
     for flow in flows:
         expectations = flow.get("approved_expectations") or []
         needed = len(relation.findall(expectations[0])) if expectations else 0
@@ -2617,16 +2623,12 @@ def _missing_calculation(code: str, flows: list[dict]) -> str:
             continue
         variables = {}
         verified = 0
-        def calculates(expr):
-            return any(isinstance(n, (ast.Add, ast.Sub, ast.Mult, ast.Div)) or
-                       (isinstance(n, ast.Name) and (n.id == "sum" or variables.get(n.id)))
-                       for n in ast.walk(expr))
         for stmt in sorted(ast.walk(functions[name]), key=lambda n: getattr(n, "lineno", 0)):
             if isinstance(stmt, ast.Assign):
                 for target in stmt.targets:
                     if isinstance(target, ast.Name):
-                        variables[target.id] = calculates(stmt.value)
-            if (isinstance(stmt, ast.Assert) and calculates(stmt.test) and any(
+                        variables[target.id] = calculates(stmt.value, variables)
+            if (isinstance(stmt, ast.Assert) and calculates(stmt.test, variables) and any(
                     isinstance(op, (ast.Eq, ast.Lt, ast.LtE, ast.Gt, ast.GtE)) for op in ast.walk(stmt.test))):
                 verified += 1
         if verified < needed:

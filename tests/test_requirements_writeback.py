@@ -1,4 +1,3 @@
-# ruff: noqa: F811  (the shared `api` fixture is imported, then requested by name)
 """Requirements Intelligence, Phase 5: defect intelligence from REAL requirement results, and controlled Jira
 write-back - off by default, separate write token, a named person's approval, preview, idempotency, audit.
 Every write goes only to the local mock Jira; nothing here can reach a real Atlassian site."""
@@ -11,7 +10,7 @@ from backend.atlassian import bridge, defects, writeback
 from backend.atlassian.client import AtlassianError, Client, WriteClient
 from backend.atlassian.models import Connection
 from tests.atlassian_mock import EMAIL, TOKEN
-from tests.test_requirements_execution import _accept, api  # noqa: F401 (the shared fixture)
+from tests.test_requirements_execution import _accept
 
 FAIL = {"execution_status": "Failed", "actual_result": "stayed on the login page after 3 seconds",
         "failure_category": "Application defect (potential website bug)", "confidence": "high",

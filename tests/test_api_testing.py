@@ -9,7 +9,7 @@ import httpx
 import pytest
 
 from backend import api_testing as at
-from tests.test_requirements_execution import _accept, api  # noqa: F401
+from tests.test_requirements_execution import _accept
 
 SPEC = {"openapi": "3.0.0", "servers": [{"url": "https://shop.example/api"}], "paths": {
     "/orders": {"get": {"operationId": "listOrders", "parameters": [

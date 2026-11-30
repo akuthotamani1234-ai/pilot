@@ -228,6 +228,7 @@ def audit_assertions(cases, results, run_dir):
     """Bind each approved expectation to passing assertions from this exact pytest invocation."""
     import ast
     import hashlib
+
     from .excel import case_hits
     from .llm import LLMError, ask_llm, extract_json, optional_ai
 

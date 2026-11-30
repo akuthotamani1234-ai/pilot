@@ -4,7 +4,6 @@ Confluence and documentation addresses are never taken for the application."""
 from backend.atlassian import jira, workflow
 from backend.atlassian.models import Connection
 from tests.atlassian_mock import T0, story
-from tests.test_requirements_execution import api  # noqa: F401
 
 
 def test_values_are_classified_by_what_they_are_and_documentation_is_never_a_target():

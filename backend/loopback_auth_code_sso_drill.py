@@ -357,14 +357,15 @@ def run_loopback_auth_code_sso_drill(*, ops_dir: Path | None = None) -> dict:
         # 5) validate + dashboard authorize
         validated = validate_bearer(access, verify_signature=True)
         from . import tenancy_store as tenancy
-        principal_db = Path(tempfile.mkdtemp()) / "oidc-principal.sqlite"
-        prev_db = tenancy.DEFAULT_DB
-        tenancy.DEFAULT_DB = principal_db
-        tenancy.upsert_principal(sub, "tenant-loopback", email, "admin", db_path=principal_db)
-        try:
-            authz = authorize(f"Bearer {access}", action="review.write")
-        finally:
-            tenancy.DEFAULT_DB = prev_db
+        with tempfile.TemporaryDirectory(dir=Path(tempfile.gettempdir()).resolve()) as folder:
+            principal_db = Path(folder) / "oidc-principal.sqlite"
+            tenancy.upsert_principal(sub, "tenant-loopback", email, "admin", db_path=principal_db)
+            prev_db = tenancy.DEFAULT_DB
+            try:
+                tenancy.DEFAULT_DB = principal_db
+                authz = authorize(f"Bearer {access}", action="review.write")
+            finally:
+                tenancy.DEFAULT_DB = prev_db
         steps.append({
             "step": "validate_authorize",
             "ok": bool(validated.get("ok")) and bool(authz.get("ok")),

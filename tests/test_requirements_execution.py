@@ -8,11 +8,11 @@ from urllib.parse import quote
 
 import pytest
 
-from backend import approvals, audit_store, objective as objective_mod, requirement_tests, requirements_api as rapi
+from backend import objective as objective_mod, requirement_tests
 from backend.agents import test_design
-from backend.atlassian import analysis as an, bridge, credentials, jira, store
+from backend.atlassian import analysis as an, bridge, jira, store
 from backend.atlassian.models import Connection
-from tests.atlassian_mock import EMAIL, T0, TOKEN, MockJira, adf, story
+from tests.atlassian_mock import EMAIL, T0, adf, story
 
 SITE = "https://acme-test.atlassian.net"
 PAGES = [{"slug": "login", "url": "https://shop.test/", "title": "Login", "auth": False, "forms": [], "links": [],
@@ -251,40 +251,6 @@ def test_tenants_never_see_each_others_test_cases(db, paths):
 
 # ================================================================ the API
 
-@pytest.fixture
-def api(monkeypatch, tmp_path):
-    from fastapi.testclient import TestClient
-
-    import backend.tenancy_store as tenancy
-    from backend import server
-    mock = MockJira()
-    mock.projects = [{"id": "7", "key": "QPL", "name": "Qpilot1"}]
-    mock.issues["QPL-2"] = story("QPL-2", "User Login Functionality", T0, "", "")
-    mock.issues["QPL-2"]["fields"]["description"] = adf(
-        "AC1: A valid username and password open the products page",
-        "AC2: A wrong password shows 'Username and password do not match'")
-    monkeypatch.setattr(approvals, "DEFAULT_DB", tmp_path / "approvals.sqlite")
-    monkeypatch.setattr(store, "DEFAULT_DB", tmp_path / "req.sqlite")
-    monkeypatch.setattr(audit_store, "DEFAULT_DB", tmp_path / "audit.sqlite")
-    monkeypatch.setattr(tenancy, "DEFAULT_DB", tmp_path / "tenancy.sqlite")
-    monkeypatch.setattr(credentials, "DEFAULT_FILE", tmp_path / "creds.json")
-    monkeypatch.setattr(rapi, "CLIENT_BASE_URL", mock.url)
-    monkeypatch.setattr(rapi, "JOBS", rapi.Jobs())
-    for key in ("QPILOT_DASHBOARD_AUTH", "JIRA_READ_API_TOKEN"):
-        monkeypatch.delenv(key, raising=False)
-    client = TestClient(server.app, base_url="http://127.0.0.1:8000")
-    H = {"X-Agentic-QA": "1"}
-    client.post("/api/requirements/connections", headers=H, json={"id": "jira-main", "product": "jira",
-                                                                   "site_url": SITE, "email": EMAIL})
-    client.put("/api/requirements/connections/jira-main/token", headers=H, json={"token": TOKEN})
-    job = client.post("/api/requirements/connections/jira-main/imports", headers=H,
-                      json={"mode": "items", "keys": "QPL-2"}).json()
-    rapi.JOBS.wait(job["id"])
-    a = client.post("/api/requirements/items/jira-main/QPL-2/analyze", headers=H, json={}).json()["analysis"]
-    yield SimpleNamespace(client=client, H=H, analysis=a, server=server, mock=mock, tmp=tmp_path)
-    mock.close()
-
-
 def _accept(api, n):
     for s in api.analysis["suggestions"][:n]:
         api.client.post(f"/api/requirements/items/jira-main/QPL-2/suggestions/{quote(s['id'], safe='')}/review",
@@ -516,7 +482,7 @@ def test_historical_429_displays_a_block_without_changing_the_audit_record(db, p
     ex = bridge.plan(db, "t1", [cid], "requirements", {"url": "https://shop.test"})["execution"]
     ex.update(counts={"Not automated": 1}, status="finished")
     bridge.save_execution(db, "t1", ex)
-    original = dict(status="Not automated", test_case_id=cid, reason="Not automated: the AI could not turn it into steps (HTTP 429)")
+    original = {"status": "Not automated", "test_case_id": cid, "reason": "Not automated: the AI could not turn it into steps (HTTP 429)"}
     with db:
         db.execute("INSERT INTO req_results VALUES (?, ?, ?, ?, ?, ?)",
                    ("t1", ex["id"], cid, original["status"], ex["created_at"], json.dumps(original)))
@@ -527,8 +493,8 @@ def test_historical_429_displays_a_block_without_changing_the_audit_record(db, p
 
 
 def test_provider_block_agrees_in_raw_worker_and_jira_results(tmp_path):
-    from backend.excel import automation_status, case_result
     from backend.atlassian.bridge import _result_status
+    from backend.excel import automation_status, case_result
 
     reason = "Blocked: provider quota exhausted"
     case = {"requirement_test": "TC-1", "blocked_by_provider": True, "skip_reason": reason, "tests": []}
@@ -541,7 +507,9 @@ def test_provider_block_agrees_in_raw_worker_and_jira_results(tmp_path):
 def test_module_launcher_serves_the_registry_used_by_jira(monkeypatch):
     import runpy
     import threading
+
     import uvicorn
+
     from backend import server
 
     monkeypatch.setenv("UI_PORT", "0")

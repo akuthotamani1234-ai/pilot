@@ -4416,7 +4416,7 @@ def run_live_frame(
     try:
         frame = path.read_bytes()
     except FileNotFoundError:
-        raise HTTPException(404, "No live screen yet")
+        raise HTTPException(404, "No live screen yet") from None
     kind = "image/png" if frame.startswith(b"\x89PNG\r\n\x1a\n") else "image/jpeg"
     return Response(frame, media_type=kind,
                         headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})

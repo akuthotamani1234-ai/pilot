@@ -185,19 +185,54 @@ def draft_missing(db, tenant: str, requirement_id: str, source_row: dict, actor:
         from ..objective import checkout_only, destructive, needs_payment_sandbox
         demo, sandbox = checkout_only(text), needs_payment_sandbox(text)
         risk = destructive(text)
-        case = dict(id=f"TC-{requirement_id}-1", tenant_id=tenant, requirement_id=requirement_id,
-                    connection_id=source.connection_id, source_key=source.key, source_kind=source.kind.value,
-                    source_id=source.source_id, source_version=source.version, source_versions={source.key: source.version},
-                    requirement_title=source.title, title=source.title, steps=[line for line in text.splitlines() if line],
-                    expected=criterion, expected_basis="explicit" if criterion else "needs_review",
-                    criterion_ids=[], preconditions=[], assertions=[], test_data_needs=[], reviewer="", edited_by="",
-                    suggestion_id="", suggestion_fingerprint="source-draft", approval_id="", origin="source_draft",
-                    evidence=[dict(source=source.source_id, version=source.version, url=source.url,
-                                   locator="acceptance criteria" if criterion else "description" if description else "title",
-                                   quote=text[:2000])], work_item=content.get("type", ""), kind="positive", basis="inferred",
-                    platform="web", automation="pending", priority="medium", demo_checkout=demo, payment_sandbox=sandbox,
-                    blocked_reason=f"Protected action: {risk}" if risk and not (demo or sandbox) else "",
-                    version=1, status="awaiting_approval", created_at=_now(), approved_at="")
+        case = {
+            "id": f"TC-{requirement_id}-1",
+            "tenant_id": tenant,
+            "requirement_id": requirement_id,
+            "connection_id": source.connection_id,
+            "source_key": source.key,
+            "source_kind": source.kind.value,
+            "source_id": source.source_id,
+            "source_version": source.version,
+            "source_versions": {source.key: source.version},
+            "requirement_title": source.title,
+            "title": source.title,
+            "steps": [line for line in text.splitlines() if line],
+            "expected": criterion,
+            "expected_basis": "explicit" if criterion else "needs_review",
+            "criterion_ids": [],
+            "preconditions": [],
+            "assertions": [],
+            "test_data_needs": [],
+            "reviewer": "",
+            "edited_by": "",
+            "suggestion_id": "",
+            "suggestion_fingerprint": "source-draft",
+            "approval_id": "",
+            "origin": "source_draft",
+            "evidence": [
+                {
+                    "source": source.source_id,
+                    "version": source.version,
+                    "url": source.url,
+                    "locator": "acceptance criteria" if criterion else "description" if description else "title",
+                    "quote": text[:2000],
+                }
+            ],
+            "work_item": content.get("type", ""),
+            "kind": "positive",
+            "basis": "inferred",
+            "platform": "web",
+            "automation": "pending",
+            "priority": "medium",
+            "demo_checkout": demo,
+            "payment_sandbox": sandbox,
+            "blocked_reason": f"Protected action: {risk}" if risk and not (demo or sandbox) else "",
+            "version": 1,
+            "status": "awaiting_approval",
+            "created_at": _now(),
+            "approved_at": "",
+        }
         case["fingerprint"] = _content_fp(case)
         _save(db, tenant, case, f"drafted from imported source by {actor}")
     return {"created": [case["id"]], "test_cases": [case]}
@@ -596,8 +631,8 @@ def _nonexecution(result: dict, case: dict) -> dict:
         stage, category, action = "Execution", "worker", "Check the worker log and retry this case."
     phase = "Waiting for AI provider" if category in ("temporary", "requests", "tokens", "rate_limit", "queue_timeout") else (
         "Design failed" if category == "invalid_design" else result["status"])
-    return dict(reason=reason, failure_stage=stage, error_category=category, retryable=retryable,
-                corrective_action=action, phase=phase)
+    return {"reason": reason, "failure_stage": stage, "error_category": category, "retryable": retryable,
+                "corrective_action": action, "phase": phase}
 
 
 def _prerequisite_failure(case: dict) -> bool:

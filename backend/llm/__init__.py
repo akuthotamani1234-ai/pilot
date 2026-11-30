@@ -8,8 +8,6 @@ Set LLM_PROVIDER=none to run without AI (rule-based fallback is used instead).
 """
 import contextlib as _contextlib
 import contextvars as _contextvars
-from concurrent.futures import Future, TimeoutError as FutureTimeout
-from functools import wraps
 import hashlib
 import inspect
 import json
@@ -18,7 +16,9 @@ import random
 import re
 import threading
 import time
+from concurrent.futures import Future, TimeoutError as FutureTimeout
 from email.utils import parsedate_to_datetime
+from functools import wraps
 from pathlib import Path
 
 import requests
@@ -353,6 +353,7 @@ def ask_llm(prompt: str, system: str = "", temperature: float = 0.2,
     images: PNG / JPEG screenshots the AI looks at with the prompt (backend/vision.py; only when vision_enabled()).
     Passwords, API keys and the test account's user name are removed from the prompt before it is sent."""
     import os
+
     from .. import runctl
     from ..safety import redact
     if runctl.stopping():  # (the agent uses its built-in rules - a long AI call must not hold up the report)

@@ -7,7 +7,7 @@ import json
 import pytest
 
 from backend import ios
-from tests.test_requirements_execution import _accept, api  # noqa: F401
+from tests.test_requirements_execution import _accept
 
 XML = """<AppiumAUT><XCUIElementTypeApplication name="Shop" visible="true">
 <XCUIElementTypeButton name="addToCart" label="Add to cart" visible="true" enabled="true" x="1" y="2" width="3" height="4"/>

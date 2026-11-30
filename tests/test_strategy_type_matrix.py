@@ -5,7 +5,7 @@ covered by their own tests and by the live runs); the device / Mac / payment pre
 import pytest
 
 from backend import requirements_api as rapi
-from tests.test_requirements_execution import _accept, api  # noqa: F401
+from tests.test_requirements_execution import _accept
 
 TARGETS = {
     "web": {"url": "https://shop.example/"},
@@ -66,8 +66,8 @@ def test_each_type_and_strategy_reaches_its_engine_with_the_chosen_ai(routed, ki
 
 def test_ios_allows_every_strategy():
     from backend import execution_preflight
-    env = dict(case_count=2, url="", authorized=True, app_type="ios", llm_provider="openai", api_key="sk-x",
-               ios={"bundle_id": "com.example.shop"})
+    env = {"case_count": 2, "url": "", "authorized": True, "app_type": "ios", "llm_provider": "openai", "api_key": "sk-x",
+               "ios": {"bundle_id": "com.example.shop"}}
     for strategy, n in (("autonomous", 0), ("hybrid", 2), ("requirements", 2)):
         pre = execution_preflight.check(strategy=strategy, **{**env, "case_count": n})
         assert not [p for p in pre["problems"] if p["code"] == "strategy"]  # (only the Mac / Appium checks remain)
@@ -84,9 +84,10 @@ def test_api_autonomous_adds_read_only_smoke_tests_for_every_simple_get():
 
 
 def test_simultaneous_api_launches_keep_distinct_jobs_and_reports(monkeypatch, tmp_path):
+    import time
     from concurrent.futures import ThreadPoolExecutor
     from types import SimpleNamespace
-    import time
+
     from backend import api_testing, requirements_api, server
 
     monkeypatch.setattr(server, "jobs", {})

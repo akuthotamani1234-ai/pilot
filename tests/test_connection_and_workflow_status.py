@@ -224,6 +224,7 @@ def test_workflow_retains_an_import_warning_after_restart(api, monkeypatch):  # 
 
 def test_review_waits_for_every_selected_requirement_to_be_analysed(monkeypatch):
     from types import SimpleNamespace as NS
+
     from backend.atlassian import analysis, bridge, store, workflow
 
     def source(key):

@@ -158,7 +158,15 @@ def compatible(db, tenant: str, case: dict, target: dict) -> dict | None:
     if a.get("origin") != origin(target.get("url", "")) or a.get("environment") != (target.get("environment")
                                                                                  or "test"):
         return None
-    from ..requirement_tests import CROSS_SURFACE, SESSION_EXIT, cited_negative_steps, requires_cross_surface, requires_session_exit, unspecified_negative, whole_field_problem
+    from ..requirement_tests import (
+        CROSS_SURFACE,
+        SESSION_EXIT,
+        cited_negative_steps,
+        requires_cross_surface,
+        requires_session_exit,
+        unspecified_negative,
+        whole_field_problem,
+    )
     coverage = a.get("requirement_coverage") or {}
     if coverage.get("status") != "complete" or not coverage.get("conditions"):
         return None

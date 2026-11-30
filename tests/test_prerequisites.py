@@ -134,12 +134,12 @@ def test_ai_dependencies_keep_only_real_case_ids(monkeypatch):
 
 
 # ================================================================ through the API, with a Jira link (mock Jira)
-from tests.test_requirements_execution import api  # noqa: E402,F401
 from tests.atlassian_mock import T0, adf, story  # noqa: E402
 
 
 def test_running_one_story_adds_the_story_it_is_blocked_by_and_lists_the_graph(api, monkeypatch):
     from urllib.parse import quote
+
     from backend import requirements_api as rapi
     c, H = api.client, api.H
     api.mock.issues["QPL-5"] = story("QPL-5", "Checkout", T0, "", "")

@@ -2,7 +2,7 @@
 the execution said 'Complete', and every case was 'Not automated: your own tests need an AI ... choose an AI in the
 chat'). Root cause: with privacy local-only, privacy.select_provider turns the configured cloud AI (LLM_PROVIDER) into
 'none' without an error, the Execution Center sent no AI choice, and nothing checked before the run."""
-# ruff: noqa: F811  (pytest fixtures shared from test_requirements_execution are parameters here)
+
 import http.server
 import json
 import threading
@@ -11,7 +11,7 @@ import pytest
 
 from backend import execution_preflight as pre, privacy
 from backend.atlassian import bridge
-from tests.test_requirements_execution import _accept, api  # noqa: F401
+from tests.test_requirements_execution import _accept
 
 real_provider_probe = pre.probe_provider
 pytestmark = pytest.mark.real_preflight
@@ -184,7 +184,7 @@ def test_the_studio_says_which_code_it_runs():
     from backend import server
     v = TestClient(server.app, base_url="http://127.0.0.1:8000").get("/api/version", headers={"X-Agentic-QA": "1"}).json()
     import subprocess
-    head = subprocess.run(["git", "rev-parse", "--short=7", "HEAD"], capture_output=True, text=True).stdout.strip()
+    head = subprocess.run(["git", "rev-parse", "--short=7", "HEAD"], check=False, capture_output=True, text=True).stdout.strip()
     assert v["commit"] == head and v["started_at"]
 
 
@@ -221,6 +221,7 @@ def test_a_studio_run_with_your_own_tests_never_starts_without_an_ai(monkeypatch
 
 def test_billable_readiness_classifies_exhaustion_without_starting_browser(api, policy, monkeypatch):
     import requests
+
     from backend import llm
 
     policy("cloud")

@@ -11,6 +11,7 @@ from backend import requirements_api as rapi
 from tests.atlassian_mock import EMAIL, TOKEN
 from tests.test_requirements_ui import browser, open_page, studio  # noqa: F401
 
+
 def slow_nth(page, match: str, nth: int) -> None:
     """From the next page load on, the answer of the nth GET whose address contains `match` (sent at once, so it
     holds the data of that moment) reaches the page 1.5 s late."""
@@ -30,10 +31,10 @@ SLOW_OLDER = """([match, nth]) => {
 }"""
 
 
-def _imported(studio):
+def _imported(workspace):
     import httpx
     h = {"X-Agentic-QA": "1"}
-    with httpx.Client(base_url=studio.url, headers=h, timeout=30) as c:
+    with httpx.Client(base_url=workspace.url, headers=h, timeout=30) as c:
         c.post("/api/requirements/connections", json={"id": "jira-main", "product": "jira", "email": EMAIL,
                                                        "site_url": "https://example.atlassian.net",
                                                        "work_item_types": ["Story", "Task"]})

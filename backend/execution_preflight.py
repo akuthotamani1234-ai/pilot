@@ -79,6 +79,7 @@ _READY_LOCK = threading.Lock()
 
 def probe_provider(ai: dict, key: str) -> dict:
     from dataclasses import replace
+
     from . import llm
     from .config import settings
 

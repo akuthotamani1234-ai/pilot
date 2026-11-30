@@ -6,7 +6,7 @@ import json
 import pytest
 
 from backend.atlassian import bridge, scheduler
-from tests.test_requirements_execution import _accept, api as requirements_fixture  # noqa: F401
+from tests.test_requirements_execution import _accept
 
 
 def c(cid, priority="medium"):
@@ -34,8 +34,7 @@ def test_cost_is_summed_over_the_batch_runs(tmp_path):
 
 
 @pytest.fixture
-def batched(requirements_fixture, monkeypatch):  # noqa: F811
-    api = requirements_fixture
+def batched(api, monkeypatch):
     from backend import requirements_api as rapi
     monkeypatch.setattr(scheduler, "BATCH_SIZE", 1)
     _accept(api, 2)

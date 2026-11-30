@@ -3,11 +3,10 @@ test evidence) and the accountability of every imported requirement (coverage fi
 run never counts as covered)."""
 import json
 
-
 import pytest
 
 from backend import inventory
-from tests.test_requirements_execution import _accept, api  # noqa: F401
+from tests.test_requirements_execution import _accept
 
 
 def _run(tmp_path, name, features, cases=()):

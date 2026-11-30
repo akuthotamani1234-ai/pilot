@@ -3,6 +3,7 @@
 import os
 import sqlite3
 import time
+from contextlib import closing
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -52,11 +53,12 @@ def check_sqlite(check, database_paths):
         raise ValueError("The database file is a link.")
     path = raw.resolve(strict=True)
     deadline = time.monotonic() + 3
-    with sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=2) as connection:
+    with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=2)) as connection:
         connection.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, 1024 * 1024)
         connection.setlimit(sqlite3.SQLITE_LIMIT_SQL_LENGTH, 10000)
         connection.execute("PRAGMA query_only=ON")
-        connection.enable_load_extension(False)
+        if hasattr(connection, "enable_load_extension"):
+            connection.enable_load_extension(False)
         connection.set_progress_handler(lambda: int(time.monotonic() > deadline), 1000)
         allowed = {sqlite3.SQLITE_SELECT, sqlite3.SQLITE_READ, sqlite3.SQLITE_FUNCTION, sqlite3.SQLITE_RECURSIVE}
 

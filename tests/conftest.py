@@ -147,3 +147,5 @@ def _isolated_run_registry():
         registry = getattr(server, name)
         for k, v in entries.items():
             registry.setdefault(k, v)
+
+pytest_plugins = ("tests.atlassian_fixtures",)

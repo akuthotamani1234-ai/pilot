@@ -17,7 +17,6 @@ from tests.atlassian_mock import T0, adf, story
 from tests.test_requirements_execution import (  # noqa: F401
     _accept,
     analysed,
-    api,
     db,
     paths,
     put_story,

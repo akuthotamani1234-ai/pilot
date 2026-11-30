@@ -42,7 +42,7 @@ def test_checks_on_values_become_equivalent_asserts_and_locator_checks_stay():
     assert len(fixes) == 4
     assert 'expect(page.locator(\'.cart\')).to_contain_text("Backpack")' in code
     assert "expect(item_name)" not in code and "expect(rows)" not in code
-    ok = dict(item_name="Sauce Labs Backpack", price=" $29.99 ", rows=1)
+    ok = {"item_name": "Sauce Labs Backpack", "price": " $29.99 ", "rows": 1}
     page = type("P", (), {"locator": lambda self, s: s})()
     _run(code, **ok)(page)  # (the right cart passes)
     for wrong in ({"item_name": "Bike Light"}, {"price": "$9.99"}, {"rows": 2},

@@ -6,6 +6,7 @@ import pytest
 
 from backend.qa_contracts import Contract, Locator
 from backend.qa_runtime import AndroidContractAdapter
+from tests.test_requirements_execution import _accept
 
 
 class Element:
@@ -121,7 +122,6 @@ def test_hybrid_capabilities_find_a_matching_chromedriver_and_download_only_when
 import json  # noqa: E402
 
 from backend.atlassian import bridge  # noqa: E402
-from tests.test_requirements_execution import _accept, api  # noqa: E402,F401
 
 
 def test_jira_cases_run_on_android_through_the_existing_engine_tagged_per_case(api, monkeypatch):
