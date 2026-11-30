@@ -465,6 +465,12 @@ GitHub Actions runs the same checks on every push and Pull Request (`.github/wor
 - [frontend/README.md](frontend/README.md): the web page and the API it uses
 - [tests/README.md](tests/README.md): the tests, the practice websites and the accuracy benchmark
 
+### Acceptance and verification records
+
+- [Release gates](FINAL_ACCEPTANCE_GATES.md) define the evidence required to close each gate. The [local acceptance guide](LOCAL_ACCEPTANCE_TESTING.md) provides the procedure for testing a configured installation.
+- The [phase index](docs/QPILOT_X_PHASE7_RELEASE_STATUS.md) records earlier engineering milestones. [Project status](STATUS.md) gives the current verification summary.
+- The [OrangeHRM acceptance report](acceptance/orangehrm/qpilot-orangehrm-acceptance.html) records a separate website run. The [Jira workspace gallery](docs/workspace-redesign/index.html) shows the before-and-after desktop and mobile screens used for UI review.
+
 ### Optional components and runtime data
 
 `mcp_entry.py` starts the optional MCP integration. Install its SDK dependencies from `requirements-mcp.txt`. The main Studio serves plain HTML, CSS and JavaScript. The separate React dashboard has its own npm lockfile and distributable bundle. SQL migrations live in `migrations/`. Git ignores local credentials, generated tests and run data. Selected historical verification artifacts are tracked deliberately.
