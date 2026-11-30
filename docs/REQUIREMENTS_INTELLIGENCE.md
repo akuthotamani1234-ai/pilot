@@ -732,8 +732,7 @@ push them past the fixtures' 1-hour limit (seen once with `-n 6` on 4 CPUs; setu
 
 ## Limitations
 
-* The Jira connector is proven only against the local mock. The real Cloud API shapes (field names, ADF variants,
-  rate limits, time-zone behavior of JQL dates) are checked at live acceptance.
+* Jira Cloud issue reads and imports have live evidence for the configured QPL project. Other field shapes, rate limits and JQL time zones have limited live coverage.
 * Deleted or no-longer-visible stories are detected only by a full sync (`full=True`), not by incremental syncs.
 * Confluence: attachments (files on a page) are not read yet, only page text. Page comments, inline
   comments, blog posts, whiteboards and databases are not read. Macros other than code, tasks and the Jira macro
@@ -760,12 +759,10 @@ push them past the fixtures' 1-hour limit (seen once with `-n 6` on 4 CPUs; setu
 * The zero-result warning needs Jira's approximate-count endpoint; if it is unavailable the warning says the
   types could not be read.
 * Cloud APIs change: the plan uses `/rest/api/3/search/jql` (the older `/search` paging is being retired) and the
-  Confluence v2 pages API. Both will be checked against the live site at acceptance.
+  Confluence v2 pages API. The current workspace has live Jira evidence. Confluence has fixture coverage.
 * `tenancy_store`/`rbac` are offline helpers. Hosted multi-tenant isolation is still a separate open item.
-* Requirement runs: websites only (Android: next milestone). An execution runs inside the Studio process; a Studio
-  restart during a run leaves it `running` until it is opened again (its run folder is then read).
-* A requirement test needs an AI to become browser steps; without one it is "Not automated". The AI's code is checked
-  by the engine's own assertions only.
+* The Studio coordinates requirement runs and reconciles available run-folder evidence when an execution is reopened after interruption. A restart can interrupt in-process work.
+* Fresh browser designs require a configured provider. Provider readiness failures can block an execution before browser launch. The engine records runtime assertions and evaluates receipts against the approved case intent.
 
 ### Verified execution scope on 30 November 2026
 
