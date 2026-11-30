@@ -26,6 +26,30 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  dashboard:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend/dashboard
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/dashboard/package-lock.json
+      - run: npm ci
+      - run: npx --no-install tsc --project tsconfig.json
+      - run: npx --no-install tsc --project tsconfig.node.json
+      - run: npm run build
+      - name: Check the bundle served by Studio
+        run: |
+          if [ -n "$(git status --porcelain -- dist)" ]; then
+            git status --short -- dist
+            echo "Rebuild frontend/dashboard and commit the generated index and assets."
+            exit 1
+          fi
+
   swarm-acceptance:
     runs-on: ubuntu-latest
     timeout-minutes: 15
