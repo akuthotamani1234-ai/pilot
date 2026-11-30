@@ -281,7 +281,7 @@ Keep the last 20 lines as evidence.
    **Create API token** -> name it `qpilot-acceptance` -> copy it. Give the account **read** access to the test
    project only.
 2. In the Studio: **Jira -> Integrations** -> Jira card: **Site address** (`https://<you>.atlassian.net`), the e-mail
-   of the token's account, and paste the token into **API token** (stored encrypted on your Mac, never shown again).
+   of the token's account, and paste the token into **API token** (stored in an owner-only file on your Mac and never returned by the API).
    Press **Connect**, then **Test connection**. It never appears in reports or logs.
 3. **Import Requirements**: 1. Which Jira site -> 2. Project (e.g. `QPL`) -> 3. Work-item types and filters ->
    4. Preview -> 5. Importing -> 6. Analyze.
@@ -305,8 +305,7 @@ Evidence: screenshot of Integrations (token field empty/masked), the import summ
 
 ## 4. Website testing (all three strategies)
 
-Use a website you own or may test (a staging site), or https://www.saucedemo.com (public test credentials
-`standard_user` / `secret_sauce`).
+Use a website you own or may test (a staging site), or https://www.saucedemo.com (use the public test account displayed by the demo login page).
 
 **Execution Center** -> "What will be tested" (select cases) -> "Application under test": Application = Website,
 Website address, Environment = test/staging, Test username / Test password -> "AI for automation" -> tick the

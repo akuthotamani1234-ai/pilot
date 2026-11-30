@@ -535,7 +535,7 @@ def test_builder_execution_results_and_traceability_in_chromium(browser, studio,
         expect(page.locator("#tgBox")).not_to_contain_text("Looking for the website")
         expect(page.locator("#exUrl")).to_have_value("https://www.saucedemo.com/")
         page.fill("#exUser", "standard_user")
-        page.fill("#exPass", "secret_sauce")
+        page.fill("#exPass", "fixture-only-password")
         page.locator("#exAuth").check()
         # (the reachability check is a real GET in the product; the test answers it so nothing leaves the machine)
         page.route("**/api/requirements/targets/check", lambda route: route.fulfill(
@@ -548,7 +548,7 @@ def test_builder_execution_results_and_traceability_in_chromium(browser, studio,
         expect(page).to_have_url(re.compile(r"#agents$"))
         expect(page.locator("#exPass")).to_have_value("")  # (sent once, not kept in the page)
         assert [t["tc"] for t in launched["req"].requirement_tests] == ["TC-QPL-2-1"]
-        assert launched["req"].requirements_only and launched["req"].test_password == "secret_sauce"
+        assert launched["req"].requirements_only and launched["req"].test_password == "fixture-only-password"
         expect(page.locator("#liveSub")).to_contain_text("Running")
         pinned = page.url
         assert "execution=EX-" in pinned
@@ -562,7 +562,7 @@ def test_builder_execution_results_and_traceability_in_chromium(browser, studio,
         assert all(error.startswith("Failed to load resource:") and
                    ("503" in error or "net::ERR_FAILED" in error) for error in errors), errors
         errors.clear()
-        assert "secret_sauce" not in page.content()
+        assert "fixture-only-password" not in page.content()
         # the run finishes: its real result file is read, nothing is assumed
         run = tmp_path / "runs" / "ui_run"
         run.mkdir(parents=True)

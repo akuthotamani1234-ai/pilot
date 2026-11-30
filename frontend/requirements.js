@@ -367,7 +367,7 @@
       h("label", { for: site.id }, "Site address", site),
       h("label", { for: email.id }, "Account email", email),
       product === "jira" ? h("label", { for: types.id }, "Work-item types to import (comma separated)", types) : null,
-      h("label", { for: tokenInput.id }, "API token ", h("span", { class: "small", text: "(stored encrypted, never shown again)" }), tokenInput),
+      h("label", { for: tokenInput.id }, "API token ", h("span", { class: "small", text: "(Windows DPAPI or an owner-only file on macOS and Linux)" }), tokenInput),
       h("button", { type: "button", class: "linklike rq-token-toggle", "aria-controls": tokenInput.id, "aria-pressed": "false", text: "Show entered token", onclick: e => {
         const reveal = tokenInput.type === "password";
         tokenInput.type = reveal ? "text" : "password";
@@ -2029,8 +2029,8 @@
     const same = TG.cand && TG.cand.url === $("exUrl").value.trim();
     const saved = Boolean(same && TG.account);
     $("tgAccount").replaceChildren(...kids(saved ? h("p", { class: "small" }, badge("saved test account", "ok"),
-      " The project's saved test account for this website is used (encrypted; it is never shown). Type another below to use it instead.")
-      : h("p", { class: "small", text: "If the website needs a login, give the test account (used for this run only; tick 'remember' to keep it encrypted for this project). A website without a login needs none." })));
+      " The project's saved test account for this website is used. Windows uses DPAPI. macOS and Linux restrict the local file to your user. Type another below to use it instead.")
+      : h("p", { class: "small", text: "If the website needs a login, give the test account (used for this run only; tick 'remember' to save it for this project). A website without a login needs none." })));
   }
   $("exUrl").addEventListener("change", () => { $("tgCheckOut").textContent = ""; accountUi(); if (WF.draft) saveDraft({ target_url: $("exUrl").value.trim(), target_source: "entered by you" }); });
   async function checkTarget() {

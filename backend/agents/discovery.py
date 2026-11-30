@@ -2836,6 +2836,11 @@ def discovery_agent(state: QAState, *, on_visit_start=None, on_inventory=None) -
                 try:  # the page's real DOM vocabulary (classes, ids, test ids): what a written selector may use
                     from ..ai_grounding import dom_tokens
                     entry["dom_tokens"] = dom_tokens(page.content())
+                    from ..ai_grounding import COMPONENT_READS
+                    observation = page.evaluate(COMPONENT_READS)
+                    if observation["url"] == entry["url"]:
+                        entry["component_reads"] = observation["reads"]
+                        entry["repeated_fields"] = observation["repeated"]
                 except Exception:
                     pass
                 from ..finalization import path_unless_linked

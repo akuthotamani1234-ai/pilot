@@ -1130,7 +1130,7 @@
       '<label>Password <input id="aiPass" type="password" autocomplete="new-password"></label>' +
       '<label>Authenticator setup key (optional)<input id="aiTotp" type="password" autocomplete="off"></label></div>' +
       '<label class="tick" id="aiSignupField" hidden><input type="checkbox" id="aiSignup"><span>I permit creating a test account on this website. ' +
-      'Registration must be available; CAPTCHA, verification and approval requirements are reported. A created account is stored encrypted locally for reuse.</span></label>' +
+      'Registration must be available; CAPTCHA, verification and approval requirements are reported. A created account is saved locally for reuse with Windows DPAPI or an owner-only file on macOS and Linux.</span></label>' +
       '<p class="note" id="aiAccountNote">Only publicly accessible pages will be explored. Choose an account method to include protected pages.</p>' +
       (c.login ? '<div class="note warn" id="aiLoginFirst" role="alert"><b>This website starts with a login page.</b> With ' +
         '"Public pages only", Qpilot cannot sign in, so it will only see the login page and other public pages. ' +

@@ -78,3 +78,36 @@ def test_ai_code_gets_one_grounded_repair_attempt(monkeypatch):
     code = gen._llm_flows([flow], {"home": page})
     assert "to_have_title" in code
     assert len(calls) == 2 and "OBSERVED PAGES" in calls[1]
+
+
+def test_detail_component_read_survives_url_change_before_dom_commit():
+    import pytest
+    from playwright.sync_api import Error, expect, sync_playwright
+
+    from backend.agents.script_generator import _scope_route_reads
+    from backend.ai_grounding import COMPONENT_READS, dom_tokens
+
+    listing = '<main class="list">' + '<p data-test="name">other</p>' * 6 + '</main>'
+    detail = '<article class="detail"><p data-test="name">selected</p></article>'
+    url = 'https://fixture.test/details'
+    source = (f'expect(page).to_have_url("{url}")\n'
+              """value = page.locator('[data-test="name"]').inner_text().strip()\n""")
+    with sync_playwright() as driver:
+        browser = driver.chromium.launch()
+        page = browser.new_page()
+        page.route("**/*", lambda route: route.fulfill(content_type="text/html", body=detail))
+        page.goto(url)
+        fields = page.evaluate(COMPONENT_READS)
+        page.set_content(listing)
+        repeated = page.evaluate(COMPONENT_READS)["repeated"]
+        pages = [{"url": url, "component_reads": fields["reads"]},
+                 {"url": "https://fixture.test/list", "repeated_fields": repeated, "dom_tokens": dom_tokens(listing)}]
+        env = {"page": page, "expect": expect}
+        with pytest.raises(Error, match="strict mode violation"):
+            exec(source, env)
+        scoped = _scope_route_reads(source, pages)
+        assert '.detail ' in scoped and '.first' not in scoped
+        page.evaluate("html => setTimeout(() => document.body.innerHTML = html, 50)", detail)
+        exec(scoped, env)
+        assert env["value"] == "selected"
+        browser.close()

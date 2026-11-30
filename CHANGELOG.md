@@ -373,7 +373,7 @@ All notable changes to Qpilot should be recorded here. Phase 0 added project sta
   (quoted, bracket-balanced, no project clause, checked by Jira's read-only JQL parser).
 - Preview with new / updated / unchanged per item and an estimated total; import results with criteria found, needs
   analysis, duration and last success; sync history (`sync_runs`).
-- `/api/requirements/*`: connections, write-only tokens (DPAPI-encrypted file; `.env` only for the local tenant),
+- `/api/requirements/*`: connections, write-only tokens (DPAPI-encrypted file on Windows, owner-only file on macOS and Linux; `.env` only for the local tenant),
   connection test, projects, types with counts, spaces, JQL check, preview, background imports with progress and
   cancel, history, requirements explorer, details, versions, analysis, signed reviews, coverage, overview, audit,
   capabilities (Phase 4–5 actions reported as not available). Login, roles and tenant isolation on every route.

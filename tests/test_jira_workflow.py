@@ -58,10 +58,10 @@ def test_the_draft_is_kept_on_the_server_and_never_holds_secrets(api):
     assert first["state"]["done"]["connect"] and first["state"]["done"]["import"]
     did = first["draft"]["id"]
     r = c.put("/api/requirements/workflow/draft", headers=api.H, json={"draft_id": did, "changes": {
-        "requirement_ids": ["QPL-2"], "target_url": SAUCE, "test_password": "secret_sauce", "api_key": "sk-x",
+        "requirement_ids": ["QPL-2"], "target_url": SAUCE, "test_password": "fixture-only-password", "api_key": "sk-x",
         "step": "analysis"}}).json()
     assert r["draft"]["requirement_ids"] == ["QPL-2"] and r["draft"]["step"] == "analysis"
-    assert "secret_sauce" not in json.dumps(r) and "sk-x" not in json.dumps(r)
+    assert "fixture-only-password" not in json.dumps(r) and "sk-x" not in json.dumps(r)
     assert r["state"]["selected"] == ["QPL-2"] and r["state"]["done"]["explorer"]
     assert r["state"]["done"]["analysis"]  # (the fixture analysed QPL-2)
     again = c.get("/api/requirements/workflow", headers=api.H).json()  # (a reload continues the same draft)
@@ -105,20 +105,20 @@ def test_case_a_a_saved_target_is_found_with_its_source_and_its_account_is_reuse
     assert bad.status_code == 400
     saved = c.put("/api/requirements/targets", headers=api.H, json={
         "project_key": "QPL", "url": SAUCE, "authorized": True, "test_username": "standard_user",
-        "test_password": "secret_sauce"})
+        "test_password": "fixture-only-password"})
     assert saved.status_code == 200 and saved.json()["target"]["has_test_account"]
-    assert "secret_sauce" not in saved.text
+    assert "fixture-only-password" not in saved.text
     r = c.get("/api/requirements/targets/resolve?requirements=QPL-2", headers=api.H).json()
     assert r["status"] == "found" and r["message"] == "Target website found."
     assert r["candidates"][0]["url"] == SAUCE and r["candidates"][0]["has_test_account"]
     assert r["candidates"][0]["sources"] == ["saved target of Jira project QPL (test)"]
-    assert "secret_sauce" not in json.dumps(r)
+    assert "fixture-only-password" not in json.dumps(r)
     conn_db = bridge.connect()
     try:
         raw = json.dumps([dict(x) for x in conn_db.execute("SELECT data FROM req_targets").fetchall()])
     finally:
         conn_db.close()
-    assert "secret_sauce" not in raw and "standard_user" not in raw  # (kept protected, not in clear text)
+    assert "fixture-only-password" not in raw and "standard_user" not in raw  # (kept protected, not in clear text)
     # credential reuse: an execution without typed credentials gets the saved account for the same address only
     _accept(api, 2)
     c.post("/api/requirements/items/jira-main/QPL-2/test-cases", headers=api.H)
@@ -126,7 +126,7 @@ def test_case_a_a_saved_target_is_found_with_its_source_and_its_account_is_reuse
     body = {"strategy": "requirements", "scope": {"test_case_ids": ["TC-QPL-2-1"]},
             "target": {"url": SAUCE, "authorized": True}}
     assert c.post("/api/requirements/executions", headers=api.H, json=body).status_code == 200
-    assert (launched["req"].test_username, launched["req"].test_password) == ("standard_user", "secret_sauce")
+    assert (launched["req"].test_username, launched["req"].test_password) == ("standard_user", "fixture-only-password")
     other = {**body, "target": {"url": "https://staging.saucedemo.example/", "authorized": True}}
     launched.clear()
     assert c.post("/api/requirements/executions", headers=api.H, json=other).status_code == 200

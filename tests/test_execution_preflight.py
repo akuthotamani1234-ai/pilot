@@ -57,12 +57,12 @@ def test_no_execution_is_created_when_no_ai_can_automate_the_selected_cases(api,
     api.client.post("/api/requirements/items/jira-main/QPL-2/test-cases", headers=api.H)
     body = {"strategy": "requirements", "scope": {"test_case_ids": ["TC-QPL-2-1", "TC-QPL-2-2"]},
             "target": {"url": "https://www.saucedemo.com/", "authorized": True, "test_username": "standard_user",
-                       "test_password": "secret_sauce"}}
+                       "test_password": "fixture-only-password"}}
     check = api.client.post("/api/requirements/executions/preflight", headers=api.H, json=body).json()
     assert not check["ok"] and check["needs_ai"]
     ai = next(p for p in check["problems"] if p["code"] == "ai")
     assert ai["message"].startswith("An AI provider is required to automate these 2 test cases")
-    assert ai["recovery"] == "allow_cloud" and "secret_sauce" not in json.dumps(check)
+    assert ai["recovery"] == "allow_cloud" and "fixture-only-password" not in json.dumps(check)
     r = api.client.post("/api/requirements/executions", headers=api.H, json=body)
     assert r.status_code == 409 and "AI provider is required" in r.json()["detail"]
     assert launched == [] and api.client.get("/api/requirements/executions", headers=api.H).json()["executions"] == []
@@ -85,7 +85,7 @@ def test_a_website_with_a_login_form_needs_a_test_account_before_the_run(api, po
             "target": {"url": "https://www.saucedemo.com/", "authorized": True}}
     check = api.client.post("/api/requirements/executions/preflight", headers=api.H, json=body).json()
     assert [p["code"] for p in check["problems"]] == ["login"] and check["problems"][0]["recovery"] == "enter_account"
-    body["target"].update(test_username="standard_user", test_password="secret_sauce")
+    body["target"].update(test_username="standard_user", test_password="fixture-only-password")
     assert api.client.post("/api/requirements/executions/preflight", headers=api.H, json=body).json()["ok"]
 
 

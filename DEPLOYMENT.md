@@ -22,7 +22,7 @@ repository, check with `git status` that no `.env`, `accounts/`, `runs/` or `log
 | `backend/`, `frontend/`, `tests/`, `demo-apps/` | `.env` (API keys, test accounts) |
 | `main.py`, `setup/`, `ui.bat`, `run.bat` | `.venv/` (built for one PC; `setup\install.bat` creates a new one) |
 | `requirements.txt`, `constraints.txt`, `requirements-dev.txt`, `pyproject.toml`, `pytest.ini` | `runs/`, `baseline/`, `logs/`, `workspace/`, `schedules.json` (one tester's runs and data) |
-| `.env.example`, `.gitignore`, `.gitattributes`, `.editorconfig`, `.github/` | `accounts/` (encrypted for one Windows user, useless anywhere else) |
+| `.env.example`, `.gitignore`, `.gitattributes`, `.editorconfig`, `.github/` | `accounts/` (Windows DPAPI or owner-only local files on macOS and Linux) |
 | `README.md`, `DEPLOYMENT.md`, `ARCHITECTURE.md`, `STATUS.md`, `CONTRIBUTING.md`, `SECURITY.md` | `__pycache__/`, `.pytest_cache/`, `.ruff_cache/` (caches) |
 
 One command that makes such a copy (change both paths):

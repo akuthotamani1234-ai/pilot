@@ -173,3 +173,28 @@ def test_full_field_validation_cannot_use_unsigned_substrings():
     assert not requirement_tests.whole_field_problem(fn, ["The label contains a number."])
     fn = ast.parse(r'def test_field(): return re.fullmatch(r"\d+", value)').body[0]
     assert not requirement_tests.whole_field_problem(fn, expected)
+
+
+def test_unreadable_verifier_response_retries_once_without_repeating_pytest(tmp_path, monkeypatch):
+    folder = tmp_path / "generated_tests"
+    folder.mkdir()
+    file = "test_flows_ai.py"
+    (folder / file).write_text('def test_page(page):\n    assert page.title() == "Home"\n')
+    case = {"id": "home", "requirement_test": "home", "files": [file], "tests": ["test_page"],
+            "approved_expectations": ["Show Home"]}
+    result = {"file": file, "test": "test_page", "outcome": "passed",
+              "passed_assertions": [{"line": 2, "url": "https://fixture.test/", "comparison": "Home"}]}
+    for answers, expected in [(["bad", '[{"expectation":1,"condition":"title","checks":["1"]}]'], "complete"),
+                              (["bad", "bad again"], "unverified")]:
+        replies = iter(answers)
+        monkeypatch.setattr(llm, "ask_llm", lambda *a, replies=replies, **kw: next(replies))
+        requirement_tests.audit_assertions([case], [result], tmp_path)
+        assert case["requirement_coverage"]["status"] == expected
+        assert case["requirement_coverage"]["pytest"] == ["passed"]
+        assert list(replies) == []
+    def quota(*args, **kwargs):
+        raise llm.LLMError("private provider response", diagnostics={"classification": "quota"})
+    monkeypatch.setattr(llm, "ask_llm", quota)
+    requirement_tests.audit_assertions([case], [result], tmp_path)
+    assert "billing" in case["requirement_coverage"]["reason"]
+    assert "private" not in case["requirement_coverage"]["reason"]

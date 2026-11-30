@@ -2547,7 +2547,7 @@ def _llm_flows(flows: list[dict], pages: dict[str, dict]) -> str:
         err = problem(code)
     if err:
         raise LLMError(f"the AI's test code failed the checks: {err}")
-    code = _with_said(_steady(_full_rows(code, used)))
+    code = _scope_route_reads(_with_said(_steady(_full_rows(code, used))), used)
     err = problem(code)
     if err:
         raise LLMError(f"the AI's test code failed the checks: {err}")
@@ -2750,6 +2750,43 @@ UNSEEN_PAGE_HINT = (
 FLOW_BATCH = 5  # the AI writes its large test cases 5 at a time: one bad answer loses 5 journeys, not all 20
 
 
+def _scope_route_reads(code, pages):
+    """Scope consecutive scalar reads after a literal URL check to the observed destination component."""
+    by_url = {}
+    ambiguous = {}
+    for page in pages:
+        for field in page.get("repeated_fields", []):
+            ambiguous.setdefault(field, set()).update((page.get("dom_tokens") or {}).get("classes", []))
+        if page.get("component_reads"):
+            by_url.setdefault(page["url"], []).append(page["component_reads"])
+    lines = code.splitlines(keepends=True)
+    route = re.compile(r"""^(\s*)expect\(page\)\.to_have_url\((["'])(https?://[^"'\s]+)\2\)\s*$""")
+    read = re.compile(r"""^(\s*)\w+ = page\.locator\((.+?)\)\.(?:inner_text|text_content|input_value)\(\)(?:\.strip\(\))?\s*$""")
+    snapshots = []
+    indent = ""
+    for i, line in enumerate(lines):
+        if match := route.fullmatch(line):
+            indent, snapshots = match[1], by_url.get(match[3], [])
+            continue
+        if not snapshots or not line.strip() or line.lstrip().startswith("#"):
+            continue
+        match = read.fullmatch(line)
+        if not match or match[1] != indent:
+            snapshots = []
+            continue
+        try:
+            selector = ast.literal_eval(match[2])
+        except (ValueError, SyntaxError):
+            continue
+        if isinstance(selector, str) and selector in ambiguous:
+            scopes = {snapshot.get(selector) for snapshot in snapshots}
+            if len(scopes) == 1 and None not in scopes:
+                scoped = scopes.pop()
+                if scoped.split(" ", 1)[0][1:] not in ambiguous[selector]:
+                    lines[i] = line[:match.start(2)] + repr(scoped) + line[match.end(2):]
+    return "".join(lines)
+
+
 def reuse_validated(flows: list[dict], pages: dict[str, dict]) -> tuple[dict[str, str], list[dict]]:
     """The Jira cases whose validated automation the execution handed over (atlassian/automations.py): the stored
     test, renamed to this run's test, revalidated against THIS run's explored pages - the same checks as new AI code
@@ -2772,6 +2809,7 @@ def reuse_validated(flows: list[dict], pages: dict[str, dict]) -> tuple[dict[str
         # Running the test against the current application is the final revalidation: a test-side failure marks
         # the automation stale and the next execution regenerates it.
         proven = [{"slug": "proven", "url": "", "buttons": [{"selector": x} for x in a.get("selectors") or []]}]
+        code = _scope_route_reads(code, pages.values())
         err = validate_script(code) or grounding_problem(code, used + proven, _requirement_evidence())
         missing = [q for q in quoted_expectations(f) if q.casefold() not in code.casefold()]
         if err or missing or not re.search(rf"^\s*def {new}\(", code, re.M):

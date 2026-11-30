@@ -1,10 +1,10 @@
-"""Encrypted storage for a test account the tester created (only when you allowed it for that run).
+"""Local storage for a test account the tester created (only when you allowed it for that run).
 
-  accounts/<site>.json  ->  user name in plain text, password ENCRYPTED.
+  accounts/<site>.json  ->  user name in plain text, password protection depends on the platform.
   Windows: DPAPI (CryptProtectData) - only your Windows user on this PC can decrypt it; copying the file to
   another PC or user is useless. Other systems: no OS encryption available without extra packages, so the file is
   made readable by your user only (chmod 600) and the report says so.
-Passwords you type in the web UI are never stored at all: they live in memory for that one run.
+Project accounts explicitly saved in Studio use the separate Atlassian credential store.
 """
 import base64
 import json
@@ -73,7 +73,7 @@ def _account_path(folder: Path, site_key: str) -> Path | None:
 
 
 def save_account(site_key: str, account: dict, folder: Path = ACCOUNTS) -> Path | None:
-    """Save a created test account. The password is encrypted; nothing else is secret."""
+    """Save a created test account. Use platform-specific password protection."""
     dest = _account_path(folder, site_key)
     if dest is None:
         return None
@@ -108,7 +108,7 @@ def load_account(site_key: str, folder: Path = ACCOUNTS) -> dict | None:
     try:
         if a.get("secret"):
             a["password"] = unprotect(a.pop("secret"), a.pop("protection", "dpapi"))
-        elif a.get("password"):  # an old file from before encryption: encrypt it now
+        elif a.get("password"):  # legacy record: use the current platform protection
             save_account(site_key, a, folder)
     except (OSError, ValueError):
         return None  # made by another Windows user / PC: can't be used

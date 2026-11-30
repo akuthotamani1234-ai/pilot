@@ -88,7 +88,7 @@ full (any work-item type, missing kept), targeted (keys or work-item links, opti
 and linked pages, own scope that never disturbs the project's), filters (epic, sprint, status, priority, assignee,
 labels, dates, summary words, Jira-validated JQL that cannot escape its project), preview (new / updated / unchanged,
 estimated total, nothing stored), results and history (criteria found, needs analysis, duration, last success); and
-the Studio API `/api/requirements/*` (25 routes) with login, roles, tenant isolation, write-only encrypted tokens
+the Studio API `/api/requirements/*` (25 routes) with login, roles, tenant isolation, write-only tokens with platform-specific local storage
 (`.env` only for the local tenant), background imports with cancel, explorer, versions, analysis, signed reviews,
 coverage, overview and audit. 48 tests (`tests/test_requirements_api.py`), mock only. Verified (no `.env`, 24 Nov):
 non-slow suite **2415 passed, 0 failed, 29 skipped** (the known test-order skip); lint clean. **No Studio screens yet

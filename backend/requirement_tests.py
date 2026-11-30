@@ -282,15 +282,17 @@ def audit_assertions(cases, results, run_dir):
         # A validated mapping may be replayed only when this invocation actually recorded the same
         # comparisons on the same screens. Reassess the current code if any evidence is missing.
         previous = case.get("previous_coverage") or {}
-        if (not vague_negative and not verify_exit and not cross_surface and previous.get("status") == "complete" and previous.get("function_hash") == coverage["function_hash"]
+        if (not vague_negative and not cross_surface and previous.get("status") == "complete" and previous.get("function_hash") == coverage["function_hash"]
                 and isinstance(previous.get("conditions"), list)
                 and all(isinstance(r, dict) for r in previous["conditions"])
                 and {r.get("expectation") for r in previous["conditions"]} == set(obligations)):
             def key(e):
                 return e.get("expression"), e.get("comparison"), e.get("url")
             runtime = {key(e): e for e in checks.values()}
+            exit_checks = {key(checks[i]) for i in _verified_session_exit(checks, hit.get("live_steps", []))} if verify_exit else set()
             if all(isinstance(c.get("assertions"), list) and c["assertions"] and
-                   all(isinstance(e, dict) and key(e) in runtime for e in c["assertions"])
+                   all(isinstance(e, dict) and key(e) in runtime and
+                       (c.get("expectation") != SESSION_EXIT or key(e) in exit_checks) for e in c["assertions"])
                    for c in previous["conditions"]):
                 coverage.update(status="complete", mapping_source="validated replay", conditions=[
                     {**c, "assertions": [runtime[key(e)] for e in c["assertions"]]} for c in previous["conditions"]])
@@ -313,8 +315,16 @@ def audit_assertions(cases, results, run_dir):
                   + json.dumps(facts))
         try:
             with optional_ai():
-                audit = extract_json(ask_llm(prompt, agent="requirement_coverage", test=case["requirement_test"],
-                                             temperature=0, timeout_s=75))
+                for attempt in range(2):
+                    answer = ask_llm(prompt, agent="requirement_coverage", test=case["requirement_test"],
+                                     temperature=0, timeout_s=75)
+                    try:
+                        audit = extract_json(answer)
+                        break
+                    except LLMError:
+                        if attempt:
+                            raise ValueError("unreadable JSON") from None
+                        prompt += "\nThe previous response was unreadable. Return only the requested compact JSON array."
             if not isinstance(audit, list) or not audit:
                 raise ValueError("empty condition mapping")
             groups = set()
@@ -372,8 +382,16 @@ def audit_assertions(cases, results, run_dir):
                 coverage["conditions"].append({"expectation": "Validate the entire approved field.",
                                                "condition": defect, "assertions": []})
             coverage["status"] = "complete" if all(c["assertions"] for c in coverage["conditions"]) else "partial"
-        except (LLMError, ValueError, TypeError, KeyError) as err:
-            coverage["reason"] = f"Could not verify every approved condition ({type(err).__name__})."
+        except LLMError as err:
+            category = err.diagnostics.get("classification")
+            actions = {"quota": "Check the provider quota and billing.", "credentials": "Check the configured API key.",
+                       "timeout": "The provider timed out. Retry verification later.",
+                       "temporary": "The provider is temporarily unavailable. Retry verification later.",
+                       "queue_timeout": "The provider queue timed out. Retry verification later.",
+                       "connection": "Check the provider network connection."}
+            coverage["reason"] = "Coverage provider request failed. " + actions.get(category, "Check provider availability and settings.")
+        except (ValueError, TypeError, KeyError):
+            coverage["reason"] = "The verifier returned an unreadable or incomplete condition mapping. Retry coverage verification."
 
 def coverage_dimensions(case):
     """Keep the case intent distinct from the source criteria it cites."""

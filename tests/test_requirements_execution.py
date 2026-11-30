@@ -283,7 +283,7 @@ def test_an_execution_hands_only_ready_cases_to_the_existing_run(api, monkeypatc
     monkeypatch.setattr(api.server, "_launch_run", fake_launch)
     body = {"strategy": "requirements", "scope": {"requirements": ["QPL-2"]},
             "target": {"url": "https://www.saucedemo.com/", "authorized": True, "test_username": "standard_user",
-                       "test_password": "secret_sauce"}}
+                       "test_password": "fixture-only-password"}}
     refused = api.client.post("/api/requirements/executions", headers=api.H,
                               json={**body, "target": {**body["target"], "authorized": False}})
     assert refused.status_code == 400 and "permission" in refused.json()["detail"]
@@ -294,7 +294,7 @@ def test_an_execution_hands_only_ready_cases_to_the_existing_run(api, monkeypatc
     req = launched["req"]
     assert req.requirements_only and req.objective_focus and req.test_username == "standard_user"
     assert [t["tc"] for t in req.requirement_tests] == ["TC-QPL-2-1"]
-    assert "secret_sauce" not in r.text and "secret_sauce" not in json.dumps(ex)
+    assert "fixture-only-password" not in r.text and "fixture-only-password" not in json.dumps(ex)
     run = api.tmp / "runs" / "run1"
     run.mkdir(parents=True)
     (run / "test_cases.json").write_text(json.dumps([{"requirement_test": "TC-QPL-2-1", "execution_status": "Failed",

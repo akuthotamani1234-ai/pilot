@@ -282,6 +282,33 @@ def _ident_values(selector: str) -> list[str]:
 DOM_ATTR = re.compile(r"""\b(class|id|data-test|data-testid|data-qa|data-cy|name)\s*=\s*["']([^"']{1,200})["']""", re.I)
 
 
+# A scalar field's observed component, for reads immediately following an exact route check.
+# Keep only unambiguous fields and static CSS identifiers. Never collect text or field values.
+COMPONENT_READS = """() => {
+    const reads = {};
+    const repeated = new Set();
+    const nodes = [...document.querySelectorAll('[data-test],[data-testid]')].slice(0, 1500);
+    for (const el of nodes) {
+        const attr = el.hasAttribute('data-test') ? 'data-test' : 'data-testid';
+        const id = el.getAttribute(attr);
+        if (!/^[a-zA-Z][a-zA-Z0-9_-]{0,79}$/.test(id)) continue;
+        const selector = '[' + attr + '="' + id + '"]';
+        if (repeated.has(selector)) continue;
+        if (document.querySelectorAll(selector).length !== 1) { repeated.add(selector); continue; }
+        const parent = el.parentElement;
+        if (!parent) continue;
+        for (const name of parent.classList) {
+            if (!/^[a-zA-Z][a-zA-Z0-9_-]{0,79}$/.test(name)) continue;
+            if (document.querySelectorAll('.' + name).length === 1) {
+                reads[selector] = '.' + name + ' ' + selector;
+                break;
+            }
+        }
+    }
+    return {url: location.href, reads, repeated: [...repeated]};
+}"""
+
+
 def dom_tokens(html: str, limit: int = 3000) -> dict:
     """The class names, ids and test ids a page's real DOM has (from the HTML the crawler saw) - so a selector built from
     them is grounded in evidence even when the crawler did not list that element as a control."""

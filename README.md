@@ -285,7 +285,7 @@ Next to `runs/`:
 - `baseline/<site>/` holds the last run's pages and scripts, which the next run compares against. Delete it to
   start fresh.
 - `logs/audit.jsonl` records who started, stopped or deleted which test (never secrets).
-- `accounts/<site>.json` holds a test account the tester created, encrypted (only if you allowed sign-up).
+- `accounts/<site>.json` holds a test account the tester created, protected by Windows DPAPI or owner-only file permissions (only if you allowed sign-up).
 
 Old runs can be deleted from the web UI (or delete their folders).
 
@@ -424,7 +424,7 @@ qpilot/
 ├── baseline/             the last run per site (change detection) + the approved look (visual/) + jira.json
 │                         + your own tests (my_tests.json)
 ├── schedules.json        scheduled tests (⏰ Repeat this test)
-├── accounts/             encrypted test accounts the tester created (only if you allowed it)
+├── accounts/             platform-protected test accounts the tester created (only if you allowed it)
 ├── logs/                 audit.jsonl: who started / stopped / deleted which test
 └── workspace/            GitHub repos downloaded for testing
 ```
