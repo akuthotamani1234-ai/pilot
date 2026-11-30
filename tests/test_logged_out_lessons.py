@@ -74,7 +74,7 @@ def test_reports(page):
 '''
 
 
-def _run(demo, tmp_path, monkeypatch, password, tests=GENERATED):
+def _run(demo, tmp_path, monkeypatch, password, tests=GENERATED, isolated=False):
     """A run whose saved login the website has ended (like OrangeHRM at 17:32), executed like a normal run."""
     from playwright.sync_api import sync_playwright
 
@@ -85,7 +85,8 @@ def _run(demo, tmp_path, monkeypatch, password, tests=GENERATED):
     gen.mkdir(parents=True)
     for name in ("conftest.py", "pytest.ini"):
         (gen / name).write_text((TEMPLATES / name).read_text(encoding="utf-8"), encoding="utf-8")
-    (gen / "test_logged_in.py").write_text(tests.format(url=demo.url), encoding="utf-8")
+    file = "test_flows_ai.py" if isolated else "test_logged_in.py"
+    (gen / file).write_text(tests.format(url=demo.url), encoding="utf-8")
     auth = run / ".private" / "auth.json"
     auth.parent.mkdir()
     with sync_playwright() as pw:  # (the crawler's login)
@@ -112,7 +113,10 @@ def _run(demo, tmp_path, monkeypatch, password, tests=GENERATED):
                                          "label": "Username"},
                                         {"name": "password", "type": "password", "selector": "#password",
                                          "label": "Password"}]}]}
-    out = execution_agent({"run_dir": str(run), "url": demo.url, "crawl": {"approved_hosts": ["127.0.0.1"]}, "log": [],
+    if isolated:
+        monkeypatch.setenv("QA_APPROVED_LOGOUT_CASES", '["logout-case"]')
+    cases = [{"requirement_test": "logout-case", "tests": ["test_dashboard"], "files": [file]}] if isolated else []
+    out = execution_agent({"test_cases": cases, "run_dir": str(run), "url": demo.url, "crawl": {"approved_hosts": ["127.0.0.1"]}, "log": [],
                            "login": {"logged_in": True, "page": demo.url + "/login"}, "app_map": [login_page]})
     return {r["test"]: r for r in out["results"]}, old, auth
 
@@ -142,3 +146,10 @@ def test_a_test_that_cannot_sign_in_again_is_inconclusive_never_the_websites_fai
     assert res["outcome"] == "inconclusive" and "logged out" in res["error"], res  # (was: failed -> 'website bug')
     from backend.agents.failure_analysis import classify
     assert classify(res)[0] == "inconclusive"
+
+@pytest.mark.slow
+def test_logout_only_script_gets_an_independent_valid_session(demo, tmp_path, monkeypatch):
+    one = GENERATED.split("\n\n\ndef test_reports")[0] + "\n"
+    results, expired_cookies, saved = _run(demo, tmp_path, monkeypatch, PASSWORD, tests=one, isolated=True)
+    assert results["test_dashboard"]["outcome"] == "passed", results["test_dashboard"]
+    assert json.loads(saved.read_text())["cookies"] == expired_cookies

@@ -1555,18 +1555,19 @@ def _save_login(context) -> None:
         _SANDBOX["thread"] = sandbox
 
 
-def _sign_in_again(context) -> bool:
+def _sign_in_again(context, *, isolated_page=None) -> bool:
     """Signs the test account in again with the crawler's login form, in a tab of its own (the test's tab keeps its
     listeners and its write guard). Its typing and clicks are no steps of the test."""
     user, password = os.environ.get("TEST_USERNAME", ""), os.environ.get("TEST_PASSWORD", "")
-    if not (LOGIN and user and password) or _SESSION["relogins"] >= 3:
+    if not (LOGIN and user and password) or (isolated_page is None and _SESSION["relogins"] >= 3):
         return False
-    _SESSION["relogins"] += 1
+    if isolated_page is None:
+        _SESSION["relogins"] += 1
     item, _CURRENT["item"] = _CURRENT["item"], None
     guard, Locator._qa_guard = getattr(Locator, "_qa_guard", False), False  # (its own login button, never another)
     tab = None
     try:
-        tab = context.new_page()
+        tab = isolated_page if isolated_page is not None else context.new_page()
         tab.goto(LOGIN["page"])
         tab.locator(LOGIN["user"]).first.fill(user, timeout=8000)
         tab.locator(LOGIN["password"]).first.fill(password, timeout=5000)
@@ -1581,11 +1582,12 @@ def _sign_in_again(context) -> bool:
     finally:
         Locator._qa_guard, _CURRENT["item"] = guard, item
         try:
-            if tab is not None:
+            if tab is not None and isolated_page is None:
                 tab.close()
         except Exception:
             pass
-    _save_login(context)
+    if isolated_page is None:
+        _save_login(context)
     return True
 
 
@@ -1916,6 +1918,11 @@ def page(_shared, request):
     Locator._qa_strict = Path(str(request.node.fspath)).name in AI_FILES  # ... and AI code can't approve any
     if Locator._qa_strict and BASE_URL and request.node.name in json.loads(os.environ.get("QA_JIRA_BROWSER_TESTS", "[]")):
         p.goto(BASE_URL, wait_until="domcontentloaded")
+    if logout and "qa_login" not in request.fixturenames:
+        # A logout-only script expects an authenticated starting page. Use the
+        # observed login form here without adopting or publishing a shared cookie.
+        if not _sign_in_again(context, isolated_page=p):
+            pytest.skip("Inconclusive: could not establish the approved isolated login prerequisite")
     tracing = False
     if RECORD_TRACES:
         try:
