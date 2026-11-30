@@ -222,6 +222,10 @@ def after_execution(db, tenant: str, ex: dict, run_cases: dict[str, dict], resul
         if res.get("status") == "Passed" and rec:
             kept += save(db, tenant, case, rec, run_dir, ex.get("target") or {}, ex["id"])
         elif rec.get("automation_source") == "reused" and res.get("status") in ("Requires review", "Not automated"):
+            coverage = rec.get("requirement_coverage") or {}
+            if (coverage.get("status") == "unverified" and coverage.get("pytest") == ["passed"]
+                    and coverage.get("verification_error") in ("provider", "mapping")):
+                continue  # Preserve the validated script. This run still has no verified coverage verdict.
             mark_stale(db, tenant, cid, f"{res.get('status')}: {res.get('reason') or res.get('actual') or ''}")
             stale += 1
     return {"kept": kept, "stale": stale}

@@ -383,6 +383,7 @@ def audit_assertions(cases, results, run_dir):
                                                "condition": defect, "assertions": []})
             coverage["status"] = "complete" if all(c["assertions"] for c in coverage["conditions"]) else "partial"
         except LLMError as err:
+            coverage["verification_error"] = "provider"
             category = err.diagnostics.get("classification")
             actions = {"quota": "Check the provider quota and billing.", "credentials": "Check the configured API key.",
                        "timeout": "The provider timed out. Retry verification later.",
@@ -391,6 +392,7 @@ def audit_assertions(cases, results, run_dir):
                        "connection": "Check the provider network connection."}
             coverage["reason"] = "Coverage provider request failed. " + actions.get(category, "Check provider availability and settings.")
         except (ValueError, TypeError, KeyError):
+            coverage["verification_error"] = "mapping"
             coverage["reason"] = "The verifier returned an unreadable or incomplete condition mapping. Retry coverage verification."
 
 def coverage_dimensions(case):

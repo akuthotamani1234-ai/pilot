@@ -198,3 +198,17 @@ def test_unreadable_verifier_response_retries_once_without_repeating_pytest(tmp_
     requirement_tests.audit_assertions([case], [result], tmp_path)
     assert "billing" in case["requirement_coverage"]["reason"]
     assert "private" not in case["requirement_coverage"]["reason"]
+
+
+def test_only_verifier_failure_preserves_previously_validated_automation(monkeypatch):
+    marked = []
+    monkeypatch.setattr(automations, "mark_stale", lambda db, tenant, cid, reason: marked.append(cid))
+    rec = {"automation_source": "reused", "requirement_coverage": {
+        "status": "unverified", "pytest": ["passed"], "verification_error": "mapping"}}
+    def finish():
+        return automations.after_execution(None, "tenant", {}, {"case": rec}, {"case": {"status": "Requires review"}},
+                                           {"case": {"id": "case"}}, None)
+    assert finish() == {"kept": 0, "stale": 0}
+    rec["requirement_coverage"]["pytest"] = ["failed"]
+    assert finish() == {"kept": 0, "stale": 1}
+    assert marked == ["case"]
