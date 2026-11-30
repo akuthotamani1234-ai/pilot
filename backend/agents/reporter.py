@@ -918,9 +918,10 @@ def reporter_agent(state: QAState) -> QAState:
     state = dict(state, results=results, failures=failures, test_cases=cases)
     failures = sorted(failures, key=lambda f: SEV_ORDER.get(f.get("severity"), 9))
     fill_case_results(cases, results, failures, run_dir / "generated_tests")  # results + evidence of every case
-    from ..requirement_tests import audit_assertions
+    from ..requirement_tests import audit_assertions, coverage_dimensions
     audit_assertions(cases, results, run_dir)
     for case in cases:
+        coverage_dimensions(case)
         evidence = case.get("requirement_coverage")
         if case.get("execution_status") == "Passed" and evidence and evidence["status"] != "complete":
             missing = [c["condition"] for c in evidence["conditions"] if not c["assertions"]]

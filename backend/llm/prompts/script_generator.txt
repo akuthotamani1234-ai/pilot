@@ -112,3 +112,5 @@ ADDITIONAL EVIDENCE REQUIREMENTS:
   login credentials when test_account_available is false.
 
 When values must match across two screens, record the displayed values on the first screen and assert their content there. On the second screen compare its displayed fields to those captured values. Visibility or subtotal arithmetic alone cannot establish matching item identities and prices.
+
+For an approved field-specific validation, bind to the actual named field within each observed record. Another field or the first nonblank line of the containing record cannot prove that the intended field is present. For a full numeric format check validate the entire original field, including its sign, before converting it. A positive numeric substring is insufficient. When comparing records on two screens, retain their actual observed fields from each screen, preserve duplicates and verify the requested selection count independently on the first screen.

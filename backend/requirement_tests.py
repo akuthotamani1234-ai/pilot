@@ -76,6 +76,7 @@ def label(cases: list[dict], tests: list[dict]) -> list[dict]:
         if proof := (t.get("automation") or {}).get("coverage"):
             case["previous_coverage"] = proof
         case["approved_expectations"] = t.get("expectations", [])
+        case["criterion_ids"] = t.get("criteria", [])
         case["origin"] = "requirement"
         case["requirement"] = t["requirement"] + (f" ({', '.join(c.split('#')[-1] for c in t['criteria'])})"
                                                   if t["criteria"] else "")
@@ -117,6 +118,22 @@ def unspecified_negative(steps):
     return bool(re.search(r"do what the criterion forbids or leave out what it requires", steps, re.I))
 
 
+def cited_negative_steps(case):
+    """Resolve a placeholder only when its own cited criterion specifies the negative condition."""
+    if not unspecified_negative(" ".join(case.get("steps") or [])):
+        return []
+    for entry in case.get("evidence") or []:
+        if entry.get("criterion") not in (case.get("criterion_ids") or []):
+            continue
+        text = entry.get("text") or ""
+        if requires_session_exit([text]) and re.search(r"\b(?:log|sign)[ -]?out\b", text, re.I):
+            return [text, SESSION_EXIT]
+        if (re.search(r"\bgiven\b[^.,;]*(?:empty|blank|missing|invalid|incorrect)\b", text, re.I)
+                and re.search(r"\bwhen\b.+\bthen\b.*(?:error|validation|reject|denied)", text, re.I)):
+            return [text]
+    return []
+
+
 def _verified_session_exit(checks, actions):
     """Find checks made after returning to a previously authenticated route in the same session."""
     from urllib.parse import urlsplit
@@ -132,11 +149,79 @@ def _verified_session_exit(checks, actions):
     for i, step in enumerate(trail[logout+1:], logout+1):
         if not step.startswith("Open ") or step[5:] not in pages:
             continue
+        landing = {e["url"] for e in checks.values() if logout < e.get("action_count", 0) <= i
+                   and "to_have_url" in e["expression"] and e["url"]}
         for key, c in checks.items():
-            if (c.get("action_count") == i+1 and c["url"] and urlsplit(c["url"]).path != step[5:]
+            if (c.get("action_count") == i+1 and c["url"] in landing and urlsplit(c["url"]).path != step[5:]
                     and ("to_have_url" in c["expression"] or "to_be_visible" in c["expression"])):
                 eligible.add(key)
     return eligible
+
+
+def whole_field_problem(function, expectations):
+    """A numeric substring is insufficient when approval requires the entire field to parse."""
+    import ast
+    if not any(re.search(r"fully parseable|entire (?:original )?(?:field|amount)|whole (?:field|amount)", e, re.I)
+               for e in expectations if isinstance(e, str)):
+        return ""
+    for call in ast.walk(function):
+        if not isinstance(call, ast.Call) or not isinstance(call.func, ast.Attribute):
+            continue
+        if call.func.attr not in ("search", "match", "findall") or not call.args:
+            continue
+        pattern = call.args[0]
+        if isinstance(pattern, ast.Constant) and isinstance(pattern.value, str):
+            regex = pattern.value
+            if (r"\d" in regex or "[0-9" in regex) and not (
+                    regex.startswith(("^", r"\A")) and regex.endswith(("$", r"\Z", r"\z"))):
+                return ("Full-field numeric validation requires checking the complete displayed field including its "
+                        "sign. Use re.fullmatch or parse the entire normalized value. A numeric substring accepts "
+                        "invalid suffixes and can discard a leading minus sign.")
+    return ""
+
+
+def _cross_screen_equalities(function, reads):
+    """Recognize direct equality of independently captured values, even when asserted on one screen."""
+    import ast
+    by_line = {}
+    for read in reads:
+        if read.get("url") and read.get("method") != "count":
+            by_line.setdefault(read.get("line"), set()).add(read["url"])
+    values, comparisons = {}, {}
+
+    def inputs(expr):
+        sites = set()
+        for node in ast.walk(expr):
+            if isinstance(node, ast.Name):
+                sites.update(values.get(node.id, ()))
+            if isinstance(node, ast.Call):
+                sites.update(by_line.get(node.lineno, ()))
+        return sites
+
+    for stmt in sorted((s for s in ast.walk(function) if isinstance(s, ast.stmt)), key=lambda s: s.lineno):
+        if isinstance(stmt, ast.Assign):
+            sites = inputs(stmt.value)
+            for target in stmt.targets:
+                if isinstance(target, ast.Name):
+                    values[target.id] = sites
+        elif isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call):
+            call = stmt.value
+            if isinstance(call.func, ast.Attribute) and isinstance(call.func.value, ast.Name) and call.func.attr in ("append", "extend"):
+                dest = values.setdefault(call.func.value.id, set())
+                for arg in call.args:
+                    dest.update(inputs(arg))
+        elif isinstance(stmt, ast.Assert) and isinstance(stmt.test, ast.Compare):
+            cmp = stmt.test
+            if len(cmp.ops) != 1 or not isinstance(cmp.ops[0], ast.Eq):
+                continue
+            # Cardinality and arithmetic alone never show matching row values.
+            if any(isinstance(n, ast.BinOp) or (isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
+                   and n.func.id in ("len", "sum", "min", "max")) for n in ast.walk(cmp)):
+                continue
+            a, b = inputs(cmp.left), inputs(cmp.comparators[0])
+            if len(a) == len(b) == 1 and a.isdisjoint(b):
+                comparisons[stmt.lineno] = sorted(a | b)
+    return comparisons
 
 
 def audit_assertions(cases, results, run_dir):
@@ -188,7 +273,8 @@ def audit_assertions(cases, results, run_dir):
         if cross_surface:
             obligations.append(CROSS_SURFACE)
         if verify_exit:
-            obligations.append(SESSION_EXIT)
+            if SESSION_EXIT not in obligations:
+                obligations.append(SESSION_EXIT)
         if not checks or not obligations:
             coverage["reason"] = "The approved expectations or executed assertion locations are unavailable."
             continue
@@ -210,7 +296,7 @@ def audit_assertions(cases, results, run_dir):
                 continue
         facts = {"approved_steps": case.get("instruction", ""), "expectations": obligations,
                  "python": ast.get_source_segment(source, fn), "executed_checks": checks,
-                 "actions": hit.get("live_steps", [])}
+                 "actions": hit.get("live_steps", []), "observed_reads": hit.get("dom_reads", [])}
         prompt = ("Independently audit this Jira test against its APPROVED intent. For EACH numbered expectation "
                   "(1-based) list every distinct required outcome or input, including each missing field separately. "
                   "Use only identified executed checks as evidence. Read the source and action order: a correct check "
@@ -219,7 +305,9 @@ def audit_assertions(cases, results, run_dir):
                   "Arithmetic requires comparing the actual displayed result and its inputs. Required-field cases "
                   "need separate negative checks for every named field. For each condition return its expectation "
                   "number, condition, and the ids of the executed checks that directly prove it, or [] if missing. "
-                  "Never infer a missing assertion from a test name or design. Return ONLY a JSON array of objects "
+                  "Seeing a container does not assert its message text. A present image element does not prove that it loaded. "
+                  "For two-screen comparisons distinguish DOM reads from literal data. Never infer a missing assertion "
+                  "from a test name or design. Return ONLY a JSON array of objects "
                   "with keys expectation (integer), condition (string), checks (array of string ids).\n"
                   + json.dumps(facts))
         try:
@@ -249,14 +337,27 @@ def audit_assertions(cases, results, run_dir):
                         row["assertions"] = [e for e in row["assertions"] if
                             all(t in (e["expression"] + " " + e["comparison"]).lower() for t in terms)]
             if cross_surface:
+                equalities = _cross_screen_equalities(fn, hit.get("dom_reads", []))
+                quantity_reads = {r["url"] for r in hit.get("dom_reads", []) if r.get("url") and
+                                  re.search(r"quantit|qty", r.get("selector", "") + " " +
+                                            (statements[r["line"]-1] if 0 < r.get("line", 0) <= len(statements) else ""), re.I)}
                 for row in coverage["conditions"]:
+                    quantity_comparison = re.search(r"quantit(?:y|ies)", row["expectation"], re.I) and re.search(
+                        r"cart|summary|both screens", row["expectation"], re.I)
+                    if quantity_comparison and len(quantity_reads) < 2:
+                        row["assertions"] = []
+
                     if row["expectation"] != CROSS_SURFACE:
                         continue
                     # A URL, visible container, or a non-null regex match does not
                     # compare the data displayed on either screen.
                     content = [e for e in row["assertions"] if re.search(
                         r"to_(?:have|contain)_(?:text|value)|^assert .+?(?:==| in )", e["expression"])]
-                    row["assertions"] = content if len({e["url"] for e in content if e["url"]}) >= 2 else []
+                    if len({e["url"] for e in content if e["url"]}) >= 2:
+                        row["assertions"] = content
+                    else:
+                        row["assertions"] = [dict(e, input_urls=equalities[e["line"]]) for e in row["assertions"]
+                                             if e["line"] in equalities and e["url"] in equalities[e["line"]]]
             if verify_exit:
                 permitted = [checks[k] for k in _verified_session_exit(checks, hit.get("live_steps", []))]
                 for row in coverage["conditions"]:
@@ -266,6 +367,30 @@ def audit_assertions(cases, results, run_dir):
                 coverage["conditions"].append({"expectation": "Exercise the approved negative scenario.",
                     "condition": "The approved steps do not specify which forbidden input or action to exercise.",
                     "assertions": []})
+            if defect := whole_field_problem(fn, obligations):
+                coverage["conditions"].append({"expectation": "Validate the entire approved field.",
+                                               "condition": defect, "assertions": []})
             coverage["status"] = "complete" if all(c["assertions"] for c in coverage["conditions"]) else "partial"
         except (LLMError, ValueError, TypeError, KeyError) as err:
             coverage["reason"] = f"Could not verify every approved condition ({type(err).__name__})."
+
+def coverage_dimensions(case):
+    """Keep the case intent distinct from the source criteria it cites."""
+    coverage = case.get("requirement_coverage")
+    if not coverage:
+        return
+    rows = coverage.get("conditions") or []
+    coverage["test_intent"] = coverage["status"]
+    criteria = {}
+    ids = case.get("criterion_ids") or []
+    for criterion in ids:
+        label = criterion.rsplit("#", 1)[-1] + ":"
+        linked = [row for row in rows if row["expectation"].startswith(label)]
+        if len(ids) == 1 and linked:
+            # The other obligations qualify this same criterion. A placeholder
+            # negative action affects the approved scenario but is not a source AC.
+            linked.extend(row for row in rows if row not in linked and
+                          row["expectation"] != "Exercise the approved negative scenario.")
+        criteria[criterion] = ("unverified" if coverage["status"] == "unverified" or not linked else
+                               "complete" if all(r["assertions"] for r in linked) else "partial")
+    coverage["acceptance_criteria"] = criteria

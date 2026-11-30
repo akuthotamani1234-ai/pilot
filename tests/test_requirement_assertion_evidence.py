@@ -101,3 +101,75 @@ def test_totals_alone_cannot_prove_items_match_the_previous_screen(tmp_path, mon
         enumerate([expected, requirement_tests.CROSS_SURFACE], 1)]))
     requirement_tests.audit_assertions([case], [result], tmp_path)
     assert case["requirement_coverage"]["status"] == "partial"
+
+
+def test_negative_placeholder_requires_its_own_cited_condition():
+    placeholder = ["Do what the criterion forbids or leave out what it requires"]
+    text = "Given a blank reference, when the user submits, then a validation message appears."
+    case = {"steps": placeholder, "criterion_ids": ["REF#AC-2"], "evidence": [
+        {"criterion": "REF#AC-2", "text": text}]}
+    assert requirement_tests.cited_negative_steps(case) == [text]
+    case["criterion_ids"] = ["REF#AC-1"]
+    assert not requirement_tests.cited_negative_steps(case)
+
+
+def test_logout_revisit_must_reach_the_observed_login_screen():
+    steps = [{"text": s, "ok": True} for s in ["Click Login", "Click Logout", "Open /private"]]
+    checks = {str(i): {"expression": "expect(page).to_have_url(url)", "url": "https://example.test" + path,
+                       "action_count": i} for i, path in enumerate(["", "/private", "/login", "/error"]) if i}
+    assert not requirement_tests._verified_session_exit(checks, steps)
+
+
+def test_source_criterion_and_unresolved_negative_intent_are_distinct():
+    c = {"criterion_ids": ["REF#AC-2"], "requirement_coverage": {"status": "partial", "conditions": [
+        {"expectation": "AC-2: display item", "assertions": [{"line": 2}]},
+        {"expectation": "Exercise the approved negative scenario.", "assertions": []}]}}
+    requirement_tests.coverage_dimensions(c)
+    assert c["requirement_coverage"]["test_intent"] == "partial"
+    assert c["requirement_coverage"]["acceptance_criteria"] == {"REF#AC-2": "complete"}
+
+
+def test_session_script_without_a_post_logout_navigation_requires_repair():
+    from backend.agents.script_generator import _missing_workflow_assertion
+    flow = {"id": "exit", "approved_expectations": ["The current session must end."]}
+    src = ("def test_exit(page):\n    page.goto(start)\n    expect(page).to_have_url(account)\n"
+           "    page.get_by_role('button', name='Sign out').click()\n    expect(page).to_have_url(login)\n")
+    assert _missing_workflow_assertion(src, [flow])
+    assert not _missing_workflow_assertion(src + "    page.goto(account)\n    expect(page).to_have_url(login)\n", [flow])
+
+
+def test_negative_variant_does_not_prove_an_unasserted_positive_source_criterion():
+    case = {"criterion_ids": ["REF#AC-1"], "requirement_coverage": {"status": "complete", "conditions": [
+        {"expectation": "Guest is redirected", "assertions": [{"line": 2}]}]}}
+    requirement_tests.coverage_dimensions(case)
+    assert case["requirement_coverage"]["test_intent"] == "complete"
+    assert case["requirement_coverage"]["acceptance_criteria"]["REF#AC-1"] == "unverified"
+
+
+def test_equality_of_observed_records_can_execute_after_navigation():
+    import ast
+    code = """def test_records(page):
+    before = []
+    value = page.locator(field).inner_text()
+    before.append(value)
+    after = []
+    value = page.locator(field).inner_text()
+    after.append(value)
+    assert len(before) == len(after)
+    assert sorted(before) == sorted(after)
+"""
+    reads = [{"line": 3, "url": "https://example.test/a", "method": "inner_text"},
+             {"line": 6, "url": "https://example.test/b", "method": "inner_text"}]
+    fn = ast.parse(code).body[0]
+    assert requirement_tests._cross_screen_equalities(fn, reads) == {9: [r["url"] for r in reads]}
+    assert not requirement_tests._cross_screen_equalities(fn, reads[:1])
+
+
+def test_full_field_validation_cannot_use_unsigned_substrings():
+    import ast
+    expected = ["The displayed field must be fully parseable as a finite number."]
+    fn = ast.parse(r'def test_field(): return re.search(r"\d+", value)').body[0]
+    assert requirement_tests.whole_field_problem(fn, expected)
+    assert not requirement_tests.whole_field_problem(fn, ["The label contains a number."])
+    fn = ast.parse(r'def test_field(): return re.fullmatch(r"\d+", value)').body[0]
+    assert not requirement_tests.whole_field_problem(fn, expected)

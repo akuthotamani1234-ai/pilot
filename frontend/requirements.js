@@ -2316,7 +2316,9 @@
     if (!r) return "";
     const coverage = r.requirement_coverage;
     const proof = coverage ? `Pytest ${(coverage.pytest || []).join(", ") || "not run"} · Requirement coverage ${coverage.status}` : "";
-    return [proof, r.phase !== r.status && r.phase, r.reason, r.actual, r.failure_stage && [r.failure_stage, r.error_category].filter(Boolean).join(" · "),
+    const criteria = coverage?.acceptance_criteria;
+    const criteriaText = criteria ? (Object.entries(criteria).map(([id, status]) => `${id} ${status}`).join(", ") || "No separate source criterion") : "";
+    return [proof, coverage?.test_intent && `Test intent ${coverage.test_intent}`, criteriaText, r.phase !== r.status && r.phase, r.reason, r.actual, r.failure_stage && [r.failure_stage, r.error_category].filter(Boolean).join(" · "),
       r.corrective_action, r.retryable == null ? "" : r.retryable ? "Retry available" : "Review required"]
       .filter(Boolean).join(" · ");
   }

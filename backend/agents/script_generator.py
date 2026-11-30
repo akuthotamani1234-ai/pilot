@@ -2429,6 +2429,8 @@ def _llm_flows(flows: list[dict], pages: dict[str, dict]) -> str:
                                          for group in ("buttons", "inputs", "forms") for x in p.get(group, [])
                                          if x.get("selector") and x.get("revealed_by")},
                         "observed_results": p.get("assertion_elements", []),
+                        "observed_dom": {key: values[:90] for key, values in (p.get("dom_tokens") or {}).items()
+                                         if isinstance(values, list)} if any(f.get("requirement_test") for f in flows) else {},
                         "permissions": {"account_creation": settings.auto_register,
                                         "test_account_available": bool(settings.test_username and settings.test_password)},
                         "buttons": lean(p.get("buttons", [])[:30]),
@@ -2448,7 +2450,7 @@ def _llm_flows(flows: list[dict], pages: dict[str, dict]) -> str:
                         **({"on_screen": on_screen(p)} if p.get("seen") else {})} for p in used],
                       indent=1)
     fields = ("id", "title", "guest", "pages", "test_data", "steps", "expected", "assertions", "instruction", "approved_expectations")
-    from ..requirement_tests import required_fields
+    from ..requirement_tests import required_fields, requires_cross_surface, requires_session_exit
     fields_by_test = {flow["id"]: required_fields((flow.get("approved_expectations") or [""])[0]) for flow in flows}
     cases = json.dumps([{key: flow[key] for key in fields if key in flow} for flow in flows], indent=1)
     from ..actions import allowed
@@ -2469,6 +2471,32 @@ def _llm_flows(flows: list[dict], pages: dict[str, dict]) -> str:
                    "assert the authenticated URL, log out and verify the approved postconditions in that isolated session. "
                    "If session termination is required, revisit the previously observed authenticated URL in the same "
                    "page after logout and assert that the user is redirected to login.")
+    quantity_screens = {p.get("workflow_state") for p in used if any(
+        re.search(r"quantit|\bqty\b", e.get("selector", "") + " " + e.get("text", ""), re.I)
+        for e in p.get("assertion_elements", []))}
+    compare_quantities = {"populated_cart", "review"}.issubset(quantity_screens)
+    for flow in flows:
+        expectations = flow.get("approved_expectations") or []
+        if requires_session_exit(expectations):
+            rule += (f" For {flow['id']}, the approved scenario requires an actual logout, including negative cases. "
+                     "In this test function sign in with qa_login, confirm the authenticated URL and save page.url. "
+                     "Click logout, assert the observed login URL, then page.goto(saved_authenticated_url) on the "
+                     "SAME page. Assert the login URL again and that the login form is visible after that navigation. "
+                     "Do not clear cookies or perform another login to demonstrate denial.")
+        if requires_cross_surface(expectations):
+            rule += (f" For {flow['id']}, compare the actual source and destination records. Capture row values "
+                     "on the source screen before leaving it. Assert the selected item count and that each captured "
+                     "name, quantity and price is present, when displayed. On the destination capture independent "
+                     "rows. Compare item counts and matching (name, quantity, price) tuples, preserving association "
+                     "and duplicates even when row order changes. Use direct Python asserts. Assert sum of extended "
+                     "line prices equals subtotal and displayed total equals subtotal plus displayed tax and any "
+                     "separately displayed charges when required. Use displayed amounts, never assume a tax rate.")
+            if compare_quantities and re.search(r"quantit(?:y|ies)", " ".join(expectations), re.I):
+                rule += (" Both observed screens display quantities. Capture cart_rows and summary_rows as lists "
+                         "of (item name, numeric quantity, unit price) from the actual screens. Before checkout "
+                         "assert the selected count and captured values on the cart. Explicitly assert "
+                         "len(summary_rows) == len(cart_rows), equality of quantities by name, and "
+                         "sorted(summary_rows) == sorted(cart_rows). Include all three fields in each tuple.")
     code = extract_code(ask_llm(load_prompt("script_generator").format(pages=data, cases=cases, checkout_rule=rule),
                                 system=SYSTEM,
                                 agent="script_generator", page="site"))
@@ -2476,7 +2504,7 @@ def _llm_flows(flows: list[dict], pages: dict[str, dict]) -> str:
     def problem(c: str) -> str | None:
         err = validate_script(c) or grounding_problem(c, used, _requirement_evidence())
         if not err:
-            err = _missing_calculation(c, flows)
+            err = _missing_calculation(c, flows) or _missing_workflow_assertion(c, flows, compare_quantities)
         if "data-qa-approved" in c or "APPROVE_JS" in c:  # (only built-in tests may plan one protected click)
             err = err or "AI code may not mark a protected click as approved"
         gone = [f["id"] for f in flows if not re.search(rf"^\s*def test_{_ident(f['id'])}\(", c, re.M)]
@@ -2507,12 +2535,12 @@ def _llm_flows(flows: list[dict], pages: dict[str, dict]) -> str:
     if err:  # one self-repair attempt (with the real controls when a selector was the problem)
         hint = ("\nREAL CONTROLS OF THE PAGES (use these selectors exactly):\n" + observed_controls_hint(used)
                 if "not observed" in err.lower() else "")
-        code = snapped(extract_code(ask_llm(load_prompt("fix_script").format(error=err, code=code) + hint + "\nTEST CASES:\n" + cases
+        code = snapped(extract_code(ask_llm(load_prompt("fix_script").format(error=err, code=code) + hint + "\nWORKFLOW RULES:\n" + rule + "\nTEST CASES:\n" + cases
                                             + "\nOBSERVED PAGES (use only this evidence):\n" + data,
                                             system=SYSTEM, agent="script_generator", page="site")))
         err = problem(code)
     if err and any(f.get("my_test") for f in flows):  # the owner's / Jira tests: reach the page, check what is certain
-        code = snapped(extract_code(ask_llm(load_prompt("fix_script").format(error=err, code=code) + UNSEEN_PAGE_HINT + "\nTEST CASES:\n" + cases
+        code = snapped(extract_code(ask_llm(load_prompt("fix_script").format(error=err, code=code) + UNSEEN_PAGE_HINT + "\nWORKFLOW RULES:\n" + rule + "\nTEST CASES:\n" + cases
                                     + "\nREAL CONTROLS OF THE PAGES (use these selectors exactly):\n"
                                     + observed_controls_hint(used) + "\nOBSERVED PAGES (use only this evidence):\n" + data,
                                     system=SYSTEM, agent="script_generator", page="site")))
@@ -2524,6 +2552,56 @@ def _llm_flows(flows: list[dict], pages: dict[str, dict]) -> str:
     if err:
         raise LLMError(f"the AI's test code failed the checks: {err}")
     return with_required_results(code, flows)
+
+
+def _missing_workflow_assertion(code, flows, compare_quantities=False):
+    """Require the AI to repair missing workflow actions before pytest. Runtime receipts decide coverage."""
+    from ..requirement_tests import requires_cross_surface, requires_session_exit, whole_field_problem
+    functions = {n.name: n for n in ast.parse(code).body if isinstance(n, ast.FunctionDef)}
+    for flow in flows:
+        expected = flow.get("approved_expectations") or []
+        fn = functions.get("test_" + _ident(flow["id"]))
+        if fn is None:
+            continue
+        if problem := whole_field_problem(fn, expected):
+            return f"{fn.name}: {problem}"
+        calls = [n for n in ast.walk(fn) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)]
+        if any(re.search(r"check (?:the )?displayed message text", e, re.I) for e in expected):
+            text_expects = any(n.func.attr in ("to_have_text", "to_contain_text") for n in calls)
+            read_and_assert = any(n.func.attr in ("inner_text", "text_content") for n in calls) and any(
+                isinstance(n, ast.Assert) for n in ast.walk(fn))
+            if not (text_expects or read_and_assert):
+                return f"{fn.name}: assert the actual message text for each example, not just container visibility."
+        if requires_session_exit(expected):
+            visits = [n.lineno for n in calls if n.func.attr == "goto"]
+            url_checks = [n.lineno for n in calls if n.func.attr == "to_have_url"]
+            clicks = [n.lineno for n in calls if n.func.attr == "click"]
+            if not any(any(before < click < redirected < visit for before in url_checks
+                           for click in clicks for redirected in url_checks) and
+                       any(after > visit for after in url_checks) for visit in visits):
+                return (f"{fn.name}: missing same-session logout verification. Assert the protected URL before "
+                        "logout, click logout, assert the login URL, revisit the saved protected URL with page.goto, "
+                        "then assert the login URL and visible login form again.")
+        if requires_cross_surface(expected):
+            # A monetary computation never proves identity or quantity continuity across two screens.
+            comparisons = [n for n in ast.walk(fn) if isinstance(n, ast.Assert) and isinstance(n.test, ast.Compare)
+                           and any(isinstance(op, ast.Eq) for op in n.test.ops)]
+            quantity_required = compare_quantities and re.search(r"quantit(?:y|ies)", " ".join(expected), re.I)
+            if quantity_required and not (any(c.func.attr in ("to_have_count", "count") for c in calls) or
+                                            any("len(" in ast.unparse(n.test) for n in comparisons)):
+                return f"{fn.name}: compare the actual number of captured cart and summary rows with an assertion."
+            if quantity_required and any(isinstance(n, ast.Tuple) and len(n.elts) == 3 and
+                                          any(isinstance(e, ast.Constant) and type(e.value) in (int, float)
+                                              for e in n.elts) for n in ast.walk(fn)):
+                return f"{fn.name}: read each actual quantity from BOTH screens instead of using a literal in a row."
+            if quantity_required and not any(re.search(r"quantit|qty", ast.unparse(n), re.I) for n in ast.walk(fn)
+                                               if isinstance(n, (ast.Assign, ast.AnnAssign))):
+                return f"{fn.name}: capture the displayed quantity for each cart and summary item and compare them."
+            if not any(not any(isinstance(x, (ast.Constant, ast.BinOp)) for x in ast.walk(n.test)) and
+                       not re.search(r"subtotal|total|tax", ast.unparse(n.test), re.I) for n in comparisons):
+                return (f"{fn.name}: separately compare the two observed item collections, e.g. "
+                        "assert sorted(summary_rows) == sorted(cart_rows), in addition to the money assertions.")
+    return ""
 
 
 def _missing_calculation(code: str, flows: list[dict]) -> str:

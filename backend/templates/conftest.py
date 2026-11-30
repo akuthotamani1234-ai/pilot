@@ -436,6 +436,23 @@ def _assertion_evidence(item, line, comparison):
                          "action_count": len(getattr(item, "_qa_steps", []))})
 
 
+def _observed_read(method):
+    """Record where generated code read its inputs. Never retain the field value."""
+    def read(locator, *args, **kwargs):
+        value = method(locator, *args, **kwargs)
+        item = _CURRENT["item"]
+        if item is not None and getattr(item, "_qa_jira_actions", False):
+            caller = sys._getframe(1)
+            if Path(caller.f_code.co_filename) == Path(str(item.path)):
+                receipts = item.__dict__.setdefault("_qa_dom_reads", [])
+                if len(receipts) < 500:
+                    url = urlparse(locator.page.url)._replace(query="", fragment="").geturl()
+                    receipts.append({"line": caller.f_lineno, "method": method.__name__,
+                                     "url": _redact(url), "selector": _redact(str(getattr(locator._impl_obj, "_selector", "")))[:240]})
+        return value
+    return read
+
+
 class _RecordingAssertions:
     """expect(x): each assertion method that returns without failing records the values it compared."""
 
@@ -1409,10 +1426,27 @@ if not getattr(Locator, "_qa_card_guarded", False):
         if hasattr(Page, _n):
             setattr(Page, _n, _typing_guarded(getattr(Page, _n), page_level=True))
 
+def _jira_page_action(method, name):
+    """Use the same instrumented locator for selector-form Page actions in Jira tests."""
+    def act(page, selector, *args, **kwargs):
+        item = _CURRENT["item"]
+        if item is None or not getattr(item, "_qa_jira_actions", False):
+            return method(page, selector, *args, **kwargs)
+        locator = page.locator(selector)
+        if not kwargs.pop("strict", False):
+            locator = locator.first
+        return getattr(locator, name)(*args, **kwargs)
+    return act
+
+
 if not getattr(Locator, "_qa_stepped", False):  # (around the guard: a refused click is Blocked, never a step)
     Locator._qa_stepped = True  # patch only once
     for _n, _verb in ACTION_WORDS.items():
         setattr(Locator, _n, _stepped(getattr(Locator, _n), _verb))
+    for _n in ("inner_text", "all_inner_texts", "text_content", "all_text_contents", "get_attribute", "input_value", "count", "evaluate", "evaluate_all"):
+        setattr(Locator, _n, _observed_read(getattr(Locator, _n)))
+    for _n in ("click", "dblclick", "tap", "fill", "press", "check", "uncheck", "select_option"):
+        setattr(Page, _n, _jira_page_action(getattr(Page, _n), _n))
     Page.goto = _goto_stepped(Page.goto)
 
 
@@ -1916,7 +1950,9 @@ def page(_shared, request):
     Locator._qa_test_name = request.node.name
     Locator._qa_guard = True  # protected clicks are refused in every generated test ...
     Locator._qa_strict = Path(str(request.node.fspath)).name in AI_FILES  # ... and AI code can't approve any
-    if Locator._qa_strict and BASE_URL and request.node.name in json.loads(os.environ.get("QA_JIRA_BROWSER_TESTS", "[]")):
+    request.node._qa_jira_actions = (Locator._qa_strict and request.node.name in
+                                     json.loads(os.environ.get("QA_JIRA_BROWSER_TESTS", "[]")))
+    if BASE_URL and request.node._qa_jira_actions:
         p.goto(BASE_URL, wait_until="domcontentloaded")
     if logout and "qa_login" not in request.fixturenames:
         # A logout-only script expects an authenticated starting page. Use the
@@ -2320,6 +2356,7 @@ def pytest_runtest_makereport(item, call):
             "duration_s": round(rep.duration, 2),
             "pytest_outcome": rep.outcome,
             "passed_assertions": getattr(item, "_qa_assertion_evidence", []),
+            "dom_reads": getattr(item, "_qa_dom_reads", []),
             "failed_expect_lines": getattr(item, "_qa_failed_assertion_lines", []),
             "checks": getattr(item, "_qa_checks", 0),
             "error": None,

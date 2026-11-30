@@ -150,8 +150,13 @@ def instruction(case: dict) -> str:
     parts = [case["title"].rstrip(".") + "."]
     if case["preconditions"]:
         parts.append("Preconditions: " + "; ".join(case["preconditions"]) + ".")
-    if case["steps"]:
-        parts.append("Steps: " + "; ".join(s.rstrip(".") for s in case["steps"]) + ".")
+    from ..requirement_tests import cited_negative_steps, unspecified_negative
+    steps = cited_negative_steps(case) or case["steps"]
+    if steps:
+        parts.append("Steps: " + "; ".join(s.rstrip(".") for s in steps) + ".")
+    if unspecified_negative(" ".join(steps)):
+        parts.append("The negative action needs clarification. Exercise the cited criterion as a baseline only. "
+                     "Do not invent a forbidden input, action, or alternative expected result.")
     if case["expected"]:
         parts.append("Expected: " + case["expected"].rstrip(".") + ".")
     if case.get("assertions"):
@@ -405,11 +410,13 @@ def _requires_logout(case: dict) -> bool:
 
 def _tests_for(cases: list[dict], by_id: dict, prerequisite_info: dict) -> list[dict]:
     """The plain-English tests handed to the engine (each with its prerequisites' steps first)."""
+    from ..requirement_tests import cited_negative_steps
     chains = prerequisite_info.get("chains") or {}
     return [{"id": "rq_" + re.sub(r"[^a-z0-9_]", "_", c["id"].lower()),
              "text": _with_prerequisites(instruction(c), [by_id[p] for p in chains.get(c["id"], []) if p in by_id]),
              "logout_required": _requires_logout(c),
-             "expectations": list(dict.fromkeys(v for v in [c.get("expected"), *(c.get("assertions") or [])] if v)),
+             "expectations": list(dict.fromkeys(v for v in [c.get("expected"), *(c.get("assertions") or []),
+                                                          *cited_negative_steps(c)] if v)),
              "tc": c["id"], "prerequisite_for": [d for d, ch in chains.items() if c["id"] in ch],
              "requirement": c["requirement_id"], "criteria": c["criterion_ids"], "title": c["title"]} for c in cases]
 
