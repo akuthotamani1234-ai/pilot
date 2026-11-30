@@ -316,8 +316,13 @@ def test_thorough_does_not_lower_higher_crawl_time_env(client, isolated_jobs, mo
     assert env.get("QA_THOROUGH") == "1"
 
 
-def test_thorough_false_does_not_raise_budgets_even_with_full_crawl(client, isolated_jobs, monkeypatch):
+@pytest.mark.parametrize(("sample", "expected_sample"), [(None, "3"), ("0", "0")])
+def test_thorough_false_does_not_raise_budgets_even_with_full_crawl(client, isolated_jobs, monkeypatch, sample, expected_sample):
     """Standard intensity / thorough=false must not inherit Thorough floors from explore_repeated + full crawl."""
+    if sample is None:
+        monkeypatch.delenv("SWARM_SAMPLE", raising=False)
+    else:
+        monkeypatch.setenv("SWARM_SAMPLE", sample)
     captured = {}
 
     def fake_popen(cmd, cwd=None, env=None, **kwargs):
@@ -347,7 +352,7 @@ def test_thorough_false_does_not_raise_budgets_even_with_full_crawl(client, isol
     assert float(env["CRAWL_TIME_LIMIT_MIN"]) == 30.0
     assert env["MAX_TEST_CASES"] == "300"
     assert env["PATTERN_SAMPLES"] == "3"
-    assert env["SWARM_SAMPLE"] == "3"
+    assert env["SWARM_SAMPLE"] == expected_sample
 
 
 def test_history_lists_incomplete_runs_without_summary(client, tmp_path, monkeypatch):
