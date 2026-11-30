@@ -530,7 +530,7 @@ real run.
 - Name native screens from stable selected-tab, semantic-heading, form-action and search semantics when apps expose accessibility labels instead of text views; use those labels in route identity while filtering greetings and volatile labels.
 - Treat zero discovery scrolls as until exhausted within a 100-gesture hard cap. Infer vertical `ScrollView` orientation, explore horizontal viewports, probe unknown axes, and use recorded bounds when a scrollable node has no unique locator.
 - Count restoration gestures inside the scroll cap, continue to the other axis when a probe cannot read movement, and ignore changing backend request IDs, including IDs embedded in loading labels, in scoped viewport signatures. Use visible bounds when a unique scroll container lacks its own bounds. Verify viewport changes and restoration; report unknown movement, incomplete scrolls and unvisited controls instead of silently treating them as covered.
-- See [Android exploration and testing limits](docs/29_ANDROID_FEATURE_EXPANSION.md) and [real-user Android test limits](docs/30_TEST_LIKE_A_REAL_USER.md).
+- See [Android exploration and testing limits](docs/29_ANDROID_FEATURE_EXPANSION.md).
 
 ## 2026-11-15 — Native Android form reliability
 
@@ -549,7 +549,7 @@ real run.
   message cannot establish success. Preserve verified form setup when exploring the resulting screen.
 - Reject AI submissions without recognized-form input setup. Recognize recorded UiAutomator/ADB transport losses and
   propagate interrupted input without values or blind submission retries.
-- See [implementation, operation and verification limits](docs/36_ANDROID_NATIVE_FORM_RELIABILITY.md).
+- See [native form testing and verification limits](README.md#native-android-testing).
 
 ## 2026-11-14 — Shared MCP configuration and Qpilot naming
 

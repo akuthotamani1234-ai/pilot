@@ -1,7 +1,7 @@
 # Android functional testing guide
 
 This guide describes native controls, approved test flows and the controlled Android fixture.
-See [STATUS](../STATUS.md) for verified results and [the coverage workspace](33_ANDROID_COVERAGE_WORKSPACE.md)
+See [STATUS](../STATUS.md) for verified results and [the Android acceptance guide](../LOCAL_ACCEPTANCE_TESTING.md)
 for discovery, execution and reporting limits. A compiled fixture APK does not prove its tests pass.
 
 ## Supported behavior

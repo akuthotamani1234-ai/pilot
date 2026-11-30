@@ -1,33 +1,35 @@
-# Qpilot – AI website, mobile and API tester
+# Qpilot
 
-Give it a **website URL**, a **GitHub link** or a **project folder**. It tests the website the way a QA tester would
-and ends with a plain-English report. A run has these steps:
+Qpilot connects approved requirements to executable tests and records what the target application actually did. Teams can start from Jira requirements, explore an authorized application autonomously, or combine both strategies. The Studio links results to test cases, assertions and run artifacts.
 
-1. **Setup**: if you gave code, download it, install it and start it on localhost
-2. **Discovery**: visit every page, take a screenshot of each one, learn what every control does
-3. **Change detection**: compare with the last run (new, changed and removed pages) and each page's look (visual check)
-4. **Test design**: decide what to test (built-in rules, plus the AI if you choose one); you may review the test cases first
-5. **Script generation**: write Playwright + pytest scripts
-6. **Execution**: run the scripts, screenshot failures (with `TEST_RETRIES`, re-run failures to spot flaky tests)
-7. **Failure analysis**: real website bug, broken script, flaky test or network problem?
-8. **Self-healing**: if a script broke because the frontend changed (for example a button id), fix the script and run it again
-9. **Report**: HTML report with a verdict (Ready, Ready with Risks, Not Ready or Insufficient Evidence)
-10. **Baseline**: remember this run, so the next run can detect changes (then Slack / Jira, if they are set up)
-
-The verdict always comes from fixed rules (release gates), never from the AI. The AI helps to design tests and to
-explain results; with `VISION` on it also looks at the screenshots of a failed test and may mark it a *test mistake*
-or *suspect* (a person confirms), never a proven website bug. The AI is optional: with **No AI** everything still
-works with the built-in rules.
+The website engine uses LangGraph to coordinate discovery, test design, Python script generation, pytest execution and reporting. It can compare baselines and attempt repairs when locators change. REST tests use documented API operations and response checks. Mobile tests use Appium, with UiAutomator2 on Android and XCUITest on iOS. Built-in website checks can run without an AI provider. Generating fresh automation from Jira cases requires a configured provider.
 
 ## Quick start
 On Windows 10 / 11 with [Python 3.13](https://www.python.org/downloads/):
 ```powershell
-git clone <repository-url> qpilot
+git clone --branch final https://github.com/akuthotamani1234-ai/pilot.git qpilot
 cd qpilot
 .\ui.bat
 ```
 The first start installs everything (a few minutes), then opens http://127.0.0.1:8000. Paste a website you may test
 and press **Start testing**. No git? Download the repository as a ZIP from GitHub, unzip it and double-click `ui.bat`.
+
+### macOS and Linux
+
+From the repository root, create a Python 3.13 environment and start the local Studio. On a fresh Linux host, use Playwright’s `install --with-deps chromium` if system browser libraries are missing.
+
+```sh
+python3.13 -m venv .venv
+. .venv/bin/activate
+python -m pip install -r requirements.txt
+python -m playwright install chromium
+test -f .env || (umask 077 && cp .env.example .env)
+python -m backend.server
+```
+
+Open `http://127.0.0.1:8000/requirements` for the Jira workspace. Connect the site, select a project, preview the import, review the analyses and approve the cases before execution. The report records the run folders and case outcomes. Web automation is stored under `runs/<run>/generated_tests/`. Separate focused generations can supply scripts for a later replay.
+
+Windows supplies the one-click installer and DPAPI credential protection. Linux CI exercises repository tests. The local macOS Jira acceptance covers Chromium. Install the platform-specific Appium driver and provide a device or simulator for mobile execution. [Mobile and target acceptance](LOCAL_ACCEPTANCE_TESTING.md) · [iOS setup](docs/IOS_SETUP.md)
 
 ## Contents
 For the team demonstration, follow [Local demonstration and verification](docs/local-demo.md).
@@ -44,7 +46,7 @@ For the team demonstration, follow [Local demonstration and verification](docs/l
 10. [For developers](#10-for-developers)
 11. [Troubleshooting](#11-troubleshooting)
 12. [More documents](#12-more-documents)
-13. [Repository layout](#13-repository-layout)
+13. [Repository layout](#project-structure)
 
 ## Key features
 - Web testing with Playwright (discovery, design, execution, healing, HTML/Excel reports)
@@ -53,7 +55,7 @@ For the team demonstration, follow [Local demonstration and verification](docs/l
   native and hybrid Android, iOS (Appium XCUITest on a Mac) and REST APIs (OpenAPI), with automatic prerequisites,
   per-case evidence and traceability. Jira / owner test cases need an AI (no rules fallback). What is live-verified
   and what still needs your devices / accounts: [LOCAL_ACCEPTANCE_TESTING.md](LOCAL_ACCEPTANCE_TESTING.md)
-- Optional LLM providers (Ollama, OpenAI, Gemini, Anthropic) or **No AI / rules** (built-in website tests)
+- Optional LLM providers (Ollama, OpenAI, Gemini, Anthropic, Hugging Face) or **No AI / rules** (built-in website tests)
 - Release gates with plain-English verdicts; secrets redacted from logs and reports
 - Local-first privacy controls; optional Slack / Jira / GitHub integrations when configured
 
@@ -410,7 +412,7 @@ qpilot/
 ├── DEPLOYMENT.md         installing on another PC and updating
 ├── CONTRIBUTING.md       setting up the code, checking a change, coding rules, commits and Pull Requests
 ├── SECURITY.md           reporting a security problem, what the tool protects
-├── .github/workflows/    ci.yml: ruff + the quick tests on every push to main / Pull Request
+├── .github/workflows/    ci.yml: Ruff and quick tests for main, final and pull requests
 │                         qpilot.yml: test YOUR website in GitHub Actions after a push / deployment (optional)
 ├── .gitignore            keeps secrets, runs and caches out of git
 ├── .gitattributes        line endings (the .bat files keep CRLF)
@@ -442,7 +444,7 @@ GitHub Actions runs the same checks on every push and Pull Request (`.github/wor
 | Problem | What to do |
 |---|---|
 | `Python 3.13 was not found` / `Could not create .venv` | Install Python 3.13 from python.org (classic installer: tick *Add python.exe to PATH*), then double-click `ui.bat` again. Python 3.15 alone is not enough yet |
-| The UI opens on another port | Port 8000 was taken by another program; the UI picks the next free one (or set `UI_PORT`) |
+| Studio reports that its port is occupied | Close the process using that port or set `UI_PORT` explicitly |
 | "A test is running in the UI that is already open" | Wait for that test to finish (or stop it), close the old window, start `ui.bat` again |
 | The AI step is slow or times out | Ollama without a graphics card is slow: choose a cloud AI or No AI, or raise `LLM_TIMEOUT` |
 | "AI budget ... is used up" | The run spent `LLM_BUDGET_USD`; the rest of the run uses the built-in rules |
@@ -463,27 +465,11 @@ GitHub Actions runs the same checks on every push and Pull Request (`.github/wor
 - [frontend/README.md](frontend/README.md): the web page and the API it uses
 - [tests/README.md](tests/README.md): the tests, the practice websites and the accuracy benchmark
 
-## 13. Repository layout
-```
-qpilot/
-├── main.py                 # CLI entry for a single run
-├── ui.bat / run.bat        # Windows launchers (install + studio)
-├── backend/                # FastAPI server, LangGraph agents, Android/web engines
-│   ├── agents/             # Pipeline steps (discovery, design, scripts, report, …)
-│   ├── llm/                # Optional provider wrapper
-│   └── templates/          # Generated pytest/Appium conftest templates
-├── frontend/               # Studio UI (HTML/CSS/JS)
-├── tests/                  # Offline pytest suite (+ android_demo fixture)
-├── demo-apps/              # Sample contracts (APKs gitignored)
-├── STATUS.md               # Implementation vs verification
-├── ARCHITECTURE.md         # Placement + assistant guardrails
-├── CONTRIBUTING.md         # Branching, commits, PR checklist
-├── .env.example            # Public env template (copy to .env locally)
-├── requirements.txt        # Direct dependencies
-├── requirements-mcp.txt    # Optional MCP SDK extras
-└── constraints.txt         # Locked transitive pins
-```
-Local-only (never commit): `.env`, `.venv/`, `runs/`, `logs/`, `accounts/`, `artifacts/`.
+### Optional components and runtime data
+
+`mcp_entry.py` starts the optional MCP integration. Install its SDK dependencies from `requirements-mcp.txt`. The main Studio serves plain HTML, CSS and JavaScript. The separate React dashboard has its own npm lockfile and distributable bundle. SQL migrations live in `migrations/`. Git ignores local credentials, generated tests and run data. Selected historical verification artifacts are tracked deliberately.
+
+The repository currently contains no standalone project license file. Confirm redistribution terms with the owner before distributing a copy.
 
 ## Native Android testing
 
