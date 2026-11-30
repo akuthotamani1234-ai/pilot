@@ -1,21 +1,14 @@
 # Qpilot — Project Status
 
-## Jira and Confluence audit · 28 November 2026
+## Current verification • 30 November 2026
 
-The implementation audit, controlled provider reproductions, live SauceDemo browser checks, and outstanding live dependencies are recorded in [the Jira and Confluence audit](docs/REQUIREMENTS_AUDIT_2026-11-28.md). Live QPL and Confluence Cloud acceptance remain blocked on authorized credentials.
+The configured Jira Cloud project contains 13 requirements and 30 approved cases. Execution `EX-80540a9859` replayed validated Chromium automation for 27 eligible cases and recorded 184 passing assertions and zero failures. Twelve requirements had complete approved-case coverage. The three authentication-control cases remain held for an authorized environment with a defined policy. The current workspace has no connected Confluence space. [Requirement execution scope and limitations](docs/REQUIREMENTS_INTELLIGENCE.md#verified-execution-scope-on-30-november-2026)
 
-The final local audit changes passed the full regression suite with **2,748 passed, zero failures, and 41 skipped** on pinned Python 3.13.15. The audit links to the full log and JUnit results.
+The 28 November implementation audit reported 2,748 passed and 41 skipped on Python 3.13.15. That count applies to the revision tested on that date. [Historical audit](docs/REQUIREMENTS_AUDIT_2026-11-28.md)
 
+## Earlier implementation milestones
 
-Single source of truth for implementation vs verification. Prefer this file over
-historical `FINAL_*` / phase checklist sprawl.
-
-**Last updated:** 2026-11-28
-
-## Current state (26 Nov 2026) - read this first
-
-The milestone entries further down are HISTORY, each dated: an entry saying "no test generation or runs from
-requirements (Phase 4)" describes that day, not today. Today, on `final`:
+The following entries record the implementation and verification available at the dates shown.
 
 | Area | State | Where |
 |---|---|---|
