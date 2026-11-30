@@ -766,3 +766,9 @@ push them past the fixtures' 1-hour limit (seen once with `-n 6` on 4 CPUs; setu
   restart during a run leaves it `running` until it is opened again (its run folder is then read).
 * A requirement test needs an AI to become browser steps; without one it is "Not automated". The AI's code is checked
   by the engine's own assertions only.
+
+### Verified execution scope on 30 November 2026
+
+The local Jira run `EX-80540a9859` at revision `ca02e00` executed 27 approved cases in Chromium. Its 184 passing assertion receipts cover all 27 selected intents. Three additional approved authentication-control cases require a separately authorized environment. The approved-case roll-up was complete for 12 of 13 requirements. The final selection replayed validated scripts after focused generation and repair. A linked positive criterion can require evidence from another case even when a negative variant passes.
+
+Web execution uses the existing browser pipeline. The REST adapter runs HTTP checks and schema assertions. Android uses its existing Appium runner, and iOS uses its XCUITest adapter. The evidence for one target or strategy does not establish coverage on another device, a WebView, or an external API.

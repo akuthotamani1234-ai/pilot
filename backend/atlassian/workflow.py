@@ -155,6 +155,8 @@ def stage_status(st: dict, *, connection_state: str, import_state: str = "", imp
         put("reviews", "done")
     elif st["pending_reviews"]:
         put("reviews", "attention", f"{st['pending_reviews']} idea(s) wait for your review.")
+    elif st["analysed"] and not done["analysis"]:
+        put("reviews", "pending", "Finish analysing all selected requirements before completing review.")
     elif st["analysed"]:
         put("reviews", "pending", "Accept at least one idea.")
     else:
@@ -216,7 +218,7 @@ def state(db, tenant: str, draft: dict, *, connection_ready: bool, connection_st
     runnable = [c["id"] for c in cases if c["status"] in ("approved", "ready")]
     ex = bridge.get_execution(db, tenant, draft.get("execution_id") or "") if draft.get("execution_id") else None
     done = {"connect": connection_ready, "import": bool(keys), "explorer": bool(chosen),
-            "analysis": bool(chosen) and len(analysed) == len(chosen), "reviews": bool(accepted) and not pending,
+            "analysis": bool(chosen) and len(analysed) == len(chosen), "reviews": bool(accepted) and len(analysed) == len(chosen) and not pending,
             "builder": bool(set(draft.get("test_case_ids") or []) & set(runnable)),
             "execution": bool(ex), "agents": bool(ex) and ex["status"] not in ("running", "queued"),
             "reports": bool(ex) and ex["status"] not in ("running", "queued")}

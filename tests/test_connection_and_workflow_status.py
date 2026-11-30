@@ -220,3 +220,25 @@ def test_workflow_retains_an_import_warning_after_restart(api, monkeypatch):  # 
         db.close()
     monkeypatch.setattr(requirements_api, "JOBS", requirements_api.Jobs())
     assert _wf(api)["stages"]["import"]["status"] == "attention"
+
+
+def test_review_waits_for_every_selected_requirement_to_be_analysed(monkeypatch):
+    from types import SimpleNamespace as NS
+    from backend.atlassian import analysis, bridge, store, workflow
+
+    def source(key):
+        return NS(key=key, source_id=key, kind=NS(value="jira_issue"))
+
+    sources = [source("SHOP-1"), source("SHOP-2")]
+    analyses = [NS(requirement=NS(id=s.source_id, sources=[s]),
+                   suggestions=[NS(review=NS(value="accepted"))]) for s in sources]
+    monkeypatch.setattr(store, "list_sources", lambda *args: [{"source": s} for s in sources])
+    monkeypatch.setattr(store, "list_analyses", lambda *args: analyses[:1])
+    monkeypatch.setattr(analysis, "stale", lambda *args: False)
+    monkeypatch.setattr(bridge, "list_cases", lambda *args: [])
+    draft = {"requirement_ids": ["SHOP-1", "SHOP-2"]}
+    partial = workflow.state(None, "tenant", draft, connection_ready=True)
+    assert not partial["done"]["reviews"]
+    assert partial["stages"]["reviews"]["status"] == "pending"
+    monkeypatch.setattr(store, "list_analyses", lambda *args: analyses)
+    assert workflow.state(None, "tenant", draft, connection_ready=True)["done"]["reviews"]
