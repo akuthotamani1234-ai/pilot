@@ -360,7 +360,9 @@
             <label for="exEpic">Epic key<input id="exEpic" placeholder="QPL-1"></label>
             <label for="exPages">Max pages to explore<input id="exPages" type="number" min="0" max="5000" value="0"></label>
             <label for="exTimeout">Page timeout (s)<input id="exTimeout" type="number" min="0" max="300" value="0"></label>
+            <label for="exProfile">Execution profile<select id="exProfile"><option value="">Default (as configured)</option><option value="quick">Quick — smoke test</option><option value="standard">Standard</option><option value="thorough">Thorough</option><option value="large">Large application</option><option value="custom">Custom (the values above)</option></select></label>
           </div>
+          <p class="small" id="exProfilePreview" role="status" aria-live="polite"></p>
           <div class="rq-checks"><label><input type="checkbox" id="exShow"> show the browser on this computer</label><label><input type="checkbox" id="exVideo"> record video</label><label><input type="checkbox" id="exThorough"> thorough exploration</label></div>
           <p class="small">Screenshots, traces of failures, logs and self-healing are always on. Parallel workers follow the Studio's settings.</p>
         </details>

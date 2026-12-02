@@ -179,9 +179,17 @@ def run_pipeline(state: dict | None, run_dir: Path, run_id: str, resume: bool = 
 
     runctl.reset()
     (run_dir / "STOP").unlink(missing_ok=True)  # (a STOP file left by the web UI's Stop button of an earlier part)
+    try:  # (the execution profile: what was requested and resolved, and what this worker REALLY loaded)
+        from backend import profiles
+        if os.environ.get("QPILOT_PROFILE_RESOLVED"):
+            profiles.save(run_dir, json.loads(os.environ["QPILOT_PROFILE_RESOLVED"]))
+        profiles.loaded(settings, run_dir)
+    except (OSError, ValueError) as error:
+        print(f"  [profile] not recorded: {type(error).__name__}: {str(error)[:120]}")
     runctl.start_watchers(run_dir, settings.run_time_limit_min)
     graph_mod.CURRENT["stage"] = ""
-    config = {"configurable": {"thread_id": run_id}, "recursion_limit": 50}
+    from backend.coverage import rounds_allowed  # (each coverage-continuation round adds a few graph steps)
+    config = {"configurable": {"thread_id": run_id}, "recursion_limit": 50 + 10 * rounds_allowed()}
     last, error, cut, done = dict(state or {}), None, False, False
     with _checkpointer(run_dir) as saver:
         graph = graph_mod.build_graph(saver, discovery_only=settings.discovery_only)

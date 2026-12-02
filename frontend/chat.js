@@ -1009,14 +1009,20 @@
       '<section class="setup-section" id="setupScope"><div class="setup-section-title"><span>03</span><div><h3>Choose exploration scope</h3>' +
       '<p>Whole website is the default. Every limit and inaccessible area is reported.</p></div></div>' +
       '<div class="fields"><label>Exploration intensity <select id="aiIntensity" aria-describedby="aiIntensityNote">' +
+      '<option value="quick">Quick — smoke test of the critical workflows</option>' +
+      '<option value="standard" selected>Standard — workers share this website</option>' +
       '<option value="thorough">Thorough — raised budgets within safety caps</option>' +
-      '<option value="standard" selected>Standard — workers share this website</option></select></label>' +
+      '<option value="large">Large application — bounded batches, resumable analysis</option>' +
+      '<option value="custom">Custom — set the limits yourself</option></select></label>' +
       '<label>Area to explore <select id="aiScope"><option value="site">Whole website: reachable same-site pages</option>' +
       '<option value="section">Only the URL section</option><option value="page">Only the supplied page</option></select></label>' +
       '<label>Page coverage <select id="aiCrawlMode"><option value="full">All discovered pages within safety budgets</option>' +
       '<option value="limited">Limit the number of pages</option></select></label>' +
       '<label id="aiPageBudget" hidden>Maximum pages <input id="aiPages" type="number" min="1" max="' + cap + '" value="10"></label>' +
-      '<label>Exploration actions per page <input id="aiActions" type="number" min="1" max="100" value="80" data-standard-default="' + standardActions + '"></label></div>' +
+      '<label>Exploration actions per page <input id="aiActions" type="number" min="1" max="100" value="80" data-standard-default="' + standardActions + '"></label>' +
+      '<label id="aiCustCasesField" hidden>Maximum test cases <input id="aiCustCases" type="number" min="1" value="300"></label>' +
+      '<label id="aiCustRunField" hidden>Run time limit (minutes) <input id="aiCustRun" type="number" min="1" value="90"></label></div>' +
+      '<p class="note" id="aiProfilePreview" role="status" aria-live="polite"></p>' +
       '<p class="note" id="aiSwarmNote">Standard uses a swarm. Workers split the pages this run is allowed to open. Each worker reads its own pages, saves the links, buttons and forms it finds, then closes. Checkout and payment stay blocked.</p>' +
       '<p class="note" id="aiIntensityNote">Thorough raises this-run budgets: ≥' + thoroughCrawlMin +
       ' min crawl time (max of 60 and your CRAWL_TIME_LIMIT_MIN), 80 actions/page (max 100), ' +
@@ -1196,8 +1202,55 @@
     updateSetupSummary();
   }
 
+  // Execution profile (backend/profiles.py): the same resolver gives this preview and the run's limits; the values
+  // typed here are sent as the run's own overrides, so what is previewed is what runs.
+  function profileRequest() {
+    const profile = ($("aiIntensity") && $("aiIntensity").value) || "standard";
+    const limited = $("aiCrawlMode") && $("aiCrawlMode").value === "limited";
+    const custom = { max_actions_per_page: Math.min(100, Math.max(1, +$("aiActions").value || 15)) };
+    if (limited) custom.max_pages = Math.max(1, +$("aiPages").value || 10);
+    const depth = Math.max(0, +($("advDepth") ? $("advDepth").value : 0) || 0);
+    if (depth) custom.max_depth = depth;
+    if (profile === "custom") {
+      custom.max_test_cases = Math.max(1, +$("aiCustCases").value || 300);
+      custom.run_time_limit_min = Math.max(1, +$("aiCustRun").value || 90);
+    }
+    return { profile, custom_limits: custom };
+  }
+  let previewSeq = 0;
+  async function updateProfilePreview() {
+    const box = $("aiProfilePreview");
+    if (!box) return;
+    const seq = ++previewSeq;
+    try {
+      const res = await fetch("/api/profiles/resolve", { method: "POST", headers: { "Content-Type": "application/json", "X-Agentic-QA": "1" },
+        body: JSON.stringify({ ...profileRequest(), target_type: "web" }) });
+      const r = await res.json();
+      if (seq !== previewSeq) return;  // (only the newest answer is drawn)
+      if (!res.ok) { box.textContent = (r && r.detail) || "The limits could not be resolved."; return; }
+      const e = r.effective;
+      box.textContent = "This run's limits: " + (e.max_pages ? "up to " + e.max_pages + " pages" : "pages until exhausted") +
+        (e.max_depth ? ", depth " + e.max_depth : "") + ", " + e.max_actions_per_page + " actions per page, " +
+        e.max_test_cases + " test cases, " + e.run_time_limit_min + " min run time, AI budget $" + e.llm_budget_usd +
+        (e.continuation_rounds ? ", " + e.continuation_rounds + " coverage-continuation round(s)" : "") + "." +
+        ((cut) => cut.length ? " Limited: " + cut.map((x) => x.key.replace(/_/g, " ") + " " + x.requested + " → " + x.effective + " (" + x.why + ")").join("; ") + "." : "")(
+          r.limits.filter((x) => x.requested !== x.effective));
+    } catch (e) { if (seq === previewSeq) box.textContent = "The limits could not be previewed (the Studio may be offline)."; }
+  }
+
   function applyExplorationIntensity() {
     if (!$("aiIntensity")) return;
+    const profile = $("aiIntensity").value;
+    if ($("aiCustCasesField")) { $("aiCustCasesField").hidden = profile !== "custom"; $("aiCustRunField").hidden = profile !== "custom"; }
+    if (profile === "quick" || profile === "large") {
+      $("aiCrawlMode").value = profile === "quick" ? "limited" : "full";
+      $("aiScope").value = "site";
+      $("aiActions").value = profile === "quick" ? "8" : "30";
+      if (profile === "quick" && $("aiPages")) $("aiPages").value = "25";
+      updateSetupSummary();
+      return;
+    }
+    if (profile === "custom") { updateSetupSummary(); return; }
     const thorough = $("aiIntensity").value === "thorough";
     $("aiIntensityNote").hidden = !thorough;
     if ($("aiSwarmNote")) $("aiSwarmNote").hidden = thorough;
@@ -1291,7 +1344,9 @@
     const provider = (providers || []).find((p) => p.id === chosen);
     const ai = provider ? (provider.id === "none" ? "Rules only, no AI interpretation" : provider.name + " / " + ($("aiModel").value || "choose a model")) : "Choose an AI engine or Rules only";
     const coverage = limited ? "up to " + $("aiPages").value + " pages" : "all discovered pages within safety budgets";
-    $("aiRunSummary").textContent = (thorough ? "Thorough · " : "Standard · ") + area + " · " + coverage +
+    updateProfilePreview();
+    const profileName = $("aiIntensity") ? $("aiIntensity").selectedOptions[0].textContent.split(" — ")[0] : "Standard";
+    $("aiRunSummary").textContent = profileName + " · " + area + " · " + coverage +
       " · " + account + " · " + ai + ". Unvisited pages and untested controls stay visible in the report.";
     $("aiScopeNote").classList.toggle("limited-scope", limited || $("aiScope").value !== "site" || +$("advDepth").value > 0);
   }
@@ -1363,6 +1418,7 @@
                    // Full crawl alone must not imply Thorough; only Thorough (or an explicit checkbox) sets this.
                    explore_repeated_controls: !!thorough || !!($("aiExploreRepeated") && $("aiExploreRepeated").checked),
                    thorough: !!thorough,
+                   ...profileRequest(),  // (the execution profile + the values typed here: what the preview showed)
                    allow_rules_fallback: $("aiFallback").checked,
                    show_browser: $("aiWatch").checked, fresh: $("aiFresh").checked,
                    execution_mode: $("aiWatch").checked ? "watch" : "fast", action_delay_ms: 1000,

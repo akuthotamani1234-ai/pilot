@@ -20,7 +20,7 @@ import time
 import uuid
 import webbrowser
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 from urllib.parse import urljoin, urlparse
 
 from fastapi import FastAPI, File, Form, Header, HTTPException, Query, Request, UploadFile
@@ -296,6 +296,9 @@ class RunRequest(BaseModel):
     max_interactions_per_page: int | None = None
     explore_repeated_controls: bool = False
     thorough: bool = False  # raise this-run crawl/test budgets (Studio Thorough / MCP parity)
+    # execution profile (backend/profiles.py): quick | standard | thorough | large | custom; None = as before
+    profile: Literal["quick", "standard", "thorough", "large", "custom"] | None = None
+    custom_limits: dict[str, Any] | None = None  # profile 'custom' (or overrides): any key of profiles.KEYS
     test_username: str | None = None  # test account for websites with a login (this run only, never saved)
     test_password: str | None = None
     test_totp_secret: str | None = None  # the test account's authenticator key (2-step login; this run only, never saved)
@@ -3456,6 +3459,31 @@ def version():
     return build_info()
 
 
+class ProfileBody(BaseModel):
+    profile: Literal["quick", "standard", "thorough", "large", "custom"] = "standard"
+    custom_limits: dict[str, Any] | None = None
+    target_type: Literal["web", "android", "api", "ios"] = "web"
+
+
+@app.post("/api/profiles/resolve")
+def resolve_profile(body: ProfileBody):
+    """The preview of a run's limits: requested, effective (after the installation's hard caps) and why - the very
+    resolver the run uses (backend/profiles.py). Nothing secret: limits only."""
+    from . import profiles
+    try:
+        return profiles.resolve(body.profile, body.custom_limits, body.target_type)
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from error
+
+
+@app.get("/api/profiles")
+def list_profiles():
+    from . import profiles
+    return {"profiles": {n: profiles.PROFILES.get(n, profiles.STANDARD) for n in profiles.NAMES},
+            "keys": {k: {"env": v[0], "targets": list(v[2]), "means": v[3]} for k, v in profiles.KEYS.items()},
+            "hard_caps": {k: profiles.hard_cap(k) for k in profiles.HARD}}
+
+
 @app.get("/api/providers")
 def providers():
     """AI choices for the UI: which have a key in .env (never the key itself) and whether Ollama is running."""
@@ -3655,6 +3683,22 @@ def _launch_run(req: RunRequest, caller: str | None):
         if any(not flow.approved for flow in contract.flows):
             raise HTTPException(400, "Every contract-only flow must be explicitly approved.")
         req.llm_provider = "none"
+    resolved = None
+    if req.profile:  # (one resolver for the preview and the run: backend/profiles.py)
+        from . import profiles
+        custom = dict(req.custom_limits or {})
+        for key in ("max_pages", "max_depth", "llm_budget_usd"):  # (a value set for the run is the person's own:
+            if getattr(req, key):                                    # it wins over the profile, and is said)
+                custom.setdefault(key, getattr(req, key))
+        try:
+            resolved = profiles.resolve(req.profile, custom, "web")
+        except ValueError as error:
+            raise HTTPException(400, str(error)) from error
+        req.max_pages = resolved["effective"].get("max_pages", req.max_pages)
+        req.max_depth = resolved["effective"].get("max_depth", req.max_depth)
+        req.llm_budget_usd = resolved["effective"].get("llm_budget_usd", req.llm_budget_usd)  # (the run's AI setup)
+        if req.profile == "thorough":
+            req.thorough = True  # (the Studio's Thorough behaviour too: repeated controls, every sample)
     with lock:
         if any(j["status"] == "running" for j in jobs.values()):
             raise HTTPException(409, "A test is already running. Wait for it to finish or stop it first.")
@@ -3721,6 +3765,10 @@ def _launch_run(req: RunRequest, caller: str | None):
             env["QA_THOROUGH"] = "1"
         else:
             env.setdefault("SWARM_SAMPLE", "3")
+        if resolved:  # (the profile's effective limits are what the worker reads - after every older default)
+            from . import profiles
+            env.update(profiles.env_for(resolved))
+            env["QPILOT_PROFILE_RESOLVED"] = json.dumps(resolved)
         if req.auth_mode in ("public", "signup", "existing"):
             env.update({"TEST_USERNAME": "", "TEST_PASSWORD": "", "TEST_TOTP_SECRET": "", "TEST_ACCOUNTS": ""})
         env.update({"QA_EVENTS": "1", "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1"})

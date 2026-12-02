@@ -383,6 +383,7 @@ class ExecutionTarget(AISelection):
     show_browser: bool = False
     record_video: bool = False
     thorough: bool = False
+    profile: Literal["quick", "standard", "thorough", "large", "custom"] | None = None  # backend/profiles.py
     use_saved_account: bool = True  # the project's saved test account for this same website (never returned)
     save_target: bool = False  # remember this website (and the account typed, if any) for the project
     project_key: str = Field(default="", max_length=20)
@@ -615,6 +616,7 @@ def _launch_for(launch: dict, case_ids: list[str]) -> int:
         writes_confirmed=demo, allow_actions="pay" if demo else None, test_payment=demo,
         payment_sandbox=sandbox or None, max_pages=t.max_pages,
         show_browser=t.show_browser, record_video=t.record_video, thorough=t.thorough, privacy_mode=t.privacy_mode,
+        profile=t.profile,
         llm_provider=t.llm_provider or None, llm_model=t.llm_model or None, llm_budget_usd=t.llm_budget_usd, api_key=t.api_key or None,
         test_username=t.test_username or None, test_password=t.test_password or None,
         auth_mode="existing" if t.test_username and t.test_password else "auto",

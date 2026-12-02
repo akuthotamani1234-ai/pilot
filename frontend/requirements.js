@@ -1472,6 +1472,7 @@
         test_username: $("exUser").value.trim(), test_password: $("exPass").value, llm_provider: $("exAi").value, llm_model: $("exModel").value.trim(),
         api_key: $("exKey").value, max_pages: Number($("exPages").value) || 0, page_timeout_s: Number($("exTimeout").value) || 0,
         show_browser: $("exShow").checked, record_video: $("exVideo").checked, thorough: $("exThorough").checked,
+        ...($("exProfile").value ? { profile: $("exProfile").value } : {}),
         demo_checkout: $("exDemo").checked, use_saved_account: true,
         payment_provider: $("exPayProvider").value, payment_sandbox_confirmed: $("exPayConfirm").checked,
         ...(iosRun ? { ios: { bundle_id: $("exIosBundle").value.trim(), app_path: $("exIosApp").value.trim(), udid: $("exIosUdid").value.trim(),
@@ -2050,6 +2051,27 @@
   $("tgCheck").addEventListener("click", () => checkTarget().catch((e) => { $("tgCheckOut").textContent = e.message; }));
   $("exEnv").addEventListener("change", () => { if (WF.draft) saveDraft({ environment: $("exEnv").value, target_url: "" }).then(() => resolveTarget()); });
   document.querySelectorAll("input[name=exScope]").forEach(r => r.addEventListener("change", execSummary));
+  // the run's limits as the backend will apply them (backend/profiles.py: the same resolver as the run)
+  let profileSeq = 0;
+  async function profilePreview() {
+    const box = $("exProfilePreview"), profile = $("exProfile").value;
+    const seq = ++profileSeq;
+    if (!profile) { box.textContent = ""; return; }
+    const custom = {};
+    if (Number($("exPages").value)) custom.max_pages = Number($("exPages").value);
+    try {
+      const r = await api("/api/profiles/resolve", { method: "POST", body: { profile, custom_limits: custom, target_type: $("xcApp").value || "web" } });
+      if (seq !== profileSeq) return;
+      const e = r.effective, cut = r.limits.filter((x) => x.requested !== x.effective);
+      box.textContent = Object.keys(e).length ? `This run's limits: ${e.max_pages ? "up to " + e.max_pages + " pages" : "pages until exhausted"}` +
+        `${e.max_test_cases ? ", " + e.max_test_cases + " test cases" : ""}${e.run_time_limit_min ? ", " + e.run_time_limit_min + " min" : ""}` +
+        `${e.llm_budget_usd ? ", AI budget $" + e.llm_budget_usd : ""}${e.continuation_rounds ? ", " + e.continuation_rounds + " coverage-continuation round(s)" : ""}.` +
+        (cut.length ? " Limited: " + cut.map((x) => `${x.key.replace(/_/g, " ")} ${x.requested} → ${x.effective} (${x.why})`).join("; ") + "." : "")
+        : "This profile's limits apply to website runs; this application type uses its own engine's limits.";
+    } catch (err) { if (seq === profileSeq) box.textContent = err.message; }
+  }
+  ["exProfile", "exPages", "xcApp"].forEach((id) => $(id) && $(id).addEventListener("change", profilePreview));
+
   function execSummary() {
     const reqs = draftReqs(), selected = draftCases();
     const cases = document.querySelector("input[name=exScope]:checked")?.value === "all_approved" ? (S.approvedScopeIds || []) : selected;

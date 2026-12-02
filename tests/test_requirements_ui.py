@@ -859,6 +859,25 @@ def test_a_lookup_started_after_the_typing_never_wipes_the_typed_address(browser
         ctx.close()
 
 
+def test_the_execution_center_previews_the_execution_profile_from_the_backend(browser, studio):
+    """Phase 5: the profile's limits are resolved by the backend (/api/profiles/resolve, the run's own resolver) and
+    shown before the run; the default sends no profile (as before)."""
+    ctx, page, errors = open_page(browser, studio)
+    try:
+        page.goto(studio.url + "/requirements#execution")
+        page.wait_for_function("document.querySelector('#exProfile') !== null")
+        page.evaluate("document.querySelector('#exProfile').closest('details').open = true")
+        expect(page.locator("#exProfile")).to_have_value("")
+        page.select_option("#exProfile", "large")
+        expect(page.locator("#exProfilePreview")).to_contain_text("This run's limits: up to 2000 pages, 1000 test cases")
+        expect(page.locator("#exProfilePreview")).to_contain_text("coverage-continuation round(s)")
+        page.select_option("#exProfile", "")
+        expect(page.locator("#exProfilePreview")).to_have_text("")
+        assert not errors, errors
+    finally:
+        ctx.close()
+
+
 def test_live_execution_shows_every_browser_and_every_running_execution(browser, studio, monkeypatch, tmp_path):
     """Reported: a live execution did not appear. The test workers gw0 / gw3 of a real run save their screen but no
     event marks it, so the Live view (which only followed marked frames, and only the newest one or two) never showed
