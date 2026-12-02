@@ -3891,6 +3891,7 @@ async def start_mobile_run(
     expected_values: str = Form(""),
     requirements: str = Form(""),
     requirements_only: bool = Form(False),
+    requirement_tests: str = Form(""),  # approved Jira / Confluence cases, structured (requirement_tests.android_handoff)
     qa_contract: str = Form(""),
     contract_only: bool = Form(False),
     interaction_testing: bool = Form(False),
@@ -3945,6 +3946,11 @@ async def start_mobile_run(
         raise HTTPException(400, "Select a supported AI provider.")
     if api_key.strip() and not KEY_ENV.get(llm_provider):
         raise HTTPException(400, "Select a cloud AI provider before entering its API key.")
+    from .requirement_tests import android_handoff
+    try:
+        approved_cases = android_handoff(json.loads(requirement_tests)) if requirement_tests.strip() else []
+    except (ValueError, TypeError) as error:
+        raise HTTPException(400, f"The approved test cases could not be read: {error}") from error
     try:
         config = validate_mobile_config({
             "app_mode": app_mode, "device_id": device_id, "package_name": package_name, "start_url": start_url,
@@ -3952,7 +3958,7 @@ async def start_mobile_run(
             "max_scroll_actions": max_scroll_actions,
             "max_scrolls_per_screen": max_scrolls_per_screen,
             "appium_url": appium_url, "max_depth": max_depth, "discovery_timeout_s": discovery_timeout_s,
-            "expected_destinations": expected_destinations, "expected_values": expected_values, "requirements": requirements, "requirements_only": bool(requirements_only and requirements.strip()), "qa_contract": qa_contract, "contract_only": contract_only,
+            "expected_destinations": expected_destinations, "expected_values": expected_values, "requirements": requirements, "requirements_only": bool(requirements_only and (requirements.strip() or approved_cases)), "qa_contract": qa_contract, "contract_only": contract_only,
             "max_test_cases": max_test_cases, "allow_rules_fallback": allow_rules_fallback,
             "interaction_testing": interaction_testing, "thorough": thorough,
             "account_mode": account_mode,
@@ -3965,6 +3971,7 @@ async def start_mobile_run(
         })
     except AndroidEnvironmentError as e:
         raise HTTPException(400, str(e)) from e
+    config["requirement_tests"] = approved_cases  # (whole cases, private config file - never a cut joined text)
     from .android_accounts import validate_credentials
     try:
         validate_credentials(account_mode, test_username, test_password)

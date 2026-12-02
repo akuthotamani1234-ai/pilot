@@ -144,7 +144,9 @@ def test_jira_cases_run_on_android_through_the_existing_engine_tagged_per_case(a
     r = api.client.post("/api/requirements/executions", headers=api.H, json=body)
     assert r.status_code == 200, r.text
     assert started["app_mode"] == "installed" and started["package_name"] == "com.example.shop"
-    assert started["requirements"].startswith("[TC-QPL-2-1] ") and started["allow_rules_fallback"] is False
+    handed = json.loads(started["requirement_tests"])  # (structured, whole: never a joined text cut at a limit)
+    assert [c["tc"] for c in handed] == ["TC-QPL-2-1"] and handed[0]["text"] and started["requirements"] == ""
+    assert started["allow_rules_fallback"] is False
     assert started["interaction_testing"] is True and started["account_mode"] == "existing"
 
 

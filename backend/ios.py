@@ -26,7 +26,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, PrivateAttr
 
 BUNDLE_ID = re.compile(r"^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$")
 UDID = re.compile(r"^[A-Fa-f0-9-]{20,60}$")
@@ -150,6 +150,7 @@ class IosCase(BaseModel):
     steps: list[IosStep] = Field(default_factory=list, max_length=60)
     not_possible: str = ""
     from_launch: bool = False  # (start from a fresh launch of the app: its steps first walk the path to a screen)
+    _failure: dict | None = PrivateAttr(default=None)  # (why the AI gave no plan: api_testing.planning_failure)
 
 
 class IosRun:
@@ -190,6 +191,10 @@ class IosRun:
 
     def run_case(self, plan: IosCase) -> dict:
         record = {"requirement_test": plan.case, "tc_id": plan.case, "steps": [], "evidence": []}
+        if not plan.steps and plan._failure:  # (the AI provider / answer failed: classified, never 'not possible')
+            from .api_testing import outcome_fields
+            record.update(outcome_fields(plan._failure))
+            return record
         if not plan.steps:
             record.update(execution_status="Not run", skip_reason="Not automated: " + (plan.not_possible or
                                                                                          "no iOS steps were planned"))
@@ -275,6 +280,9 @@ def _names(controls: list[dict]) -> set[str]:
     return {x for c in controls for x in (c["name"], c["label"]) if x}
 
 
+PLAN_BATCH = 10  # test cases per iOS planning call
+
+
 def plan_cases(cases: list[dict], controls: list[dict], ask=None, screens: list[dict] | None = None) -> list[IosCase]:
     """The AI turns each test case into steps over the REAL controls of the app (only names / labels a screen
     shows). With `screens` (what discovery found) a case may start from launch and walk to the screen it needs."""
@@ -291,11 +299,20 @@ def plan_cases(cases: list[dict], controls: list[dict], ask=None, screens: list[
               "why in not_possible. Return a JSON array of {case, steps, not_possible}.\n" + where
               + "\nTEST CASES:\n"
               + json.dumps([{"id": c["id"], "title": c.get("title"), "steps": c.get("steps")} for c in cases]))
+    if len(cases) > PLAN_BATCH:  # (bounded prompts: every case is planned, a batch at a time)
+        return [p for i in range(0, len(cases), PLAN_BATCH)
+                for p in plan_cases(cases[i:i + PLAN_BATCH], controls, ask=ask, screens=screens)]
     try:
         plans = ask(prompt, list[IosCase] | IosCase, agent="ios", page="screen")
     except (LLMError, ValueError) as error:
-        return [IosCase(case=c["id"], not_possible=f"the AI could not plan iOS steps ({str(error)[:120]})")
-                for c in cases]
+        from .api_testing import planning_failure
+        failure = planning_failure(error, "iOS steps")
+        out = []
+        for c in cases:
+            case = IosCase(case=c["id"], title=c.get("title") or "", not_possible=failure["reason"])
+            case._failure = failure
+            out.append(case)
+        return out
     plans = plans if isinstance(plans, list) else [plans]
     known = {c["id"] for c in cases}
     names = _names(controls) | {n for sc in screens or [] for n in _names(sc["controls"])}

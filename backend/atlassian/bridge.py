@@ -625,9 +625,14 @@ def _nonexecution(result: dict, case: dict) -> dict:
             stage = "Queue"
         category = case.get("provider_category") or ("quota" if "quota" in text or "credits" in text else
                    "rate_limit" if "429" in text else "provider_unavailable")
-        action = ("Restore provider billing or project credits before retrying." if category == "quota" else
-                  "Wait for provider capacity and retry." if category in ("temporary", "rate_limit", "tokens", "requests", "queue_timeout") else
+        action = ("Restore provider billing or project credits before retrying." if category in (
+                      "quota", "insufficient_credits", "quota_exhausted") else
+                  "Wait for provider capacity and retry." if category in (
+                      "temporary", "rate_limit", "rate_limited", "tokens", "requests", "queue_timeout",
+                      "provider_timeout", "provider_unavailable") else
                   "Check the selected provider configuration and retry.")
+    elif result.get("deferred"):
+        stage, category, action = "Planning", "deferred", "Run the deferred cases in another execution or batch."
     elif result.get("status") == "Cancelled":
         stage, category, action = "Execution", "cancelled", "Start another attempt when ready."
     elif result.get("access_blocked") or result.get("failure_category") or result.get("excluded"):
@@ -640,7 +645,13 @@ def _nonexecution(result: dict, case: dict) -> dict:
         stage, category, action = "Setup", "precondition", "Review the stated constraint before retrying."
     else:
         stage, category, action = "Execution", "worker", "Check the worker log and retry this case."
-    phase = "Waiting for AI provider" if category in ("temporary", "requests", "tokens", "rate_limit", "queue_timeout") else (
+    if case.get("retryable") is False:  # (classified by the engine: llm.ai_failure - e.g. no credits, a bad key)
+        retryable = False
+    if case.get("corrective_action"):
+        action = str(case["corrective_action"])[:300]
+    phase = "Deferred" if category == "deferred" else "Waiting for AI provider" if category in (
+        "temporary", "requests", "tokens", "rate_limit", "queue_timeout", "rate_limited", "provider_timeout",
+        "provider_unavailable", "network") else (
         "Design failed" if category == "invalid_design" else result["status"])
     return {"reason": reason, "failure_stage": stage, "error_category": category, "retryable": retryable,
                 "corrective_action": action, "phase": phase}
@@ -694,7 +705,9 @@ def _android_results(run_dir: Path) -> dict[str, dict]:
         outcome, detail = str(item.get("outcome") or ""), str(item.get("detail") or "")
         status = {"not automated": "Not automated", "incomplete": "Blocked"}.get(outcome, "Not automated")
         out[m.group(1)] = {"execution_status": status, "actual_result": detail,
-                           "skip_reason": f"{status}: {detail or outcome}"[:500]}
+                           "skip_reason": f"{status}: {detail or outcome}"[:500],
+                           **({"blocked_by_provider": f"Blocked: {detail}"[:500]} if item.get("provider_failure")
+                              else {})}
     return out
 
 
@@ -753,6 +766,8 @@ def collect(db, tenant: str, execution_id: str, run_dir: Path, run_status: str =
     if summ.get("login_outcome"):
         ex["login_outcome"] = str(summ["login_outcome"])[:80]
     provider_failure = waiting_on
+    from ..requirement_tests import read_deferred
+    deferred = read_deferred(run_dir) if Path(run_dir).is_dir() else {}
     if summ.get("stop_kind") == "ai_unavailable":
         provider_failure = str(summ.get("incomplete_reason") or "The selected AI provider is unavailable.")[:500]
         ex["provider_failure"] = provider_failure
@@ -766,6 +781,10 @@ def collect(db, tenant: str, execution_id: str, run_dir: Path, run_status: str =
             ex.setdefault("provider_failure", reason)
             result = {"status": status, "reason": reason, "evidence": [], "actual": "",
                       "run_case": str((c or {}).get("tc_id") or ""), "blocked_by_provider": True}
+        elif c is None and cid in deferred:
+            status = "Not run"
+            result = {"status": status, "reason": deferred[cid], "evidence": [], "actual": "", "run_case": "",
+                      "deferred": True}
         elif c is None and access.get("state") == "timed_out":
             result = {"status": "Blocked", "reason": f"Blocked: {access.get('message')} ({access.get('url')}) - "
                                                      f"{access.get('help')}"[:500],
@@ -860,12 +879,27 @@ def collect(db, tenant: str, execution_id: str, run_dir: Path, run_status: str =
                 {cid: get_case(db, tenant, cid) for cid, _s, _r in stored}, Path(run_dir))
         except Exception as error:  # (keeping automation is extra: results stand without it)
             ex["automation_store"] = {"error": type(error).__name__}
+    # one record per case per execution (never a duplicate): a later attempt (resume / retry) replaces it, and the
+    # earlier outcome is kept in its attempt history - a resumed execution never hides what happened before
+    before = {r["test_case_id"]: json.loads(r["data"]) for r in db.execute(
+        "SELECT test_case_id, data FROM req_results WHERE tenant_id = ? AND execution_id = ?", (tenant, execution_id))}
+    for cid, _status, result in stored:
+        old = before.get(cid)
+        if not old:
+            continue
+        history = list(old.get("previous_attempts") or [])
+        entry = {k: old.get(k) for k in ("status", "run_id", "run_folder", "at")}
+        entry["reason"] = str(old.get("reason") or "")[:300]
+        if (old.get("run_id"), old.get("at")) != (result.get("run_id"), result.get("at")) and entry not in history:
+            history.append(entry)
+        result["previous_attempts"] = history[-20:]
     with db:
         db.executemany("INSERT OR REPLACE INTO req_results (tenant_id, execution_id, test_case_id, status, at, data) "
                        "VALUES (?, ?, ?, ?, ?, ?)",
                        [(tenant, execution_id, cid, status, r["at"], json.dumps(r, default=str))
                         for cid, status, r in stored])
     ex["designed"] = sum(bool(r.get("designed")) for r in results(db, tenant, execution_id))
+    ex["reconciliation"] = reconciliation_counts(results(db, tenant, execution_id))
     for row in db.execute("SELECT status FROM req_results WHERE tenant_id = ? AND execution_id = ?",
                           (tenant, execution_id)):  # (every batch so far, and the excluded cases at the end)
         counts[row["status"]] = counts.get(row["status"], 0) + 1
@@ -891,6 +925,75 @@ def collect(db, tenant: str, execution_id: str, run_dir: Path, run_status: str =
         db.execute("UPDATE req_executions SET status = ?, data = ? WHERE tenant_id = ? AND id = ?",
                    (ex["status"], json.dumps(ex), tenant, execution_id))
     return ex
+
+
+EXECUTED = ("Passed", "Failed", "Flaky", "Requires review")
+
+
+def _stage(result: dict | None, ex: dict, cid: str) -> str:
+    """Where a selected case is in its lifecycle: Selected -> Planned -> Generated -> Executed -> Verified."""
+    if not result:
+        batch = next((b for b in ex.get("batches") or [] if cid in b.get("case_ids", [])), None)
+        if ex.get("status") in ("running", "queued"):
+            return "Running" if (batch or {}).get("status") == "running" or not batch else "Queued"
+        return "Selected"
+    if result.get("deferred"):
+        return "Deferred"
+    if result["status"] in EXECUTED:
+        coverage = (result.get("requirement_coverage") or {}).get("status")
+        return "Verified" if result["status"] == "Passed" and coverage == "complete" else "Executed"
+    if result.get("designed"):
+        return "Generated"
+    return str(result.get("failure_stage") or "Planning")
+
+
+def assertion_status(result: dict | None) -> str:
+    """The final verification of a case's approved assertions: complete / partial / unverified (web, by the
+    assertion audit), not_audited (an engine without a per-expectation audit), not_executed."""
+    if not result or result["status"] not in EXECUTED:
+        return "not_executed"
+    coverage = result.get("requirement_coverage")
+    return str(coverage.get("status")) if isinstance(coverage, dict) and coverage.get("status") else "not_audited"
+
+
+def reconciliation_counts(rows: list[dict]) -> dict:
+    return {"deferred": sum(1 for r in rows if r.get("deferred")),
+            "retryable": sum(1 for r in rows if r["status"] not in EXECUTED and r.get("retryable")),
+            "planned": sum(1 for r in rows if r.get("designed") or r["status"] in EXECUTED),
+            "generated": sum(1 for r in rows if r["status"] in EXECUTED or r.get("automation")),
+            "assertions_verified": sum(1 for r in rows if assertion_status(r) == "complete")}
+
+
+def ledger(db, tenant: str, ex: dict) -> list[dict]:
+    """Every SELECTED case of an execution, one row each, from the stored records only (never computed from what the
+    UI shows): requirement -> approved case (revision, required assertions) -> lifecycle stage -> execution status
+    -> reason / retry -> automation -> evidence -> assertion verification. A case that has no result yet still
+    has its row (Queued / Running / Selected): nothing selected is ever missing."""
+    rows = {r["test_case_id"]: r for r in results(db, tenant, ex["id"])}
+    out = []
+    excluded = {x["id"]: x for x in ex.get("excluded") or []}
+    for cid in [*(ex.get("case_ids") or []), *[c for c in excluded if c not in (ex.get("case_ids") or [])]]:
+        case = get_case(db, tenant, cid) or {}
+        r = rows.get(cid)
+        out.append({
+            "test_case_id": cid, "requirement_id": case.get("requirement_id", ""),
+            "approved_revision": (ex.get("case_versions") or {}).get(cid, case.get("version")),
+            "source_revision": (ex.get("source_versions") or {}).get(cid, case.get("source_version")),
+            "criterion_ids": (ex.get("criteria_by_case") or {}).get(cid, case.get("criterion_ids") or []),
+            "required_assertions": list(dict.fromkeys(str(v) for v in [case.get("expected"),
+                                                                         *(case.get("assertions") or [])] if v)),
+            "stage": _stage(r, ex, cid),
+            "status": r["status"] if r else ("Running" if ex.get("status") == "running" else "Not run"),
+            "reason": str((r or {}).get("reason") or (excluded.get(cid) or {}).get("reason") or ""),
+            "deferred": bool((r or {}).get("deferred")),
+            "retryable": bool((r or {}).get("retryable")) if r and r["status"] not in EXECUTED else False,
+            "error_category": (r or {}).get("error_category", ""),
+            "automation": (r or {}).get("automation", ""), "run_case": (r or {}).get("run_case", ""),
+            "run_folder": (r or {}).get("run_folder", ""),
+            "evidence": list((r or {}).get("evidence") or [])[:20],
+            "assertion_verification": assertion_status(r),
+            "attempts": len((r or {}).get("previous_attempts") or []) + (1 if r else 0)})
+    return out
 
 
 OUTCOME_TEXT = {
@@ -936,7 +1039,9 @@ def outcome_of(ex: dict) -> dict:
              "blocked": counts.get("Blocked", 0),
              "not_automated": counts.get("Not automated", 0), "skipped": counts.get("Skipped", 0),
              "not_run": counts.get("Not run", 0) + counts.get("Cancelled", 0),
-             "prerequisites_added": len((ex.get("prerequisites") or {}).get("added") or [])}
+             "prerequisites_added": len((ex.get("prerequisites") or {}).get("added") or []),
+             **{k: (ex.get("reconciliation") or {}).get(k, 0) for k in ("deferred", "retryable", "planned",
+                                                                         "generated", "assertions_verified")}}
     status = ex.get("status")
     if status in ("running", "queued"):
         key = "running"

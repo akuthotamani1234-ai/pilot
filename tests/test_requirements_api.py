@@ -127,7 +127,9 @@ def test_incremental_import_reports_new_changed_unchanged_and_what_needs_analysi
     assert first["needs_analysis"] == ["SHOP-1", "SHOP-2"] and first["duration_s"] >= 0
     an.analyze(db, "t1", "jira-main:jira_issue:SHOP-1", approvals_db=audit_path(db).with_name("ap.sqlite"),
                audit_db=audit_path(db))
-    mock.touch("SHOP-1", T0 + timedelta(days=30), summary="Login, reworded")
+    # (the edit is AFTER the first sync's high-water mark, which is the real clock: a fixed T0 + 30 days began to
+    # fall before it on 2026-12-01 and the test failed - a date bomb in the test, not a product defect)
+    mock.touch("SHOP-1", datetime.now(UTC) + timedelta(minutes=5), summary="Login, reworded")
     second = run(db, mock, "incremental", filters=ImportFilter(project="SHOP"))
     assert second["changed_keys"] == ["SHOP-1"] and second["new_keys"] == []
     assert second["unchanged"] >= 0 and second["new"] == 0

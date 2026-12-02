@@ -79,6 +79,63 @@ def _retry_after(value: str) -> float | None:
         return None
 
 
+# Why an AI request did not give a usable answer, for a test case's outcome (REST, iOS, web): the category, whether
+# trying again later can succeed by itself (retryable) or needs a person first, and whether it is the PROVIDER (the
+# case was never really tried - Blocked by the provider) or the AI's ANSWER (the design failed - never 'the
+# application cannot do it'). A temporary provider failure is never a permanent automation limitation.
+AI_FAILURES = {
+    "insufficient_credits": (False, "Add API credits for the selected provider, then retry."),
+    "quota_exhausted": (False, "Check the provider quota and billing, then retry."),
+    "rate_limited": (True, "Wait for provider capacity and retry."),
+    "provider_timeout": (True, "The provider timed out. Retry later."),
+    "provider_unavailable": (True, "The provider is temporarily unavailable. Retry later."),
+    "network": (True, "Check the network connection to the provider and retry."),
+    "invalid_credentials": (False, "Check the API key configured for this run."),
+    "provider_permission": (False, "Check the provider account's permissions for this model."),
+    "unsupported_model": (False, "Check the selected model: it is unknown or cannot do this task."),
+    "invalid_ai_output": (True, "The AI's answer was not usable. Retry; review the case if it repeats."),
+    "provider_error": (True, "Check the provider settings and retry."),
+}
+_CREDIT_CODES = ("credit_balance_exhausted", "insufficient_quota", "billing_hard_limit_reached")
+
+
+def ai_failure(error: BaseException) -> dict:
+    """{'category', 'retryable', 'action', 'provider': True when the provider (not the AI's answer) failed}."""
+    d = getattr(error, "diagnostics", None) or {}
+    kind, text = d.get("classification"), str(error).lower()
+    code = str(d.get("error_code") or d.get("error_type") or "")
+    if kind == "quota":
+        category = "insufficient_credits" if code in _CREDIT_CODES or "credit" in text else "quota_exhausted"
+    elif kind == "temporary":
+        category = "rate_limited" if ("429" in text or d.get("limit_resource")) else "provider_unavailable"
+    elif kind in ("timeout", "queue_timeout"):
+        category = "provider_timeout"
+    elif kind == "connection":
+        category = "network"
+    elif kind == "credentials":
+        category = "invalid_credentials"
+    elif kind == "permission":
+        category = "provider_permission"
+    elif kind == "model":
+        category = "unsupported_model"
+    elif not isinstance(error, LLMError) or re.search(r"valid json|structured-response|expected structure|"
+                                                      r"not valid|no json", text):
+        category = "invalid_ai_output"
+    elif re.search(r"credit|billing|quota", text):
+        category = "insufficient_credits" if "credit" in text else "quota_exhausted"
+    elif re.search(r"\b429\b|rate.?limit", text):
+        category = "rate_limited"
+    elif re.search(r"timed out|timeout", text):
+        category = "provider_timeout"
+    elif re.search(r"api key|http 401", text):
+        category = "invalid_credentials"
+    else:
+        category = "provider_error"
+    retryable, action = AI_FAILURES[category]
+    return {"category": category, "retryable": retryable, "action": action,
+            "provider": category != "invalid_ai_output"}
+
+
 def _http_diagnostics(response) -> dict:
     from ..safety import redact
 
@@ -231,7 +288,8 @@ def _classify_provider_failure(provider: str, error: BaseException, timeout_s: f
                        else f"{provider} is temporarily unavailable (HTTP {status}).")
             return LLMError(message, diagnostics=diagnostics)
         if status is not None and status >= 500:
-            return LLMError(f"{provider} is temporarily unavailable (HTTP {status}). {detail[:200]}")
+            return LLMError(f"{provider} is temporarily unavailable (HTTP {status}). {detail[:200]}",
+                            diagnostics={"classification": "temporary", "http_status": status})
         return LLMError(f"{provider} request failed (HTTP {status}): {detail[:240]}")
     if isinstance(error, requests.exceptions.JSONDecodeError):
         return LLMError(f"{provider} returned invalid JSON (not a usable AI response).")

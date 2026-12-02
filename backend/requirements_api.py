@@ -603,8 +603,8 @@ def _launch_for(launch: dict, case_ids: list[str]) -> int:
         return _launch_ios(t, tests, case_ids, strategy=strategy)
     if t.type == "android":  # the existing Android engine runs them first ('yours first'), tagged per case
         try:
-            return _launch_android(t, [f"[{x['tc']}] {x['text']}" for x in tests], launch["authorization"],
-                                   launch["x_qa_token"], only=strategy == "requirements")
+            return _launch_android(t, tests, launch["authorization"], launch["x_qa_token"],
+                                   only=strategy == "requirements")
         except HTTPException as error:
             raise HTTPException(error.status_code, f"(Android) {error.detail}") from None
     sandbox = t.payment_provider if (t.payment_provider and t.payment_sandbox_confirmed
@@ -784,15 +784,17 @@ def run_ios(driver, run_dir: Path, bundle_id: str, tests: list[dict], strategy: 
     return records
 
 
-def _launch_android(t, lines: list[str], authorization, x_qa_token, only: bool = False) -> int:
-    """Start the EXISTING Android run (server.start_mobile_run) with the Jira test cases as the owner's tests - one
-    line each, tagged with its test-case id so its outcome maps back. only (requirement-based): the app is still
-    discovered (to plan the cases), then only the cases run; hybrid / autonomous also run the engine's own checks.
-    Returns the job id."""
+def _launch_android(t, tests: list[dict], authorization, x_qa_token, only: bool = False) -> int:
+    """Start the EXISTING Android run (server.start_mobile_run) with the Jira test cases as the owner's tests - as a
+    STRUCTURED handoff (requirement_tests.android_handoff: every case whole, with its test-case id, requirement,
+    criteria and expected results; planned in bounded batches), never a joined text cut at a character limit. Each
+    outcome maps back by its [TC-...] tag. only (requirement-based): the app is still discovered (to plan the
+    cases), then only the cases run; hybrid / autonomous also run the engine's own checks. Returns the job id."""
     import asyncio
     import inspect
 
     from . import server
+    from .requirement_tests import android_handoff
     kw = {}
     for name, p in inspect.signature(server.start_mobile_run).parameters.items():
         d = p.default
@@ -800,8 +802,9 @@ def _launch_android(t, lines: list[str], authorization, x_qa_token, only: bool =
     has_account = bool(t.test_username and t.test_password)
     kw.update(app_mode=t.android_mode, device_id=t.device_id, package_name=t.package_name,
               start_url=t.url if t.android_mode == "web" else "", app_activity=t.app_activity,
-              appium_url=t.appium_url, authorized=True, requirements="\n".join(lines)[:12000],
-              requirements_only=only and bool(lines),
+              appium_url=t.appium_url, authorized=True, requirements="",
+              requirement_tests=json.dumps(android_handoff(tests)) if tests else "",
+              requirements_only=only and bool(tests),
               interaction_testing=True, allow_rules_fallback=False, apk=None, privacy_mode=t.privacy_mode,
               llm_provider=t.llm_provider or None, llm_model=t.llm_model or None, llm_budget_usd=t.llm_budget_usd, api_key=t.api_key,
               test_username=t.test_username, test_password=t.test_password,
@@ -1717,6 +1720,7 @@ def register_requirements_api(app) -> None:
                                 "image": f"/runs/{folder.name}/{image.parent.name}/{image.name}" if image else "",
                                 "login_outcome": summary.get("login_outcome")}
             return {"execution": ex, "live_job_id": ex["run_id"] if job else None, "results": rows, "archived": archived,
+                    "ledger": bridge.ledger(db, ctx["tenant"], ex),
                     "live": {k: live.get(k) for k in ("status", "current", "stages", "run", "lines", "elapsed",
                                                       "pages", "cases", "scripts", "report_ready", "live_pages",
                                                       "started", "tests", "id")

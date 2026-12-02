@@ -87,6 +87,123 @@ def label(cases: list[dict], tests: list[dict]) -> list[dict]:
     return cases
 
 
+ANDROID_CASE_TEXT = 20000  # one approved case's steps: longer is refused for that case with the reason, never cut
+ANDROID_MAX_CASES = 2000
+TC_ID = re.compile(r"^TC-[A-Za-z0-9_-]{1,80}$")
+
+
+def android_handoff(tests: list[dict]) -> list[dict]:
+    """The approved cases of an Android run as structured records (start_mobile_run -> android_config.json ->
+    Session.owner_cases), instead of joined text: every case, whole, with its ids, criteria and expected results.
+    Raises ValueError for a malformed list; never truncates a case."""
+    if not isinstance(tests, list) or len(tests) > ANDROID_MAX_CASES:
+        raise ValueError(f"Expected a list of at most {ANDROID_MAX_CASES} approved test cases.")
+    out, seen = [], set()
+    for t in tests:
+        if not isinstance(t, dict):
+            raise ValueError("Invalid approved test case in the Android handoff.")
+        tc = str(t.get("tc", ""))
+        text = " ".join(str(t.get("text", "")).split())
+        if not TC_ID.fullmatch(tc) or tc in seen or not text:
+            raise ValueError("Missing or duplicate approved test case id or instruction in the Android handoff.")
+        seen.add(tc)
+        expectations = [" ".join(str(v).split()) for v in t.get("expectations") or [] if str(v).strip()]
+        record = {"tc": tc, "id": str(t.get("id", ""))[:90], "title": " ".join(str(t.get("title") or tc).split())[:200],
+                  "text": text, "expectations": expectations,
+                  "requirement": str(t.get("requirement", ""))[:80],
+                  "criteria": [str(c)[:120] for c in t.get("criteria") or []],
+                  "case_version": t.get("case_version"), "source_version": t.get("source_version")}
+        if len(text) + sum(map(len, expectations)) > ANDROID_CASE_TEXT:
+            record["oversize"] = True  # (reported for this case: the planner's per-case limit - split the case)
+        out.append(record)
+    return out
+
+
+DEFERRED_FILE = "deferred_cases.json"
+PAY_WORDS = ("checkout", "check-out", "pay now", "place order", "confirm payment", "/payment", "/checkout")
+
+
+def _optional_rank(case: dict) -> int:
+    """Among OPTIONAL cases only: finish non-pay work first; exploratory AI / checkout-ish titles go first when cut."""
+    blob = f"{case.get('title', '')} {case.get('id', '')} {case.get('expected', '')}".lower()
+    if any(w in blob for w in PAY_WORDS):
+        return 2
+    if case.get("ai") and case.get("type") == "exploratory":
+        return 1
+    return 0
+
+
+def _norm(case: dict) -> tuple:
+    return (" ".join(str(case.get("title", "")).lower().split()),
+            tuple(" ".join(str(s).lower().split()) for s in case.get("steps") or []))
+
+
+def budget_suite(designed: list[dict], room: int) -> tuple[list[dict], list[dict], list[dict]]:
+    """A hybrid suite within its test-case budget, approved work first. Returns (kept, optional_left_out, deferred).
+
+    Capacity is reserved in this order, and nothing earlier is ever displaced by anything later:
+      1. approved requirement cases (case['requirement_test']), in their handoff order, every designed case of one
+         approved test kept together (its distinct approved expectations are never merged away)
+      2. your own plain-English tests
+      3. optional cases (built-in / AI exploratory), ranked by _optional_rank; an optional case that repeats an
+         approved case (same title and steps) is dropped as a duplicate - the approved one stays
+    An approved case that does not fit is DEFERRED (returned, to be recorded with its reason) - never silently cut.
+    """
+    approved = [c for c in designed if c.get("requirement_test")]
+    own = [c for c in designed if not c.get("requirement_test") and c.get("my_test")]
+    seen = {_norm(c) for c in approved}
+    optional = [c for c in designed if not c.get("requirement_test") and not c.get("my_test")]
+    unique = []
+    for c in optional:
+        if _norm(c) in seen and c.get("title"):
+            continue
+        unique.append(c)
+    optional = sorted(unique, key=_optional_rank)  # (stable: discovery order kept within a rank)
+    groups: dict[str, list[dict]] = {}
+    for c in approved:
+        groups.setdefault(str(c["requirement_test"]), []).append(c)
+    kept, deferred = [], []
+    for members in groups.values():
+        (kept if len(kept) + len(members) <= room and not deferred else deferred).extend(members)
+    free = max(0, room - len(kept))
+    kept += own[:free]
+    left_out = own[free:]
+    free = max(0, room - len(kept))
+    kept += optional[:free]
+    left_out += optional[free:]
+    return kept, left_out, deferred
+
+
+def write_deferred(run_dir, deferred: list[dict], budget: int) -> None:
+    """The run's ledger of approved cases it could not take on (bridge.collect records each as Deferred)."""
+    if not run_dir:
+        return
+    path = Path(run_dir) / DEFERRED_FILE
+    rows = []
+    for tc in dict.fromkeys(str(c.get("requirement_test")) for c in deferred):
+        rows.append({"requirement_test": tc, "reason": (
+            f"Deferred: the approved cases selected for this run exceed its test-case budget (MAX_TEST_CASES="
+            f"{budget}); this case was kept in the execution ledger and was not designed or executed. Run it in "
+            f"another execution or a smaller batch.")})
+    if rows:
+        path.write_text(json.dumps(rows, indent=1), encoding="utf-8")
+    elif path.is_file() and not path.is_symlink():
+        path.unlink()
+
+
+def read_deferred(run_dir) -> dict[str, str]:
+    """{requirement test case id: reason} from a run's ledger ({} when none)."""
+    path = Path(run_dir) / DEFERRED_FILE
+    if not path.is_file() or path.is_symlink():
+        return {}
+    try:
+        rows = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return {str(r["requirement_test"]): str(r.get("reason", ""))[:500] for r in rows
+            if isinstance(r, dict) and r.get("requirement_test")} if isinstance(rows, list) else {}
+
+
 def required_fields(expected: str) -> list[str]:
     """Enumerated required inputs are independent negative validations."""
     match = re.search(r"\b(?:must (?:provide|enter|supply)|required fields (?:are|include))\s+([^.;:\n]+)",

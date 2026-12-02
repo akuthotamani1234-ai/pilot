@@ -492,7 +492,32 @@ class _Plan(BaseModel):
     not_possible: str = ""
 
 
-def tests_for_cases(cases: list[dict], ops: list[dict], ask=None) -> tuple[list[ApiTest], dict[str, str]]:
+def planning_failure(error: BaseException, what: str) -> dict:
+    """A case the AI could not plan: why, classified (llm.ai_failure). A PROVIDER failure (credits, quota, rate
+    limit, timeout, network, key, model) is Blocked by the provider and retryable as classified; an unusable AI
+    ANSWER is 'Design failed' (retry / review). Neither is reported as a permanent automation limitation."""
+    from .llm import ai_failure
+    kind = ai_failure(error)
+    detail = str(error)[:200]
+    if kind["provider"]:
+        reason = f"Blocked: the AI provider could not plan the {what} ({kind['category']}): {detail}"
+    else:
+        reason = f"Design failed: the AI's answer for the {what} was not usable ({kind['category']}): {detail}"
+    return {"reason": reason[:500], **kind}
+
+
+def outcome_fields(why) -> dict:
+    """The run-record fields of a case that was not planned (why: a reason text, or planning_failure's dict)."""
+    if not isinstance(why, dict):
+        return {"execution_status": "Not run", "skip_reason": str(why)[:500]}
+    out = {"execution_status": "Not run", "skip_reason": why["reason"], "provider_category": why["category"],
+           "retryable": why["retryable"], "corrective_action": why["action"]}
+    if why["provider"]:
+        out.update(execution_status="Blocked", blocked_by_provider=why["reason"])
+    return out
+
+
+def tests_for_cases(cases: list[dict], ops: list[dict], ask=None) -> tuple[list[ApiTest], dict]:
     """The AI maps each test case to API tests built ONLY from the documented operations. Returns (tests, {case id:
     why it could not be mapped})."""
     from .llm import LLMError, ask_structured
@@ -542,8 +567,8 @@ def tests_for_cases(cases: list[dict], ops: list[dict], ask=None) -> tuple[list[
             plans = ask(prompt, list[_Plan] | _Plan, agent="api_tests", page="api")
             plans = plans if isinstance(plans, list) else [plans]  # (one test case: one object is fine too)
         except (LLMError, ValueError) as error:
-            for c in batch:
-                why[c["id"]] = f"Not automated: the AI could not plan API tests ({str(error)[:120]})"
+            for c in batch:  # (the AI did not answer usably: never 'the API cannot do it')
+                why[c["id"]] = planning_failure(error, "API tests")
             continue
         seen = set()
         for p in plans:
@@ -573,8 +598,8 @@ def to_run_cases(results: list[dict], why: dict[str, str], case_ids: list[str]) 
     for cid in case_ids:
         mine = [r for r in results if r.get("case") == cid]
         if not mine:
-            out.append({"requirement_test": cid, "tc_id": cid, "execution_status": "Not run",
-                        "skip_reason": why.get(cid, "Not automated: no API test was planned for it")})
+            out.append({"requirement_test": cid, "tc_id": cid,
+                        **outcome_fields(why.get(cid, "Not automated: no API test was planned for it"))})
             continue
         # a step after a BLOCKED step depends on what that step would have done (the pet a blocked POST never
         # created is not found): its failure is not the API's - the case is Blocked. A failure BEFORE it stays Failed.

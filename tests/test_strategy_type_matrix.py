@@ -33,8 +33,8 @@ def routed(api, monkeypatch):
         "api", cases=sorted(ids), ai=t.llm_provider, explore=explore))
     monkeypatch.setattr(rapi, "_launch_ios", lambda t, tests, ids, strategy="": job(
         "ios", cases=sorted(ids), ai=t.llm_provider, strategy=strategy))
-    monkeypatch.setattr(rapi, "_launch_android", lambda t, texts, a, x, only=False: job(
-        "android", cases=sorted(s.split("]")[0][1:] for s in texts), ai=t.llm_provider, only=only))
+    monkeypatch.setattr(rapi, "_launch_android", lambda t, tests, a, x, only=False: job(
+        "android", cases=sorted(x["tc"] for x in tests), ai=t.llm_provider, only=only))
     monkeypatch.setattr(rapi.execution_preflight, "check", lambda **kw: {
         "ok": True, "problems": [], "needs_ai": True, "ai": {"provider": kw["llm_provider"] or "openai", "model": ""}})
     monkeypatch.setattr(rapi, "_watch", lambda *a, **k: None)
@@ -94,7 +94,7 @@ def test_simultaneous_api_launches_keep_distinct_jobs_and_reports(monkeypatch, t
     monkeypatch.setattr(server, "RUNS", tmp_path)
     monkeypatch.setattr(requirements_api.time, "strftime", lambda *args: "same_second")
     monkeypatch.setattr(api_testing, "run", lambda *args, **kwargs: [])
-    target = SimpleNamespace(api_spec_url="", url="https://example.test", llm_provider=None,
+    target = SimpleNamespace(api_spec_url="", url="https://example.test", llm_provider=None, privacy_mode="cloud", llm_budget_usd=None,
                              llm_model=None, api_token="", api_key="", api_allow=[])
     with ThreadPoolExecutor(2) as pool:
         jobs = list(pool.map(lambda _: requirements_api._launch_api(target, [], []), range(2)))

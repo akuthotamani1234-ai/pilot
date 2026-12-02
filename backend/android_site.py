@@ -1103,6 +1103,12 @@ class SiteSession(Session):
         self.reserve = 6 if ask else 0
         for screen in list(self.screens):
             self.record_protected_controls(screen)
+        if self.owner_cases(requirements):  # (your tests / approved requirement cases first, each with its outcome)
+            stopped = self.yours_first(ask, requirements)
+            if stopped or self.only_yours(requirements):
+                self.finish()
+                return stopped
+            requirements = ""  # (already planned as your tests: not repeated as free text for the AI's journeys)
         stopped = self.execute(self.plan())
         self.finish()
         return self.journeys(ask, requirements, stopped)

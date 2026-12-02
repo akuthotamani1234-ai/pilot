@@ -2425,22 +2425,17 @@ def test_design_agent(state: QAState) -> QAState:
     designed = mine + journeys + feats + learned + checks + ai + crud + forms + pairs + items_ + roles_ + mobile_
     small = small + cleanup_case(crud)  # (never cut by MAX_TEST_CASES: what a staging run created must be removed)
 
-    def _completion_rank(c: dict) -> int:
-        """Prefer finishing non-pay work; cut exploratory / checkout-ish titles first when over budget."""
-        blob = f"{c.get('title', '')} {c.get('id', '')} {c.get('expected', '')}".lower()
-        if any(w in blob for w in ("checkout", "check-out", "pay now", "place order", "confirm payment",
-                                   "/payment", "/checkout")):
-            return 2
-        if c.get("ai") and c.get("type") == "exploratory":
-            return 1
-        return 0
-
-    designed = sorted(designed, key=_completion_rank)
     room = max(0, settings.max_test_cases - len(small) - len(blocked))
-    if len(designed) > room:
-        print(f"  [test-design] {len(designed) - room} test case(s) left out: MAX_TEST_CASES={settings.max_test_cases} "
-              f"(non-pay work kept ahead of exploratory/checkout-ish titles)")
-    cases = finalize_cases(designed[:room] + small + blocked, state)
+    kept, left_out, deferred = requirement_tests.budget_suite(designed, room)
+    if left_out:
+        print(f"  [test-design] {len(left_out)} optional test case(s) left out: MAX_TEST_CASES={settings.max_test_cases} "
+              f"(approved requirement cases and your own tests reserved first; non-pay work kept ahead of "
+              f"exploratory/checkout-ish titles)")
+    if deferred:
+        print(f"  [test-design] {len(deferred)} approved requirement case(s) DEFERRED: the approved cases alone exceed "
+              f"MAX_TEST_CASES={settings.max_test_cases} - each is recorded with its reason (never dropped)")
+    requirement_tests.write_deferred(state.get("run_dir"), deferred, settings.max_test_cases)
+    cases = finalize_cases(kept + small + blocked, state)
     bad = {c["tc_id"]: validate_case(c) for c in cases if validate_case(c)}
     if bad:  # (should never happen - a case without its fields can't be reported correctly)
         print(f"  [test-design] {len(bad)} test case(s) are incomplete: {bad}")
@@ -2461,7 +2456,7 @@ def test_design_agent(state: QAState) -> QAState:
         print(f"  [test-design] {len(extra)} accepted plugin assertion(s) added")
     _write_cases(state["run_dir"], cases)
     write_workbook(Path(state["run_dir"]), cases)  # Excel copy; results are added by the Report step
-    return {"test_cases": cases, "app_map": state["app_map"], "cases_left_out": max(0, len(designed) - room),
+    return {"test_cases": cases, "app_map": state["app_map"], "cases_left_out": len(left_out) + len(deferred),
             "log": state.get("log", []) + [f"Test design: {summary}."]}
 
 

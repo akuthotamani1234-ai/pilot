@@ -287,7 +287,8 @@
   const tallyText = (ex) => { const t = ex.tally; if (!t) return "";
     if (!t.selected && t.autonomous) {  // (an autonomous execution: the scenarios its own run executed)
       const a = t.autonomous; return `autonomous scenarios ${a.cases} · passed ${a.passed} · failed ${a.failed}${a.not_run ? ` · not run ${a.not_run}` : ""}`; }
-    return `executed ${t.executed} of ${t.selected} · passed ${t.passed} · failed ${t.failed}${t.requires_review ? ` · needs review ${t.requires_review}` : ""} · blocked ${t.blocked} · not automated ${t.not_automated}${t.not_run ? ` · not run ${t.not_run}` : ""}`; };
+    // (every count from the stored results: a deferred / blocked case is never executed or passed)
+    return `executed ${t.executed} of ${t.selected} · passed ${t.passed} · failed ${t.failed}${t.requires_review ? ` · needs review ${t.requires_review}` : ""} · blocked ${t.blocked} · not automated ${t.not_automated}${t.not_run ? ` · not run ${t.not_run}` : ""}${t.deferred ? ` (deferred ${t.deferred})` : ""}${t.retryable ? ` · retryable ${t.retryable}` : ""}${t.selected && t.executed ? ` · assertions verified ${t.assertions_verified || 0} of ${t.selected}` : ""}`; };
   const statusBadge = (s) => badge(s || "—", { complete: "ok", partial: "warn", failed: "bad", cancelled: "warn", running: "info" }[s] || "");
   function navCount(n) { const c = $("navReviews"); c.hidden = !n; c.textContent = n || ""; c.setAttribute("aria-label", `${n} waiting`); }
 

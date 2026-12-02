@@ -644,6 +644,44 @@ def _stop_requested(stop_path) -> bool:
     return bool(note)
 
 
+OWNER_BATCH = 6  # owner / approved cases per AI planning call (bounded prompt; every case still planned)
+
+
+def _journey_batch(journey_model, cap):
+    """{"journeys": [...]} as asked. Providers sometimes answer a bare list, or wrap the list in another single key
+    ({"user_journeys": [...]}): both are accepted. Invalid journeys are left out, not fatal."""
+    from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, model_validator
+
+    one = TypeAdapter(journey_model)
+
+    class JourneyBatch(BaseModel):
+        model_config = ConfigDict(extra="ignore")
+        journeys: list[journey_model] = Field(default_factory=list, max_length=cap)
+
+        @model_validator(mode="before")
+        @classmethod
+        def unwrap(cls, data):
+            if isinstance(data, list):
+                data = {"journeys": data}
+            elif isinstance(data, dict) and not isinstance(data.get("journeys"), list):
+                lists = [value for value in data.values() if isinstance(value, list)]
+                if len(lists) == 1:
+                    data = {"journeys": lists[0]}
+            if not isinstance(data, dict) or not isinstance(data.get("journeys"), list):
+                raise ValueError('Return an object {"journeys": [...]}')
+            kept = []
+            for item in data["journeys"]:
+                try:
+                    kept.append(one.validate_python(item))
+                except ValidationError:
+                    continue
+            if data["journeys"] and not kept:
+                raise ValueError("None of the journeys matched the requested structure")
+            return {"journeys": kept[:cap]}
+
+    return JourneyBatch
+
+
 class Budget(Exception):
     """The interaction budget (tries or time) is used up, or the person pressed Stop."""
 
@@ -1702,14 +1740,13 @@ class Session:
     # -------- AI journeys
     def ai_journeys(self, ask, requirements: str = "", owner: bool = False):
         """Ask the AI for end-to-end journeys over the observed controls; keep only the ones that pass a replay."""
-        # your own tests: up to 10 lines (CartNShop: lines 5 and 6 were silently cut by a limit of 4); the AI's own
-        # generic journeys stay at 4
-        owner_tests = [line.strip() for line in (requirements or "").splitlines() if line.strip()][:10] if owner else []
-        cap = max(4, len(owner_tests))
-        import json
+        # your own tests / approved requirement cases: EVERY one, planned in bounded batches (never a line cap - a
+        # cap once cut lines 5 and 6 of CartNShop silently); the AI's own generic journeys stay at 4
+        owner_cases = self.owner_cases(requirements) if owner else []
+        cap = 4
         from typing import Literal
 
-        from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, create_model, model_validator
+        from pydantic import BaseModel, ConfigDict, Field, create_model
 
         screen_alias = {f"S{i}": s for i, s in enumerate(self.screens[:8], 1)}
         element_alias, inventory = {}, []
@@ -1753,41 +1790,40 @@ class Session:
             start: Literal[tuple(screen_alias)]
             steps: list[bound] = Field(min_length=2, max_length=12)
 
-        one = TypeAdapter(Journey)
+        def batch_model(cap, case_refs=()):
+            journey = (create_model("OwnerJourney", __base__=Journey, case=(Literal[tuple(case_refs)] | None, None))
+                       if case_refs else Journey)
+            return _journey_batch(journey, cap)
 
-        class JourneyBatch(BaseModel):
-            """{"journeys": [...]} as asked. Providers sometimes answer a bare list, or wrap the list in another
-            single key ({"user_journeys": [...]}): both are accepted. Invalid journeys are left out, not fatal."""
-            model_config = ConfigDict(extra="ignore")
-            journeys: list[Journey] = Field(default_factory=list, max_length=cap)
+        if not owner_cases:
+            self._ask_journeys(ask, batch_model(cap), cap, inventory, observed, requirements, screen_alias,
+                               element_alias)
+            return
+        for case in [c for c in owner_cases if c.get("oversize")]:
+            self.tried.append({"check": "Your test: " + case["label"], "outcome": "not automated",
+                               "detail": "the approved steps and expected results are longer than one planning call "
+                                         "takes for a single test case: split this test case (nothing was cut)"})
+        owner_cases = [c for c in owner_cases if not c.get("oversize")]
+        for start_at in range(0, len(owner_cases), OWNER_BATCH):
+            batch = owner_cases[start_at:start_at + OWNER_BATCH]
+            refs = {f"T{start_at + i}": case for i, case in enumerate(batch, 1)}
+            self._ask_journeys(ask, batch_model(len(batch), tuple(refs)), len(batch), inventory, observed, "",
+                               screen_alias, element_alias, owner_refs=refs)
 
-            @model_validator(mode="before")
-            @classmethod
-            def unwrap(cls, data):
-                if isinstance(data, list):
-                    data = {"journeys": data}
-                elif isinstance(data, dict) and not isinstance(data.get("journeys"), list):
-                    lists = [value for value in data.values() if isinstance(value, list)]
-                    if len(lists) == 1:
-                        data = {"journeys": lists[0]}
-                if not isinstance(data, dict) or not isinstance(data.get("journeys"), list):
-                    raise ValueError('Return an object {"journeys": [...]}')
-                kept = []
-                for item in data["journeys"]:
-                    try:
-                        kept.append(one.validate_python(item))
-                    except ValidationError:
-                        continue
-                if data["journeys"] and not kept:
-                    raise ValueError("None of the journeys matched the requested structure")
-                return {"journeys": kept[:cap]}
-
+    def _ask_journeys(self, ask, JourneyBatch, cap, inventory, observed, requirements, screen_alias, element_alias,
+                      owner_refs=None):
+        """One bounded AI call: generic journeys, or ONE batch of owner / approved cases (owner_refs: ref -> case).
+        Every owner case of the batch ends with an outcome: a replayed journey, or 'not automated' with why."""
+        import json
+        owner_tests = [{"ref": ref, "title": c["title"], "steps": c["text"], "expected": c.get("expectations") or []}
+                       for ref, c in (owner_refs or {}).items()]
         prompt = (
-            ("THE OWNER'S OWN TESTS come first: write exactly one journey for EACH line of `owner_tests`, in that "
-             "order, that does what the line says and ends with assertions of what it expects. When a line cannot be "
-             "done with the controls below - its screen was not reached (behind a login), or the app has no such "
-             "feature - leave it out: it is reported as not automated. NEVER write a placeholder journey that only taps "
-             "a logo or a title and checks the screen is there. Title = the owner's line, unchanged.\n"
+            ("THE OWNER'S OWN TESTS come first: write exactly one journey for EACH entry of `owner_tests`, in that "
+             "order, that does what its steps say and ends with assertions of EVERY result in its `expected` list. "
+             "Set `case` to the entry's `ref`. When an entry cannot be done with the controls below - its screen was "
+             "not reached (behind a login), or the app has no such feature - leave it out: it is reported as not "
+             "automated. NEVER write a placeholder journey that only taps a logo or a title and checks the screen is "
+             "there. Never drop or weaken an expected result. Title = the entry's title, unchanged.\n"
              if owner_tests else "")
             + "You are a senior mobile QA engineer testing a TEST BUILD of an Android app"
             + (" (a test website in Android Chrome)" if self.web else "") + f". Propose at most {cap} end-to-end user "
@@ -1800,22 +1836,46 @@ class Session:
             'Return JSON only, exactly this shape: {"journeys": [{"title": "...", "start": "S1", "steps": '
             '[{"action": "tap", "element": "E1"}, {"action": "assert_visible", "element": "E2"}]}]}\n'
         )
+        # (free-text context for the AI's own journeys only; owner / approved cases travel whole in owner_tests)
         prompt += json.dumps({"screens": inventory, "observations": observed, "requirements": requirements[:3000],
                               **({"owner_tests": owner_tests} if owner_tests else {})})
         result = ask(prompt, JourneyBatch)
         journeys = result.journeys if isinstance(result, JourneyBatch) else JourneyBatch.model_validate(result).journeys
         label_ = "Your test: " if owner_tests else "AI journey: "
+        done = set()
         for journey in journeys[:cap]:
-            self.attempt(label_ + journey.title, self._journey, journey, screen_alias, element_alias, bool(owner_tests),
-                         area="journey", where=screen_alias[journey.start]["screen_name"])
-        if owner_tests:  # (a line the AI could not turn into a journey is said, never silently dropped)
-            done = " ".join(j.title.casefold() for j in journeys)
-            for line in owner_tests:
-                if line.casefold()[:40] not in done:
-                    self.tried.append({"check": "Your test: " + line, "outcome": "not automated",
-                                       "detail": "no journey matched this line with the observed controls"})
+            if owner_refs:
+                ref = journey.case or next((r for r, c in owner_refs.items() if r not in done and
+                                            c["title"].casefold()[:40] in journey.title.casefold()), None)
+                if ref is None and any(c.get("tc") for c in owner_refs.values()):
+                    continue  # (an approved case's journey must say which case it is: never guessed)
+                if ref in done:  # (one journey per case: a duplicate is not run twice)
+                    continue
+            shown = journey.title
+            if owner_refs and ref is not None:
+                done.add(ref)
+                journey.title = owner_refs[ref]["title"]  # (the approved title, exact: what the hollow check reads)
+                shown = owner_refs[ref]["label"]  # (+ its [TC-...] tag: what the report and the bridge read)
+            self.attempt(label_ + shown, self._journey, journey, screen_alias, element_alias, bool(owner_tests),
+                         shown, area="journey", where=screen_alias[journey.start]["screen_name"])
+        for ref, case in (owner_refs or {}).items():  # (a case the AI could not plan is said, never dropped)
+            if ref not in done:
+                self.tried.append({"check": "Your test: " + case["label"], "outcome": "not automated",
+                                   "detail": "no journey could be planned for this test case with the observed controls"})
 
-    def _journey(self, journey, screen_alias, element_alias, yours: bool = False):
+    def owner_cases(self, requirements: str = "") -> list[dict]:
+        """Your tests / the approved requirement cases of this run, whole: the structured handoff (config
+        requirement_tests, from the Jira workspace) or one plain-English line each. label = what the report shows
+        ('[TC-...] title' for an approved case, so its outcome maps back to it)."""
+        structured = (getattr(self.device, "config", None) or {}).get("requirement_tests") or []
+        if structured:
+            return [dict(c, label=f"[{c['tc']}] {c['title']}" if c.get("tc") else c["title"]) for c in structured]
+        return [{"tc": "", "title": line, "text": line, "expectations": [], "label": line}
+                for line in (x.strip() for x in (requirements or "").splitlines()) if line]
+
+
+    def _journey(self, journey, screen_alias, element_alias, yours: bool = False, shown: str | None = None):
+        shown = shown or journey.title  # (what the report names it: an approved case's title with its tag)
         screen = screen_alias[journey.start]
         steps, ids = self.nav(screen), []
         user_ref, password_ref = self.account or (TEST_USERNAME, TEST_PASSWORD)
@@ -1824,7 +1884,7 @@ class Session:
                 steps.append({"action": "back"})
                 continue
             if step.element is None:
-                self.tried.append({"check": "AI journey: " + journey.title, "outcome": "rejected", "detail": "A step had no control."})
+                self.tried.append({"check": "AI journey: " + shown, "outcome": "rejected", "detail": "A step had no control."})
                 return
             _, element = element_alias[step.element]
             ids.append(element["id"])
@@ -1835,11 +1895,11 @@ class Session:
                     filled = {s['locator']['value'] for s in steps if s['action'] == 'fill'}
                     if (form and form['submit']['id'] == element['id']
                             and not {e['locators'][0]['value'] for e in form['inputs']} <= filled):
-                        self.tried.append({'check':'AI journey: '+journey.title,'outcome':'rejected',
+                        self.tried.append({'check':'AI journey: '+shown,'outcome':'rejected',
                                            'detail':'Submission journey lacks the form input setup. Empty/invalid inputs require an explicit validation check.'})
                         return
                 if self.protected(label(element)):
-                    self.tried.append({"check": "AI journey: " + journey.title, "outcome": "rejected",
+                    self.tried.append({"check": "AI journey: " + shown, "outcome": "rejected",
                                        "detail": f"'{name(element)}' is not tapped while acting like a user."})
                     return
                 steps += reach(element) + [tap(element)]
@@ -1847,7 +1907,7 @@ class Session:
                 value = (step.value or "").strip()
                 if element.get("password") or value == "TEST_PASSWORD":
                     if not self.has_account or value != "TEST_PASSWORD":
-                        self.tried.append({"check": "AI journey: " + journey.title, "outcome": "rejected",
+                        self.tried.append({"check": "AI journey: " + shown, "outcome": "rejected",
                                            "detail": "Password fields use only the private test account."})
                         return
                     steps.append(fill(element, secret_ref=password_ref))
@@ -1868,11 +1928,11 @@ class Session:
         if yours:
             why = hollow_journey(journey, element_alias, screen)
             if why:  # (it would 'pass' without doing what you asked: said, never counted as a pass)
-                self.tried.append({"check": "Your test: " + journey.title, "outcome": "not automated", "detail": why,
+                self.tried.append({"check": "Your test: " + shown, "outcome": "not automated", "detail": why,
                                    "screen": screen["screen_name"]})
                 return
         authentication = any(s.get("secret_ref") == password_ref for s in steps)
-        flow = self.build("journey", ("Your test: " if yours else "Journey: ") + journey.title, steps,
+        flow = self.build("journey", ("Your test: " if yours else "Journey: ") + shown, steps,
                           authentication=authentication)
         self.keep(flow, {"category": "journey", "screen_id": screen["id"], "screen": screen["screen_name"],
                          "element_ids": ids, "source": "owner" if yours else "ai",
@@ -1947,7 +2007,7 @@ class Session:
     def only_yours(self, requirements: str) -> bool:
         """A requirement-based run (config requirements_only): after YOUR tests nothing else runs - the generic
         checks and AI journeys are listed as not tested with that reason (never silently missing)."""
-        if not ((getattr(self.device, "config", None) or {}).get("requirements_only") and (requirements or "").strip()):
+        if not ((getattr(self.device, "config", None) or {}).get("requirements_only") and self.owner_cases(requirements)):
             return False
         self.cover("journey", "Generic checks and AI journeys", "not tested",
                    "requirement-based run: only the selected test cases run")
@@ -1956,23 +2016,46 @@ class Session:
     def yours_first(self, ask, requirements: str) -> str:
         """YOUR tests first, before every generic check (Session and AppSession both call this): a run that runs out
         of time must not skip them. Returns why it stopped ('' = go on)."""
-        if not (ask and (requirements or "").strip()) or _stop_requested(self.device.stop_path):
-            if (requirements or "").strip() and not ask:
-                for line in [x.strip() for x in requirements.splitlines() if x.strip()][:4]:
-                    self.tried.append({"check": "Your test: " + line, "outcome": "not automated",
-                                       "detail": "no AI was available to turn this test into app steps "
-                                                 "(choose an AI provider for the run)"})
+        cases = self.owner_cases(requirements)
+        if not (ask and cases) or _stop_requested(self.device.stop_path):
+            for case in cases if not ask else []:  # (every case is said - not only the first few)
+                self.tried.append({"check": "Your test: " + case["label"], "outcome": "not automated",
+                                   "detail": "no AI was available to turn this test into app steps "
+                                             "(choose an AI provider for the run)"})
+            for case in cases if ask else []:
+                self.tried.append({"check": "Your test: " + case["label"], "outcome": "incomplete",
+                                   "detail": "the run was stopped before this test case was planned"})
             return ""
         try:
             self.ai_journeys(ask, requirements, owner=True)
         except Budget as reason:
+            self._owner_outcomes(cases, "incomplete", f"not planned or run: {budget_reason(str(reason))}")
             return str(reason)
-        except Exception as error:  # an AI failure never fails the run: it is reported
+        except Exception as error:  # an AI failure never fails the run: it is reported, per case
             from .android_runtime import device_unavailable
             if device_unavailable(error):
+                self._owner_outcomes(cases, "incomplete", "the Android session was lost before this test case ran")
                 raise
-            self.tried.append({"check": "Your tests", "outcome": "AI not used", "detail": redact(str(error))[:200]})
+            detail = redact(str(error))[:200]
+            self.tried.append({"check": "Your tests", "outcome": "AI not used", "detail": detail})
+            from .llm import LLMError
+            provider = isinstance(error, LLMError)
+            self._owner_outcomes(cases, "incomplete" if provider else "not automated",
+                                 ("the AI provider failed before this test case was planned: " if provider else
+                                  "planning failed: ") + detail, provider=provider)
         return ""
+
+    def _owner_outcomes(self, cases, outcome, detail, provider=False):
+        """Every owner / approved case without an outcome yet gets this one (never left without a trace)."""
+        said = " ".join(str(x.get("check", "")) for x in self.tried) + " " + " ".join(
+            str(f.get("name") or f.get("title") or "") for f in self.flows)
+        for case in cases:
+            if case.get("tc") and f"[{case['tc']}]" in said:
+                continue
+            if not case.get("tc") and ("Your test: " + case["label"]) in said:
+                continue
+            self.tried.append({"check": "Your test: " + case["label"], "outcome": outcome, "detail": detail[:240],
+                               **({"provider_failure": True} if provider else {})})
 
     def sample_repeated(self, screen: dict, element: dict) -> bool:
         """True = this control is the same one already checked on another item of the same list (each product card
