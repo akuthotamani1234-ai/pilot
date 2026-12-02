@@ -21,6 +21,7 @@ buttons, sharing / sending to other apps, calls and SMS are never pressed (qa_co
 Every planned check ends in the coverage list as passed, failed or not tested with a plain reason - no silent gaps.
 """
 
+import os
 import re
 import secrets
 import time
@@ -1748,57 +1749,73 @@ class Session:
 
         from pydantic import BaseModel, ConfigDict, Field, create_model
 
-        screen_alias = {f"S{i}": s for i, s in enumerate(self.screens[:8], 1)}
-        element_alias, inventory = {}, []
-        for alias, screen in screen_alias.items():
-            listed = []
-            form = find_form(screen, self.native) if self.account_mode != "legacy" else None
-            managed = {e["id"] for e in [*form["inputs"], form["submit"]] if e} if form and form["kind"] in ("login", "signup") else set()
-            for element in screen["elements"]:
-                if element.get("id") in managed:
-                    continue  # Account setup owns credentials; AI journeys exercise other features.
-                if wraps_input(screen, element):
-                    continue  # (the box inside is listed: CartNShop's 'til_email' wrapper was blocked as an e-mail link)
-                if not usable(element) or not (label(element) or element.get("text")):
-                    continue
-                if element.get("clickable") and not element.get("input_capable") and self.protected(label(element)):
-                    continue
-                eid = f"E{len(element_alias) + 1}"
-                element_alias[eid] = (screen, element)
-                listed.append({"id": eid, "type": "input" + (" (password)" if element.get("password") else "")
-                               if element.get("input_capable") else "button" if element.get("clickable") else "text",
-                               "label": name(element)})
-                if len(listed) >= 15:
-                    break
-            inventory.append({"screen": alias, "name": screen["screen_name"], "controls": listed})
-        if not element_alias:
-            return
+        def context(screens):
+            """The S/E references of ONE planning call, over the screens it needs (retrieved, not the first 8)."""
+            screen_alias = {f"S{i}": s for i, s in enumerate(screens, 1)}
+            element_alias, inventory = {}, []
+            for alias, screen in screen_alias.items():
+                listed = []
+                form = find_form(screen, self.native) if self.account_mode != "legacy" else None
+                managed = {e["id"] for e in [*form["inputs"], form["submit"]] if e} if form and form["kind"] in ("login", "signup") else set()
+                for element in screen["elements"]:
+                    if element.get("id") in managed:
+                        continue  # Account setup owns credentials; AI journeys exercise other features.
+                    if wraps_input(screen, element):
+                        continue  # (the box inside is listed: CartNShop's 'til_email' wrapper was blocked as an e-mail link)
+                    if not usable(element) or not (label(element) or element.get("text")):
+                        continue
+                    if element.get("clickable") and not element.get("input_capable") and self.protected(label(element)):
+                        continue
+                    eid = f"E{len(element_alias) + 1}"
+                    element_alias[eid] = (screen, element)
+                    listed.append({"id": eid, "type": "input" + (" (password)" if element.get("password") else "")
+                                   if element.get("input_capable") else "button" if element.get("clickable") else "text",
+                                   "label": name(element)})
+                    if len(listed) >= 15:
+                        break
+                inventory.append({"screen": alias, "name": screen["screen_name"], "controls": listed})
+            if not element_alias:
+                return None
+            references = tuple(element_alias)
+
+            class Step(BaseModel):
+                model_config = ConfigDict(extra="forbid")
+                action: Literal["tap", "fill", "back", "assert_visible", "assert_text", "assert_not_visible"]
+                element: str | None = None
+                value: str | None = Field(default=None, max_length=100)
+                proves: list[int] = Field(default_factory=list, max_length=20)  # an assertion: the results it checks
+
+            bound = create_model("BoundStep", __base__=Step, element=(Literal[references] | None, None))
+
+            class Journey(BaseModel):
+                model_config = ConfigDict(extra="forbid")
+                title: str = Field(min_length=3, max_length=140)
+                start: Literal[tuple(screen_alias)]
+                steps: list[bound] = Field(min_length=2, max_length=12)
+
+            def batch_model(cap, case_refs=()):
+                journey = (create_model("OwnerJourney", __base__=Journey, case=(Literal[tuple(case_refs)] | None, None))
+                           if case_refs else Journey)
+                return _journey_batch(journey, cap)
+            return screen_alias, element_alias, inventory, batch_model
+
         observed = [f"{item['check']} -> {item['outcome']}" for item in self.tried][:20]
-        references = tuple(element_alias)
-
-        class Step(BaseModel):
-            model_config = ConfigDict(extra="forbid")
-            action: Literal["tap", "fill", "back", "assert_visible", "assert_text", "assert_not_visible"]
-            element: str | None = None
-            value: str | None = Field(default=None, max_length=100)
-            proves: list[int] = Field(default_factory=list, max_length=20)  # an assertion: the expected results it checks
-
-        bound = create_model("BoundStep", __base__=Step, element=(Literal[references] | None, None))
-
-        class Journey(BaseModel):
-            model_config = ConfigDict(extra="forbid")
-            title: str = Field(min_length=3, max_length=140)
-            start: Literal[tuple(screen_alias)]
-            steps: list[bound] = Field(min_length=2, max_length=12)
-
-        def batch_model(cap, case_refs=()):
-            journey = (create_model("OwnerJourney", __base__=Journey, case=(Literal[tuple(case_refs)] | None, None))
-                       if case_refs else Journey)
-            return _journey_batch(journey, cap)
-
+        from . import evidence as ev
         if not owner_cases:
-            self._ask_journeys(ask, batch_model(cap), cap, inventory, observed, requirements, screen_alias,
-                               element_alias)
+            # the AI's own journeys: screen groups in turn, screens not analysed yet first (rotation across runs), as
+            # many groups as the batch limit and the device budget allow - the rest stays pending
+            gen_ctx, planned = ev.context("android.generic", requirements), set()
+            for _ in range(int(os.environ.get("QPILOT_EVIDENCE_MAX_BATCHES") or 4)):
+                screens, chosen = self.planning_screens(requirements, ctx=gen_ctx, scope="android.generic")
+                if not chosen or {i["id"] for i in chosen} <= planned:
+                    return  # (no screen this run has not planned on yet: the next run rotates further)
+                planned |= {i["id"] for i in chosen}
+                ctx = context(screens)
+                if ctx is None:
+                    return
+                screen_alias, element_alias, inventory, batch_model = ctx
+                self._planned(chosen, "android.generic", gen_ctx, self._ask_journeys,
+                              ask, batch_model(cap), cap, inventory, observed, requirements, screen_alias, element_alias)
             return
         for case in [c for c in owner_cases if c.get("oversize")]:
             self.tried.append({"check": "Your test: " + case["label"], "outcome": "not automated",
@@ -1808,8 +1825,62 @@ class Session:
         for start_at in range(0, len(owner_cases), OWNER_BATCH):
             batch = owner_cases[start_at:start_at + OWNER_BATCH]
             refs = {f"T{start_at + i}": case for i, case in enumerate(batch, 1)}
-            self._ask_journeys(ask, batch_model(len(batch), tuple(refs)), len(batch), inventory, observed, "",
-                               screen_alias, element_alias, owner_refs=refs)
+            query = " ".join([c["title"] + " " + c["text"] + " " + " ".join(c.get("expectations") or [])
+                              for c in batch])
+            case_ctx = ev.context("android.cases", query)
+            screens, chosen = self.planning_screens(query, ctx=case_ctx, scope="android.cases")
+            ctx = context(screens)
+            if ctx is None:
+                for case in batch:
+                    self.tried.append({"check": "Your test: " + case["label"], "outcome": "not automated",
+                                       "detail": "no usable observed control on the screens discovery reached"})
+                continue
+            screen_alias, element_alias, inventory, batch_model = ctx
+            self._planned(chosen, "android.cases", case_ctx, self._ask_journeys,
+                          ask, batch_model(len(batch), tuple(refs)), len(batch), inventory, observed, "", screen_alias,
+                          element_alias, owner_refs=refs)
+
+    PLANNING_SCREENS = 8  # screens per planning call (the S1..S8 references): chosen by relevance, not the first 8
+
+    def history(self):
+        """This app's analysis history (backend/evidence.py History): per app, tenant, role, privacy mode."""
+        from . import evidence as ev
+        cfg = getattr(self.device, "config", None) or {}
+        app = cfg.get("package_name") or cfg.get("start_url") or (self.screens[0].get("package_name") if self.screens else "")
+        if not hasattr(self, "_history"):
+            self._history = ev.History("android:" + str(app), role="account" if self.has_account else "guest")
+        return self._history
+
+    def _ledger(self):
+        from . import evidence as ev
+        stop = getattr(self.device, "stop_path", None)
+        return ev.Ledger(Path(stop).parent) if stop else ev.Ledger(None)
+
+    def planning_screens(self, query: str = "", ctx: str = "", scope: str = "android.planning"):
+        """(screens, their evidence items) for one planning call (backend/evidence.py): the screens the query is about,
+        the path that reaches them, then fair cover with screens not analysed yet first - a screen discovered late
+        is planned on when needed, and consecutive runs rotate through a large app. Every screen is accounted for."""
+        from . import evidence as ev
+        items = ev.screen_items(self.screens, lambda s: {
+            "name": s.get("screen_name"), "controls": [name(e) for e in s.get("elements") or [] if usable(e)][:30]})
+        chosen, left = ev.select(items, query, budget=10 ** 9, limit=self.PLANNING_SCREENS, history=self.history(),
+                                 ctx=ctx)
+        self._ledger().account(scope, items, chosen, left)
+        return [self.screens[i["order"]] for i in chosen], chosen
+
+    def _planned(self, chosen, scope, ctx, call, *args, **kwargs):
+        """Run one planning call; its screens are analysed only when it returns a validated answer - a failed or
+        incomplete answer leaves them pending (and the error goes on to the caller, which reports every case)."""
+        from . import evidence as ev
+        key = ev.Ledger.analysis_key(chosen, ctx)
+        try:
+            call(*args, **kwargs)
+        except Exception as error:
+            self._ledger().record(scope, key, chosen, "failed", reason=f"{type(error).__name__}: {error}")
+            self.history().update(chosen, "pending", ctx, "analysis failed")
+            raise
+        self._ledger().record(scope, key, chosen, "analysed")
+        self.history().update(chosen, "analysed", ctx)
 
     def _ask_journeys(self, ask, JourneyBatch, cap, inventory, observed, requirements, screen_alias, element_alias,
                       owner_refs=None):

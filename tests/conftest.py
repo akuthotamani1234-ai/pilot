@@ -149,3 +149,10 @@ def _isolated_run_registry():
             registry.setdefault(k, v)
 
 pytest_plugins = ("tests.atlassian_fixtures",)
+
+
+# The evidence analysis history (backend/evidence.py History) rotates planners through an application's evidence
+# across RUNS. Each test is its own application history: one test's analysed evidence never reorders another's.
+@pytest.fixture(autouse=True)
+def _isolated_evidence_history(monkeypatch, tmp_path_factory):
+    monkeypatch.setenv("QPILOT_EVIDENCE_HISTORY_DIR", str(tmp_path_factory.mktemp("evidence-history")))

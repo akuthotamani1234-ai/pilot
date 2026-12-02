@@ -676,7 +676,8 @@ def _launch_api(t, tests: list[dict], case_ids: list[str], explore: bool = False
             say(f"[api] {len(ops)} documented operation(s) at {base}")
             cases = [{"id": x["tc"], "title": x.get("title"), "steps": [x["text"]], "expected": "",
                       "expectations": list(x.get("expectations") or [])} for x in tests]
-            planned, why = api_testing.tests_for_cases(cases, ops) if cases else ([], {})
+            planned, why = api_testing.tests_for_cases(
+                cases, ops, app=base, run_dir=run_dir, role="token" if auth else "guest") if cases else ([], {})
             say(f"[api] {len(planned)} API test(s) planned for {len(cases)} test case(s)")
             if explore:
                 found = api_testing.explore_tests(ops, allow=set(t.api_allow), authed=bool(auth))
@@ -763,11 +764,12 @@ def run_ios(driver, run_dir: Path, bundle_id: str, tests: list[dict], strategy: 
               "expectations": list(x.get("expectations") or [])} for x in tests]
     if cases and strategy in ("requirements", "hybrid"):
         job["current"] = "iOS: planning the Jira test cases"
-        plans += ios.plan_cases(cases, model["screens"][0]["controls"], ask=ask, screens=model["screens"])
+        plans += ios.plan_cases(cases, model["screens"][0]["controls"], ask=ask, screens=model["screens"],
+                                app=bundle_id, run_dir=run_dir)
     if strategy in ("autonomous", "hybrid"):
         job["current"] = "iOS: autonomous scenarios"
         own = ios.autonomous_cases(model)
-        ai = ios.ai_scenarios(model, ask=ask)
+        ai = ios.ai_scenarios(model, ask=ask, app=bundle_id, run_dir=run_dir)
         say(f"[ios] autonomous: {len(own)} scenario(s) from discovery, {len(ai)} designed by the AI")
         plans += own + ai
     runner = ios.IosRun(driver, run_dir, bundle_id)

@@ -12,6 +12,7 @@ Reads the application map and decides WHAT should be tested - every test case ha
 With an LLM: the model adds journeys of its own (AI flows).
 """
 import json
+import math
 import os
 import re
 import time
@@ -1419,29 +1420,72 @@ def _observed(p: dict) -> list[dict]:
     return out[:15]
 
 
-def _site_summary(pages: list[dict]) -> str:
-    """What the AI needs to design the large test cases: every page, what is on it, what the built-in steps do, and
-    what its controls did while exploring (observed)."""
-    out = []
+def _page_entry(p: dict) -> dict:
+    """One page as the AI planner sees it: what is on it, what the built-in steps do, what its controls did."""
     from ..page_inventory import ai_component_summary
-    for p in pages[:40]:  # (the app behind the login comes first in this list)
-        out.append({
-            "page": p["slug"], "url": p["url"], "title": p.get("title"), "logged_in": bool(p.get("auth")),
-            "page_type": p.get("page_type"), "features": p.get("features") or [],
-            "component_inventory": ai_component_summary(p),
-            "headings": (p.get("headings") or [])[:5],
-            "buttons": [{"text": (b.get("text") or "")[:40], "kind": b.get("kind"), "count": b.get("count")}
-                        for b in p.get("buttons", [])[:20]],
-            "inputs": [{"label": _box_name(i), "type": i.get("type"),
-                        "options": [o["text"] for o in (i.get("options") or [])][:8]} for i in p.get("inputs", [])[:15]],
-            "links": [l.get("text", "")[:30] for l in p.get("links", []) if not l.get("external")][:15],
-            "items_listed": (p.get("itemNames") or [])[:6],
-            "visible_results": [el["text"] for el in p.get("assertion_elements", [])][:30],
-            "built_in_checks": [s["title"] for s in page_steps(p)][:12],
-            "observed": _observed(p),
-            **({"on_screen": on_screen(p)} if p.get("seen") else {}),
-        })
-    return json.dumps(out, indent=1)
+    return {
+        "page": p["slug"], "url": p["url"], "title": p.get("title"), "logged_in": bool(p.get("auth")),
+        "page_type": p.get("page_type"), "features": p.get("features") or [],
+        "component_inventory": ai_component_summary(p),
+        "headings": (p.get("headings") or [])[:5],
+        "buttons": [{"text": (b.get("text") or "")[:40], "kind": b.get("kind"), "count": b.get("count")}
+                    for b in p.get("buttons", [])[:20]],
+        "inputs": [{"label": _box_name(i), "type": i.get("type"),
+                    "options": [o["text"] for o in (i.get("options") or [])][:8]} for i in p.get("inputs", [])[:15]],
+        "links": [l.get("text", "")[:30] for l in p.get("links", []) if not l.get("external")][:15],
+        "items_listed": (p.get("itemNames") or [])[:6],
+        "visible_results": [el["text"] for el in p.get("assertion_elements", [])][:30],
+        "built_in_checks": [s["title"] for s in page_steps(p)][:12],
+        "observed": _observed(p),
+        **({"on_screen": on_screen(p)} if p.get("seen") else {}),
+    }
+
+
+OLD_PREFIX = 40  # (the old summary: the first 40 pages - a summary never carries less than that did)
+
+
+def _evidence_budget(items: list[dict]) -> int:
+    base = int(os.environ.get("QPILOT_EVIDENCE_BUDGET") or 48000)
+    return max(base, 2 + sum(i["size"] + 1 for i in items[:OLD_PREFIX]))
+
+
+def _site_items(pages: list[dict]) -> list[dict]:
+    from .. import evidence
+    return evidence.web_items(pages, _page_entry)
+
+
+def _web_history(pages: list[dict]):
+    """The site's analysis history (backend/evidence.py History): per application, tenant, role, privacy mode."""
+    from urllib.parse import urlparse
+
+    from .. import evidence
+    host = urlparse((pages[0].get("final_url") or pages[0].get("url") or "") if pages else "").netloc
+    return evidence.History("web:" + host, role="account" if settings.test_username else "guest")
+
+
+def _site_selection(pages: list[dict], query: str = "", run_dir=None, scope: str = "web.summary",
+                    ctx: str = ""):
+    """(items, chosen, left): the pages a planning call carries for `query` - relevant pages, the navigation path that
+    reaches them, then fair cover of the site with evidence not analysed yet first (rotation) - within the evidence
+    budget. Every page of the site is accounted for in the run's ledger (pending until a validated result)."""
+    from .. import evidence
+    items = _site_items(pages)
+    chosen, left = evidence.select(items, query, _evidence_budget(items), history=_web_history(pages), ctx=ctx)
+    if run_dir:
+        evidence.Ledger(run_dir).account(scope, items, chosen, left)
+    return items, chosen, left
+
+
+def _site_summary(pages: list[dict], query: str = "", run_dir=None, scope: str = "web.summary") -> str:
+    """What the AI needs to design test cases: the discovered pages that matter for `query` (backend/evidence.py) -
+    no longer the first 40 pages: a page found late is retrieved when a test case needs it."""
+    from .. import evidence
+    return json.dumps(evidence.payloads(_site_selection(pages, query, run_dir, scope)[1]), indent=1)
+
+
+def _site_text(pages: list[dict]) -> str:
+    """EVERY explored page's text (local checks only - never sent whole to the AI): what exploring observed."""
+    return json.dumps([_page_entry(p) for p in pages])
 
 
 def on_screen(p: dict) -> dict:
@@ -1596,26 +1640,80 @@ def ai_feature_labels(reg: dict) -> int:
     return sum(1 for lab in labels if lab.id in known)
 
 
-def ai_flows(pages: list[dict]) -> list[dict]:
+def ai_flows(pages: list[dict], run_dir=None, start: int = 1) -> list[dict]:
     """LARGE (20) large end-to-end test cases designed by the AI for the whole site (raises LLMError if it fails).
-    The answer is validated (AICase) - a malformed one gets one corrective retry, then the rules are used."""
+    The answer is validated (AICase) - a malformed one gets one corrective retry, then the rules are used.
+    The site is analysed in bounded evidence batches (backend/evidence.py): every distinct page state in one batch,
+    functional areas interleaved, the page states NOT ANALYSED YET for this site first (rotation across runs: a large
+    site's later pages are reached by the next runs, never starved). Batches continue while the batch limit
+    (QPILOT_EVIDENCE_MAX_BATCHES), the time budget (QPILOT_EVIDENCE_TIME_S) and the provider allow; whatever is left
+    stays PENDING - in the run's ledger and in the site's history. A batch already analysed with the same evidence,
+    model and policy is not asked again. Only a validated answer marks evidence analysed."""
+    from .. import evidence, runctl
+    from ..llm import ai_failure
     by_slug = {p["slug"]: p for p in pages}
     wanted = settings.requirements.strip() or "(none given - design from what the website offers)"
-    observed = (_site_summary(pages) + "\n" + settings.requirements).casefold()
-    answer = [c.model_dump() for c in ask_structured(
-        load_prompt("test_design").format(n=LARGE, site=_site_summary(pages), requirements=wanted[:4000]),
-        list[AICase], system=SYSTEM, agent="test_design", page="site")]
+    observed = (_site_text(pages) + "\n" + settings.requirements).casefold()
+    items = _site_items(pages)
+    history, ctx = _web_history(pages), evidence.context("site", wanted[:4000])
+    groups, pending = evidence.batches(items, _evidence_budget(items),
+                                       int(os.environ.get("QPILOT_EVIDENCE_MAX_BATCHES") or 4), history, ctx)
+    ledger = evidence.Ledger(run_dir)
+    ledger.account("web.site", items, [i for g in groups for i in g], pending)
+    history.update([i for i in items if i["id"] in {x["id"] for x in pending if x["reason"].startswith("pending")}],
+                   "pending", ctx, "analysis batch limit")
+    per = max(1, math.ceil(LARGE / max(1, len(groups))))
+    deadline = time.monotonic() + float(os.environ.get("QPILOT_EVIDENCE_TIME_S") or 900)
+    answer, stop = [], ""
+    for n, group in enumerate(groups, 1):
+        key = evidence.Ledger.analysis_key(group, "site:" + wanted[:4000])
+        cached = ledger.done("web.site", key)
+        if cached is not None:
+            print(f"  [test-design] evidence batch {n}/{len(groups)} already analysed (same evidence and model)")
+            answer += cached
+            continue
+        if stop or (n > 1 and (time.monotonic() > deadline or runctl.stopping())):
+            stop = stop or ("the analysis time budget ended" if time.monotonic() > deadline else "a stop was requested")
+            ledger.record("web.site", key, group, "not started", reason=stop)
+            history.update(group, "pending", ctx, stop)
+            continue
+        try:
+            got = [c.model_dump() for c in ask_structured(
+                load_prompt("test_design").format(n=per, site=json.dumps(evidence.payloads(group), indent=1),
+                                                  requirements=wanted[:4000]),
+                list[AICase], system=SYSTEM, agent="test_design", page="site")]
+        except (LLMError, ValueError) as error:
+            ledger.record("web.site", key, group, "failed", reason=str(error))
+            history.update(group, "pending", ctx, "analysis failed")
+            kind = ai_failure(error)
+            if not kind["retryable"]:  # (no credits, a bad key, an unknown model: the next batches would fail too)
+                stop = f"the AI provider cannot continue ({kind['category']})"
+            if not answer:
+                if stop:
+                    ledger.note("web.site", [], stop_reason=stop)
+                raise
+            print(f"  [test-design] evidence batch {n}/{len(groups)}: the AI failed ({str(error)[:100]}) - its pages stay "
+                  "pending; the batches already designed are kept")
+            continue
+        ledger.record("web.site", key, group, "analysed", result=got[:per])
+        history.update(group, "analysed", ctx)
+        answer += got[:per]
+        if len(groups) > 1:
+            print(f"  [test-design] evidence batch {n}/{len(groups)}: {len(group)} page state(s), {len(got[:per])} case(s)")
+    if stop or any(x["reason"].startswith("pending") for x in pending):
+        ledger.note("web.site", [], stop_reason=stop or f"{sum(x['reason'].startswith('pending') for x in pending)} "
+                                                        "page state(s) pending: analysis batch limit")
     from ..features import page_features
     kinds = [{f["kind"] for f in page_features(p)} for p in pages]
     real = []
-    for c in answer[:LARGE]:
+    for c in answer:
         missing = _invented(c, pages, kinds)
         if missing:
             print(f"  [test-design] AI test case unsupported - {missing}: {str(c['title'])[:80]}")
             continue  # drop from executable suite — never product_defect
         real.append(c)
     out = []
-    for n, c in enumerate(real, start=1):
+    for n, c in enumerate(real, start=start):
         used = [s for s in (c.get("pages") or []) if s in by_slug] or [pages[0]["slug"]]
         steps = c["steps"] if isinstance(c["steps"], list) else [str(c["steps"])]
         # an outcome exploring never saw is not invented: the AI marks it "Exploratory:" (looked at, not judged)
@@ -1680,7 +1778,7 @@ def my_test_cases(pages: list[dict], tests: list[dict], start: int, run_dir=None
     if not tests or not pages:
         return []
     by_slug = {p["slug"]: p for p in pages}
-    observed = _site_summary(pages).casefold()
+    observed = _site_text(pages).casefold()
 
     from .. import objective as objective_mod
 
@@ -1750,7 +1848,8 @@ def my_test_cases(pages: list[dict], tests: list[dict], start: int, run_dir=None
     if all(t.get("tc") for t in tests):
         # Budget both instruction bytes and expected structured output for each case.
         # The site observation is repeated in each prompt.
-        budget = max(2200, 24000 - len(_site_summary(pages).encode()))
+        # (sized on the old first-40-page summary, as before: retrieval does not split approved cases into more calls)
+        budget = max(2200, 24000 - len(json.dumps([_page_entry(p) for p in pages[:OLD_PREFIX]], indent=1).encode()))
         groups, group, used = [], [], 0
         for test in tests:
             size = len(test["text"].encode()) + 1800
@@ -1776,10 +1875,15 @@ def my_test_cases(pages: list[dict], tests: list[dict], start: int, run_dir=None
     logout_rule = (" For the following approved tests only, explicitly log in with the test account "
                    "in a new guest session, then perform the requested logout: "
                    + ", ".join(t["id"] for t in tests if t.get("tc") in logout_ids))
+    from .. import evidence as ev
+    case_ctx = ev.context("cases", [t["text"] for t in tests])
+    _items, chosen_pages, _left = _site_selection(pages, " ".join(t["text"] for t in tests), run_dir, "web.cases",
+                                                  case_ctx)
+    batch_key = ev.Ledger.analysis_key(chosen_pages, case_ctx)
     try:
         with design_batch(run_dir, len(tests)):
             answer = ask_structured(load_prompt("my_tests").format(
-                n=len(tests), site=_site_summary(pages),
+                n=len(tests), site=json.dumps(ev.payloads(chosen_pages), indent=1),
                 checkout_rule=(DEMO_CHECKOUT_RULE + "\n" + sandbox_rule(settings.payment_sandbox) if sandbox else
                                (DEMO_CHECKOUT_RULE if demo else NO_CHECKOUT_RULE))
                 + (logout_rule if any(t.get("tc") in logout_ids for t in tests) else ""),
@@ -1787,6 +1891,8 @@ def my_test_cases(pages: list[dict], tests: list[dict], start: int, run_dir=None
                                                                        enumerate(tests, start=1))),
                 list[AICase], system=SYSTEM, agent="test_design", page="my tests", expected_items=len(tests))
     except (LLMError, json.JSONDecodeError, ValueError) as e:
+        if run_dir:  # (the pages it carried stay PENDING: a failed request never marks evidence analysed)
+            ev.Ledger(run_dir).record("web.cases", batch_key, chosen_pages, "failed", reason=str(e))
         if isinstance(e, LLMError) and e.diagnostics:
             print(f"  [test-design] design blocked by the AI provider: {e}", flush=True)
             return list(refused.values()) + [dict(kept(t, f"Blocked: {e}"), blocked_by_provider=True,
@@ -1794,6 +1900,9 @@ def my_test_cases(pages: list[dict], tests: list[dict], start: int, run_dir=None
         print(f"  [test-design] your own tests: the AI failed ({str(e)[:120]}) - they stay as not automated")
         return list(refused.values()) + [
             kept(t, f"Not automated: the AI could not turn it into steps this time ({str(e)[:80]})") for t in tests]
+    if run_dir:  # (a validated answer: the pages it was designed from are analysed for these cases)
+        ev.Ledger(run_dir).record("web.cases", batch_key, chosen_pages, "analysed")
+    _web_history(pages).update(chosen_pages, "analysed", case_ctx)
     from ..features import page_features
     kinds = [{f["kind"] for f in page_features(p)} for p in pages]
     out = list(refused.values())
@@ -2387,20 +2496,22 @@ def test_design_agent(state: QAState) -> QAState:
     feats = site_feature_cases(full)
     learned = learned_cases(full)  # every control whose effect exploring learned: it must do it again
     checks = builtin_checks(full) if full else []
+    # approved requirement cases and your own tests are designed FIRST (their AI time and budget come before the
+    # optional site-wide analysis), then the AI's own journeys continue the numbering
+    from ..my_tests import load as load_my_tests  # your own tests in plain English (kept per website)
+    mine = []
+    if req_tests:  # (hybrid testing: the approved requirement scenarios first, then everything exploring found)
+        mine = requirement_tests.label(
+            my_test_cases(opened_pages, req_tests, start=1, run_dir=state.get("run_dir")), req_tests)
+    mine = mine + my_test_cases(opened_pages, load_my_tests(state.get("site_key") or ""), start=_next_flow(mine),
+                                run_dir=state.get("run_dir"))
     ai, mode = [], "built-in rules"
     if full and llm_enabled():
         try:
-            ai, mode = ai_flows(full), "built-in rules + AI"
+            ai, mode = ai_flows(full, state.get("run_dir"), start=_next_flow(mine)), "built-in rules + AI"
         except (LLMError, json.JSONDecodeError, ValueError) as e:
             print(f"  [test-design] AI failed: {e} — using built-in rules")
             mode = "built-in rules (the AI failed)"
-    from ..my_tests import load as load_my_tests  # your own tests in plain English (kept per website)
-    mine = my_test_cases(opened_pages, load_my_tests(state.get("site_key") or ""), start=len(ai) + 1,
-                         run_dir=state.get("run_dir"))
-    if req_tests:  # (hybrid testing: the approved requirement scenarios first, then everything exploring found)
-        mine = requirement_tests.label(
-            my_test_cases(opened_pages, req_tests, start=len(ai) + len(mine) + 1, run_dir=state.get("run_dir")),
-            req_tests) + mine
     if settings.requirements.strip() and not llm_enabled():
         print("  [test-design] your requirements text was not used: it needs an AI (this run uses the built-in rules)")
     small = small_checks(pages, data) if pages else []
@@ -2458,6 +2569,12 @@ def test_design_agent(state: QAState) -> QAState:
     write_workbook(Path(state["run_dir"]), cases)  # Excel copy; results are added by the Report step
     return {"test_cases": cases, "app_map": state["app_map"], "cases_left_out": len(left_out) + len(deferred),
             "log": state.get("log", []) + [f"Test design: {summary}."]}
+
+
+def _next_flow(cases: list[dict]) -> int:
+    """The next free ai_flow_<n> number after these cases (each designed case owns its number)."""
+    used = [int(m.group(1)) for c in cases if (m := re.fullmatch(r"ai_flow_(\d+)", str(c.get("id") or "")))]
+    return max(used, default=0) + 1
 
 
 def _link_registry(state: QAState, cases: list[dict]) -> None:

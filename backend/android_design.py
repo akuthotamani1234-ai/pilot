@@ -254,7 +254,21 @@ def design_cases(state: dict) -> dict:
                 )
     notes = []
     if llm.llm_enabled() and not state.get("ai_unavailable") and screens:
-        screen_aliases = {f"S{index}": screen for index, screen in enumerate(screens[:8], 1)}
+        # the screens this call carries: relevant to the requirements, the path to them, then fair cover of the app's
+        # areas (backend/evidence.py) - not the first 8 discovered; the rest are recorded as pending in the ledger
+        from . import evidence as ev
+        items = ev.screen_items(screens, lambda sc: {"name": sc.get("screen_name"), "controls": [
+            e.get("accessibility_id") or e.get("text") for e in sc.get("elements") or [] if e.get("visible")][:30]})
+        cfg = state["config"]
+        history = ev.History("android:" + str(cfg.get("package_name") or cfg.get("start_url") or ""),
+                             role="account" if cfg.get("account_mode") in ("existing", "signup") else "guest")
+        design_ctx = ev.context("android.design", str(cfg.get("requirements") or ""))
+        picked, left = ev.select(items, str(cfg.get("requirements") or ""), budget=10 ** 9, limit=8,
+                                 history=history, ctx=design_ctx)
+        ledger = ev.Ledger(state.get("run_dir"))
+        ledger.account("android.design", items, picked, left)
+        design_key = ev.Ledger.analysis_key(picked, design_ctx)
+        screen_aliases = {f"S{index}": screens[item["order"]] for index, item in enumerate(picked, 1)}
         element_aliases = {}
         evidence = []
         for alias, screen in screen_aliases.items():
@@ -307,6 +321,8 @@ def design_cases(state: dict) -> dict:
             )
             shape = Annotated[list[bound_proposal], Field(max_length=3)]
             proposals = llm.ask_structured(prompt, shape, agent="test_design", page="android", timeout_s=90)
+            ledger.record("android.design", design_key, picked, "analysed")  # (a validated answer only)
+            history.update(picked, "analysed", design_ctx)
             for index, proposal in enumerate(proposals[:3], 1):
                 screen = screen_aliases.get(proposal.screen_id) or next(
                     (s for s in screens if s["id"] == proposal.screen_id), None
@@ -337,6 +353,8 @@ def design_cases(state: dict) -> dict:
                     }
                 )
         except (llm.LLMError, ValueError) as e:
+            ledger.record("android.design", design_key, picked, "failed", reason=str(e))  # (they stay pending)
+            history.update(picked, "pending", design_ctx, "analysis failed")
             if not state["config"].get("allow_rules_fallback", True):
                 raise llm.LLMError("Selected Android AI failed; rules fallback was not approved: " + redact(str(e))[:250]) from e
             notes.append("AI design fell back to rules: " + redact(str(e))[:250])

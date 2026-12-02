@@ -291,40 +291,59 @@ def _names(controls: list[dict]) -> set[str]:
 PLAN_BATCH = 10  # test cases per iOS planning call
 
 
-def plan_cases(cases: list[dict], controls: list[dict], ask=None, screens: list[dict] | None = None) -> list[IosCase]:
+def plan_cases(cases: list[dict], controls: list[dict], ask=None, screens: list[dict] | None = None, *,
+               app: str = "", run_dir=None) -> list[IosCase]:
     """Every case planned, a bounded batch at a time; each plan keeps its case's approved expected results (audited
     after it runs - requirement_tests.audit_declared)."""
     plans = [p for i in range(0, len(cases), PLAN_BATCH)
-             for p in _plan_batch(cases[i:i + PLAN_BATCH], controls, ask=ask, screens=screens)]
+             for p in _plan_batch(cases[i:i + PLAN_BATCH], controls, ask=ask, screens=screens, app=app,
+                                  run_dir=run_dir)]
     wanted = {c["id"]: list(c.get("expectations") or []) for c in cases}
     for p in plans:
         p._expectations = wanted.get(p.case, [])
     return plans
 
 
-def _screens_text(screens: list[dict], budget: int = 30000) -> str:
-    """The discovered screens for a prompt, bounded by WHOLE screens (never a cut JSON text): the screens that do not
-    fit are named, so the AI knows they exist."""
-    brief, kept, size = _screens_brief(screens), [], 2
-    for entry in brief:
-        n = len(json.dumps(entry)) + 1
-        if kept and size + n > budget:
-            break
-        kept.append(entry)
-        size += n
-    left = [e["screen"] for e in brief[len(kept):]]
-    return json.dumps(kept) + (f"\n(also discovered, not detailed here: {len(left)} more screen(s): {left[:40]})"
-                               if left else "")
+class _ScreenEvidence:
+    """The screens one iOS planning call carries (backend/evidence.py): relevant to its cases, the taps that reach
+    them, then fair cover with screens not analysed yet first - as WHOLE screens within the budget (never a cut JSON
+    text); the rest are named. Every screen is accounted for; only a validated answer marks them analysed."""
+
+    def __init__(self, screens, query, *, app, run_dir, scope, ctx, budget=30000):
+        from . import evidence as ev
+        brief = _screens_brief(screens)
+        by_screen = {b["screen"]: b for b in brief}
+        self.items = ev.screen_items(screens, lambda sc: by_screen[sc["id"]], kind="ios")
+        self.history, self.ctx, self.scope = ev.History("ios:" + app), ev.context(scope, ctx), scope
+        self.chosen, left = ev.select(self.items, query, budget, history=self.history, ctx=self.ctx)
+        self.ledger = ev.Ledger(run_dir)
+        self.ledger.account(scope, self.items, self.chosen, left)
+        self.key = ev.Ledger.analysis_key(self.chosen, self.ctx)
+        kept = {i["order"] for i in self.chosen}
+        rest = [b["screen"] for n, b in enumerate(brief) if n not in kept]
+        self.text = json.dumps([brief[i["order"]] for i in self.chosen]) + (
+            f"\n(also discovered, not detailed here: {len(rest)} more screen(s): {rest[:40]})" if rest else "")
+
+    def done(self, ok: bool, reason: str = "") -> None:
+        self.ledger.record(self.scope, self.key, self.chosen, "analysed" if ok else "failed", reason=reason)
+        self.history.update(self.chosen, "analysed" if ok else "pending", self.ctx, "" if ok else "analysis failed")
 
 
-def _plan_batch(cases: list[dict], controls: list[dict], ask=None, screens: list[dict] | None = None) -> list[IosCase]:
+def _screens_text(screens: list[dict], budget: int = 30000, query: str = "") -> str:
+    return _ScreenEvidence(screens, query, app="", run_dir=None, scope="ios.preview", ctx="", budget=budget).text
+
+
+def _plan_batch(cases: list[dict], controls: list[dict], ask=None, screens: list[dict] | None = None, *,
+                app: str = "", run_dir=None) -> list[IosCase]:
     """The AI turns each test case into steps over the REAL controls of the app (only names / labels a screen
     shows). With `screens` (what discovery found) a case may start from launch and walk to the screen it needs."""
     from .llm import LLMError, ask_structured
     ask = ask or ask_structured
+    query = json.dumps([[c.get("title"), c.get("steps"), c.get("expectations")] for c in cases])
+    seen = _ScreenEvidence(screens, query, app=app, run_dir=run_dir, scope="ios.cases", ctx=query) if screens else None
     where = ("SCREENS (each: the controls it shows and the taps that reach it from launch; a WebView's element ids "
-             "can be checked with by=css '#id'):\n" + _screens_text(screens)
-             if screens else "CONTROLS:\n" + json.dumps(controls[:120]))
+             "can be checked with by=css '#id'):\n" + seen.text
+             if seen else "CONTROLS:\n" + json.dumps(controls[:120]))
     prompt = ("Turn each test case into iOS app steps using ONLY the controls below (find them by accessibility_id "
               "= name, or label; css only inside a WebView). Steps start from a fresh launch of the app: first tap "
               "the path to the screen the case needs. Actions: tap, type (value), clear, assert_visible, "
@@ -340,6 +359,8 @@ def _plan_batch(cases: list[dict], controls: list[dict], ask=None, screens: list
     try:
         plans = ask(prompt, list[IosCase] | IosCase, agent="ios", page="screen")
     except (LLMError, ValueError) as error:
+        if seen:
+            seen.done(False, str(error))  # (its screens stay pending)
         from .api_testing import planning_failure
         failure = planning_failure(error, "iOS steps")
         out = []
@@ -349,6 +370,8 @@ def _plan_batch(cases: list[dict], controls: list[dict], ask=None, screens: list
             out.append(case)
         return out
     plans = plans if isinstance(plans, list) else [plans]
+    if seen:
+        seen.done(True)
     known = {c["id"] for c in cases}
     names = _names(controls) | {n for sc in screens or [] for n in _names(sc["controls"])}
     css = {f"#{i}" for sc in screens or [] for i in ((sc.get("webview") or {}).get("ids") or [])}
@@ -565,7 +588,7 @@ def autonomous_cases(model: dict) -> list[IosCase]:
     return out
 
 
-def ai_scenarios(model: dict, ask=None, limit: int = 8) -> list[IosCase]:
+def ai_scenarios(model: dict, ask=None, limit: int = 8, *, app: str = "", run_dir=None) -> list[IosCase]:
     """Scenarios the AI designs over the discovered screens (validated like plan_cases: only real controls).
     [] when no AI is available - the rule-based scenarios still run."""
     from .llm import LLMError, ask_structured
@@ -576,11 +599,15 @@ def ai_scenarios(model: dict, ask=None, limit: int = 8) -> list[IosCase]:
               "path to its screen first, then act, then assert. Use ONLY controls listed (accessibility_id = name, "
               "or label; css '#id' only for WebView ids). Actions: tap, type, clear, assert_visible, "
               "assert_not_visible, assert_text, swipe, back. Return a JSON array of {case, title, steps} with case "
-              "ids IOS-AI-1, IOS-AI-2 ...\nSCREENS:\n") + _screens_text(model["screens"])
+              "ids IOS-AI-1, IOS-AI-2 ...\nSCREENS:\n")
+    seen = _ScreenEvidence(model["screens"], "", app=app, run_dir=run_dir, scope="ios.scenarios", ctx="scenarios")
+    prompt += seen.text
     try:
         plans = ask(prompt, list[IosCase] | IosCase, agent="ios", page="explore")
-    except (LLMError, ValueError):
+    except (LLMError, ValueError) as error:
+        seen.done(False, str(error))
         return []
+    seen.done(True)
     plans = plans if isinstance(plans, list) else [plans]
     names = {n for sc in model["screens"] for n in _names(sc["controls"])}
     css = {f"#{i}" for sc in model["screens"] for i in ((sc.get("webview") or {}).get("ids") or [])}

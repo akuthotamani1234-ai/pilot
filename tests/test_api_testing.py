@@ -118,7 +118,7 @@ def test_jira_cases_run_as_api_tests_and_each_gets_its_result(api, monkeypatch):
     _accept(api, 2)
     api.client.post("/api/requirements/items/jira-main/QPL-2/test-cases", headers=api.H)
     monkeypatch.setattr(api_testing, "load_spec", lambda url: SPEC)
-    monkeypatch.setattr(api_testing, "tests_for_cases", lambda cases, ops: (
+    monkeypatch.setattr(api_testing, "tests_for_cases", lambda cases, ops, **kw: (
         [at.ApiTest(name="list open", path="/orders", query={"status": "open"},
                     checks=[at.Check(path="[0].total", op="eq", value=12.5)], case="TC-QPL-2-1")],
         {"TC-QPL-2-2": "Not automated: no documented operation can test it"}))

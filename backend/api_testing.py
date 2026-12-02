@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import time
 from typing import Any, Literal
@@ -519,7 +520,8 @@ def outcome_fields(why) -> dict:
     return out
 
 
-def tests_for_cases(cases: list[dict], ops: list[dict], ask=None) -> tuple[list[ApiTest], dict]:
+def tests_for_cases(cases: list[dict], ops: list[dict], ask=None, *, app: str = "", run_dir=None,
+                    role: str = "guest") -> tuple[list[ApiTest], dict]:
     """The AI maps each test case to API tests built ONLY from the documented operations. Returns (tests, {case id:
     why it could not be mapped})."""
     from .llm import LLMError, ask_structured
@@ -539,10 +541,23 @@ def tests_for_cases(cases: list[dict], ops: list[dict], ask=None) -> tuple[list[
                 **({"body (* = required)": shape(o["body"])} if o.get("body") else {}),
                 "success": [c for c in o["responses"] if c.startswith("2")],
                 "answer": shape(next((v for c, v in o["responses"].items() if c.startswith("2")), None))}
-               for o in ops][:150]
+               for o in ops]
+    # every documented operation is planned on when a case needs it: each batch of cases carries the operations it is
+    # about (with their resource's other operations), then fair cover of the API - backend/evidence.py - within the
+    # old catalog's size (the first 150 operations), never just the first 150
+    from . import evidence as ev
+    items = ev.operation_items(catalog)
+    room = max(int(os.environ.get("QPILOT_EVIDENCE_BUDGET") or 48000), 2 + sum(i["size"] + 1 for i in items[:150]))
     out, why = [], {}
     for i in range(0, len(cases), 10):
         batch = cases[i:i + 10]
+        query = " ".join(f"{c.get('title') or ''} {' '.join(map(str, c.get('steps') or []))} "
+                         f"{' '.join(c.get('expectations') or [])}" for c in batch)
+        history, ctx = ev.History("api:" + app, role=role), ev.context("rest.cases", query)
+        chosen, left = ev.select(items, query, room, history=history, ctx=ctx)
+        ledger, key = ev.Ledger(run_dir), ev.Ledger.analysis_key(chosen, ctx)
+        ledger.account("rest.cases", items, chosen, left)
+        batch_catalog = ev.payloads(chosen)
         prompt = (
             "Turn each approved test case into REST API tests for this API, using the documented OPERATIONS below.\n"
             "Most test cases are one or two requests to a documented operation plus checks of its answer: a status "
@@ -565,7 +580,7 @@ def tests_for_cases(cases: list[dict], ops: list[dict], ask=None) -> tuple[list[
             "\"body\": null, \"expect_status\": [404], \"status_proves\": [1], \"checks\": [{\"path\": \"id\", "
             "\"op\": \"exists\", \"proves\": [2]}], \"save\": {}}], "
             "\"not_possible\": \"\"}\nReturn a JSON ARRAY with one such element per test case (an array even for "
-            "one test case).\n\nOPERATIONS:\n" + json.dumps(catalog)
+            "one test case).\n\nOPERATIONS:\n" + json.dumps(batch_catalog)
             + "\n\nTEST CASES:\n" + json.dumps([{"id": c["id"], "title": c.get("title"), "steps": c.get("steps"),
                                                   "expected": {str(i): e for i, e in enumerate(
                                                       c.get("expectations") or [], 1)} or c.get("expected")}
@@ -574,9 +589,13 @@ def tests_for_cases(cases: list[dict], ops: list[dict], ask=None) -> tuple[list[
             plans = ask(prompt, list[_Plan] | _Plan, agent="api_tests", page="api")
             plans = plans if isinstance(plans, list) else [plans]  # (one test case: one object is fine too)
         except (LLMError, ValueError) as error:
+            ledger.record("rest.cases", key, chosen, "failed", reason=str(error))  # (operations stay pending)
+            history.update(chosen, "pending", ctx, "analysis failed")
             for c in batch:  # (the AI did not answer usably: never 'the API cannot do it')
                 why[c["id"]] = planning_failure(error, "API tests")
             continue
+        ledger.record("rest.cases", key, chosen, "analysed")
+        history.update(chosen, "analysed", ctx)
         seen = set()
         for p in plans:
             if p.case not in {c["id"] for c in batch}:
