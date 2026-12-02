@@ -700,10 +700,12 @@ def _android_results(run_dir: Path) -> dict[str, dict]:
                            f"Requires review: the journey's replay was '{replay or 'not run'}'"}
         meta = flow.get("meta") or {}
         if meta.get("approved_expectations"):  # (every approved expected result proven by a replayed assertion?)
-            from ..requirement_tests import audit_declared
+            from ..requirement_tests import audit_typed
             passed = replay == "passed"  # (a replay passes only when every one of its assertions held)
+            # (typed verification only: this runs in the Studio, outside the run's own AI selection - a prose-only
+            # expected result stays unverified rather than being judged by another provider)
             out[m.group(1)].update(approved_expectations=list(meta["approved_expectations"]),
-                                   requirement_coverage=audit_declared(
+                                   requirement_coverage=audit_typed(
                                        meta["approved_expectations"],
                                        [dict(a, passed=passed) for a in meta.get("assertions") or []], "android"))
     for item in data.get("tried") or []:

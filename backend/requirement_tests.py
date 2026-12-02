@@ -120,17 +120,29 @@ def android_handoff(tests: list[dict]) -> list[dict]:
 
 
 # ---------------------------------------------------------------- approved assertions on Android, iOS and REST
-# The web audit (audit_assertions) asks an independent AI verifier. The other engines are audited WITHOUT any AI
-# call, from what really ran: the planner must say which approved expected result (1-based) each assertion proves
-# ('proves'), and an expected result counts as proven only by an assertion that (1) EXECUTED and PASSED in this run
-# and (2) is about it - it shares a meaningful word or number with the expected result. A claim that fails (2) is
-# kept as 'rejected' (visible, never counted). Every expected result needs one proof, or the case is not Passed
-# (bridge.collect: partial / unverified coverage -> Requires review) - the same rule as on the web.
+# The web audit (audit_assertions) asks an independent AI verifier, then checks its mapping with the typed rules
+# below. The other engines are verified from what really EXECUTED, by TYPE - never because an assertion shares a word
+# with the expected result, and never because the planner SAID it proves it (its 'proves' is only a hint, and a
+# declared assertion that does not match is listed as rejected, with the reason):
+#   each approved expected result -> typed claims: quoted text, amounts / counts, status codes, 'not shown / hidden',
+#     'shown / listed', 'denied / refused'
+#   each executed assertion -> kind (text, visible, not_visible, status, value), target, value, comparison, passed
+#   a claim is proven only by a PASSING assertion of the right kind and comparison WITH the claimed value: a number
+#     must be the asserted value (not a word near it - 'total' without 29.99 proves nothing), a status code must be
+#     the only status the check accepts, 'not shown' needs a not-visible check, a quoted text must be the text checked
+#   an expected result with no typed claim (pure prose) needs an independent check: the selected AI may map it to the
+#     executed assertions (optional, within privacy and budget; its pick is checked again) - otherwise it stays
+#     unverified. Anything not proven -> 'partial' -> bridge.collect turns a pass into Requires review.
 _STOP = set("""a an the and or of to in on at by for with from into onto is are be been being it its this that these
 those then than when after before as if so not no yes can could should must will would may might shall user users page
 pages screen screens shown show shows visible displayed display displays appear appears appears see sees seen app
 application test tests case cases expected result results should correct correctly successfully success message
 assert text accessibility predicate css label name""".split())  # (+ the words of the step syntax itself)
+_NUM = re.compile(r"(?<![\w.])[-+]?[$€£]?\s?(\d[\d,]*(?:\.\d+)?)(?![\w])")
+_QUOTED = re.compile(r"[\"“'‘]([^\"”'’]{2,160})[\"”'’]")
+_STATUS = re.compile(r"\b(?:http|status|code|returns?|responds?(?: with)?|answers?(?: with)?|gives?)\D{0,16}?([1-5]\d\d)\b",
+                     re.I)
+VALUE_OPS = {"eq", "contains", "all_eq", "len_eq", "text", "assert_text", "to_have_text", "to_contain_text", "matches"}
 
 
 def _terms(text: str) -> set[str]:
@@ -138,30 +150,184 @@ def _terms(text: str) -> set[str]:
     return {w for w in words if (len(w) >= 3 or w.isdigit()) and w not in _STOP}
 
 
-def audit_declared(expectations: list[str], assertions: list[dict], engine: str) -> dict | None:
-    """requirement_coverage for an engine without the AI verifier. assertions: [{'text': what it checks,
-    'proves': [1-based expectation numbers], 'passed': True / False / None (not reached)}]. None when the case has
-    no approved expected result to audit."""
+def _number(raw: str) -> float | None:
+    try:
+        return float(raw.replace(",", ""))
+    except ValueError:
+        return None
+
+
+def claims(expectation: str) -> dict:
+    """The typed claims an approved expected result makes (what an assertion must establish)."""
+    text = str(expectation)
+    quoted = [q.strip() for q in _QUOTED.findall(text) if q.strip()]
+    status = [int(x) for x in _STATUS.findall(text)]
+    unquoted = _QUOTED.sub(" ", text)
+    numbers = [n for raw in _NUM.findall(unquoted) if (n := _number(raw)) is not None and int(n) not in status]
+    negative = bool(re.search(r"\b(?:not (?:be )?(?:shown|visible|displayed|present|listed)|hidden|disappears?|"
+                              r"(?:is|are|gets?) removed|no longer)\b", text, re.I))
+    return {"quoted": quoted, "numbers": numbers, "status": status, "negative": negative,
+            "denied": bool(re.search(r"\b(?:denied|refused|forbidden|unauthori[sz]ed|not allowed|rejected)\b", text, re.I)),
+            "visible": bool(re.search(r"\b(?:shown|visible|displayed|appears?|present|listed|lists?)\b", text, re.I)),
+            "at_least": bool(re.search(r"\b(?:at least|or more|minimum)\b", text, re.I)),
+            "at_most": bool(re.search(r"\b(?:at most|or fewer|or less|maximum)\b", text, re.I)),
+            "subject": set(_terms(_NUM.sub(" ", unquoted)))}
+
+
+def _assertion(a: dict) -> dict:
+    """An executed assertion in one shape (engines without 'kind' - older records - are read from their text)."""
+    text = str(a.get("text") or "")
+    kind = a.get("kind") or ("not_visible" if "assert_not_visible" in text else "visible" if "assert_visible" in text
+                             else "text" if "assert_text" in text else "status" if "status in" in text else "value")
+    value = a.get("value")
+    if value is None and kind == "status":  # (records written before the typed fields: 'status in [404]')
+        value = [int(x) for x in re.findall(r"\b([1-5]\d\d)\b", text)]
+    if value is None and kind == "text":
+        m = re.search(r"=\s*'(.*)'$|'([^']*)'$", text)
+        value = (m.group(1) or m.group(2)) if m else ""
+    return {**a, "kind": kind, "target": str(a.get("target") or ""), "value": value,
+            "op": str(a.get("op") or ("contains" if kind == "text" else kind))}
+
+
+def _values(a: dict) -> list[str]:
+    v = a["value"]
+    if isinstance(v, dict):
+        return [str(x) for x in v.values()]
+    if isinstance(v, (list, tuple)):
+        return [str(x) for x in v]
+    return [str(v)] if v not in (None, "") else []
+
+
+def match(c: dict, a: dict) -> str:
+    """'' when the executed assertion `a` establishes the claims `c`, else why it does not."""
+    if a.get("passed") is not True:
+        return "it did not pass or was not reached"
+    if c["status"]:
+        codes = [int(x) for x in _values(a) if str(x).isdigit()] if a["kind"] == "status" else []
+        if a["kind"] != "status":
+            return f"it does not check the status code {c['status'][0]}"
+        if codes != [c["status"][0]]:
+            return f"it accepts status {codes}, not exactly {c['status'][0]}"
+        return ""
+    if c["denied"] and not (c["numbers"] or c["quoted"]):
+        if a["kind"] == "status" and {int(x) for x in _values(a) if str(x).isdigit()} <= {401, 403} and _values(a):
+            return ""
+        if a["kind"] == "text" and re.search(r"denied|refused|forbidden|unauthori[sz]ed|not allowed|rejected",
+                                             " ".join(_values(a)), re.I):
+            return ""
+        return "it does not check that access is refused"
+    if c["numbers"]:
+        op = a["op"]
+        ordered = (op == "gte" and c["at_least"]) or (op == "lte" and c["at_most"])
+        if a["kind"] not in ("text", "value") or (op not in VALUE_OPS and not ordered):
+            return f"its comparison ({op}) does not establish a value"
+        got = [n for v in _values(a) for raw in _NUM.findall(v) if (n := _number(raw)) is not None]
+        missing = [n for n in c["numbers"] if not any(abs(n - g) < 1e-9 for g in got)]
+        if missing:
+            return f"it does not check the value {missing[0]:g} (it checks {', '.join(_values(a)) or 'no value'})"
+    if c["quoted"]:
+        hay = " ".join(_values(a) + ([a["target"]] if a["kind"] in ("visible", "text") else [])).casefold()
+        missing = [q for q in c["quoted"] if q.casefold() not in hay]
+        if missing:
+            return f"it does not check the text '{missing[0]}'"
+    if c["negative"]:
+        if a["kind"] != "not_visible":
+            return "it does not check that something is NOT shown"
+    elif not (c["numbers"] or c["quoted"]):
+        if a["kind"] == "not_visible":
+            return "it checks that something is NOT shown"
+        if c["visible"] and a["kind"] not in ("visible", "text"):
+            return "it does not check what is shown"
+        if not c["visible"]:
+            return "the expected result has no checkable claim (needs an independent check)"
+    if (c["negative"] or c["visible"]) and not (c["numbers"] or c["quoted"]):
+        if not c["subject"] & _terms(a["target"] + " " + " ".join(_values(a))):
+            return "it is about something else"
+    return ""
+
+
+def verifiable(c: dict) -> bool:
+    return bool(c["quoted"] or c["numbers"] or c["status"] or c["negative"] or c["visible"] or c["denied"])
+
+
+def audit_typed(expectations: list[str], assertions: list[dict], engine: str, ask=None) -> dict | None:
+    """requirement_coverage from the EXECUTED assertions, by typed claims (see above). ask: the selected AI, for an
+    expected result without a typed claim (None = no AI call). None when the case has no approved expected result."""
     expectations = [str(e) for e in expectations or [] if str(e).strip()]
     if not expectations:
         return None
+    executed = [_assertion(a) for a in assertions]
     conditions = []
     for i, expectation in enumerate(expectations, 1):
-        claimed = [a for a in assertions if i in (a.get("proves") or [])]
-        about = [a for a in claimed if _terms(expectation) & _terms(a.get("text", ""))]
-        proof = [{"expression": a["text"][:300], "proves": a.get("proves")} for a in about if a.get("passed") is True]
-        row = {"expectation": expectation, "condition": expectation, "assertions": proof}
+        c = claims(expectation)
+        why = {n: match(c, a) for n, a in enumerate(executed)}
+        proof = [executed[n] for n, w in why.items() if not w]
+        row = {"expectation": expectation, "condition": expectation,
+               "claims": {k: v for k, v in c.items() if k != "subject" and v}}
+        if not verifiable(c) and ask is not None:
+            proof = _independent(expectation, executed, ask)
+            row["verified_by"] = "independent AI check of the executed assertions" if proof else ""
+        row["assertions"] = [{"expression": a["text"][:300], "kind": a["kind"], "value": a["value"]} for a in proof]
+        declared = [n for n, a in enumerate(executed) if i in (a.get("proves") or [])]
+        row["rejected"] = [f"{executed[n]['text'][:160]}: {why[n]}" for n in declared if why[n] and executed[n] not in proof][:5]
         if not proof:
-            row["missing"] = ("no executed assertion was declared for it" if not claimed else
-                              "the assertions declared for it are not about it" if not about else
-                              "its assertion did not pass or was not reached")
-            row["rejected"] = [a["text"][:200] for a in claimed if a not in about][:5]
+            row["missing"] = ("no typed claim to check and no independent check was available" if not verifiable(c)
+                              else "no executed, passing assertion establishes it")
         conditions.append(row)
-    status = "complete" if all(c["assertions"] for c in conditions) else "partial"
+    status = "complete" if all(r["assertions"] for r in conditions) else "partial"
     return {"status": status, "conditions": conditions, "pytest": [], "engine": engine,
-            "mapping_source": "declared by the planner, checked against the executed assertions (no AI)",
-            **({} if status == "complete" else {"reason": "Not every approved expected result has an executed, "
-                                                          "passing assertion about it."})}
+            "mapping_source": "typed verification of the executed assertions (not the planner's declaration)",
+            **({} if status == "complete" else {"reason": "Not every approved expected result is established by an "
+                                                          "executed, passing assertion of the right kind and value."})}
+
+
+def _independent(expectation: str, executed: list[dict], ask) -> list[dict]:
+    """The selected AI maps a prose expected result to the EXECUTED, PASSING assertions (ids only); its pick must
+    still be about the expected result. Any failure -> nothing proven (never a pass by default)."""
+    from pydantic import BaseModel, Field
+
+    from .llm import LLMError, optional_ai
+
+    passing = {str(n): a for n, a in enumerate(executed, 1) if a.get("passed") is True}
+    if not passing:
+        return []
+
+    class Mapping(BaseModel):
+        proving: list[str] = Field(default_factory=list, max_length=20)
+
+    prompt = ("Independently decide which EXECUTED, PASSED assertions (by id) directly prove this approved expected "
+              "result. A check of something else, a weaker check, or a check on the wrong screen proves nothing. "
+              "Return JSON {\"proving\": [ids]} - [] when none proves it.\nEXPECTED: " + expectation + "\nASSERTIONS: "
+              + json.dumps({k: {"kind": a["kind"], "target": a["target"], "value": a["value"], "text": a["text"]}
+                            for k, a in passing.items()}))
+    try:
+        with optional_ai():
+            got = ask(prompt, Mapping)
+    except (LLMError, ValueError):
+        return []
+    subject = claims(expectation)["subject"]
+    return [passing[i] for i in getattr(got, "proving", []) if i in passing
+            and subject & _terms(passing[i]["target"] + " " + " ".join(_values(passing[i])))]
+
+
+def audit_declared(expectations: list[str], assertions: list[dict], engine: str) -> dict | None:
+    """(kept name) the typed verification, without an AI call."""
+    return audit_typed(expectations, assertions, engine)
+
+
+def typed_check(expectation: str, expressions: list[str]) -> list[str]:
+    """For the web verifier's mapping: why each mapped assertion EXPRESSION fails the expected result's exact value /
+    quoted text ('' = it carries them). Only numbers and quoted texts are checked here - the rest stays the
+    independent verifier's judgment."""
+    c = claims(expectation)
+    out = []
+    for e in expressions:
+        got = [n for raw in _NUM.findall(e) if (n := _number(raw)) is not None]
+        miss_n = [n for n in c["numbers"] if not any(abs(n - g) < 1e-9 for g in got)]
+        miss_q = [q for q in c["quoted"] if q.casefold() not in e.casefold()]
+        out.append(f"it does not check the value {miss_n[0]:g}" if miss_n else
+                   f"it does not check the text '{miss_q[0]}'" if miss_q else "")
+    return out
 
 
 DEFERRED_FILE = "deferred_cases.json"
@@ -500,6 +666,16 @@ def audit_assertions(cases, results, run_dir):
                                                "assertions": evidence})
             if groups != set(range(1, len(obligations)+1)):
                 raise ValueError("missing approved expectation")
+            # The verifier's mapping is checked by TYPE too: an assertion mapped to an expected result with an exact
+            # value or quoted text must carry it (in its code or in the comparison it recorded at run time) - a
+            # check that only mentions 'total' never proves 'the total is $29.99'.
+            for row in coverage["conditions"]:
+                why = typed_check(row["expectation"], [e["expression"] + " " + str(e.get("comparison") or "")
+                                                       for e in row["assertions"]])
+                bad = [f"{e['expression'][:160]}: {w}" for e, w in zip(row["assertions"], why) if w]
+                if bad:
+                    row["assertions"] = [e for e, w in zip(row["assertions"], why) if not w]
+                    row.setdefault("rejected", []).extend(bad)
             # A positive error check must identify the omitted field. An assertion that just looked
             # at the page address or a different field cannot satisfy this case.
             for field in fields:

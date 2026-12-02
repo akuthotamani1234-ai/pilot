@@ -693,7 +693,9 @@ def _launch_api(t, tests: list[dict], case_ids: list[str], explore: bool = False
             for r in results:
                 say(f"[api] {r['status']}: {r['name']} {(r.get('reason') or '')[:160]}")
             (run_dir / "api_results.json").write_text(json.dumps(results, indent=1, default=str), encoding="utf-8")
-            records = api_testing.to_run_cases(results, why, case_ids, {c["id"]: c["expectations"] for c in cases}) \
+            from .llm import ask_structured, llm_enabled
+            records = api_testing.to_run_cases(results, why, case_ids, {c["id"]: c["expectations"] for c in cases},
+                                               ask=ask_structured if llm_enabled() else None) \
                 + api_testing.autonomous_records(results)
             (run_dir / "test_cases.json").write_text(json.dumps(records, indent=1), encoding="utf-8")
         except Exception as error:  # (the run itself failed: said, and every case is collected as not run)
@@ -774,7 +776,9 @@ def run_ios(driver, run_dir: Path, bundle_id: str, tests: list[dict], strategy: 
         ai = ios.ai_scenarios(model, ask=ask, app=bundle_id, run_dir=run_dir)
         say(f"[ios] autonomous: {len(own)} scenario(s) from discovery, {len(ai)} designed by the AI")
         plans += own + ai
-    runner = ios.IosRun(driver, run_dir, bundle_id)
+    from .llm import ask_structured, llm_enabled
+    runner = ios.IosRun(driver, run_dir, bundle_id,  # (the run's selected AI; rules only -> no AI call)
+                        ask=ask or (ask_structured if llm_enabled() else None))
     records = []
     for p in plans:
         if (job.get("stop") is not None and job["stop"].is_set()) or job.get("status") == "stopped":

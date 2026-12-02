@@ -449,7 +449,8 @@ def run(base: str, tests: list[ApiTest], *, auth: dict | None = None, allow: set
             if r.status_code not in t.expect_status:
                 failed.append(f"status {r.status_code}, expected {t.expect_status}")
             res["checks"].append({"check": f"status in {t.expect_status}", "ok": r.status_code in t.expect_status,
-                                  "found": r.status_code, "proves": list(t.status_proves)})
+                                  "found": r.status_code, "proves": list(t.status_proves), "kind": "status",
+                                  "op": "status", "value": list(t.expect_status)})
             if ms > t.max_ms:
                 failed.append(f"took {ms} ms (limit {t.max_ms} ms)")
             res["checks"].append({"check": f"time <= {t.max_ms} ms", "ok": ms <= t.max_ms, "found": ms})
@@ -463,7 +464,8 @@ def run(base: str, tests: list[ApiTest], *, auth: dict | None = None, allow: set
             for c in t.checks:
                 ok, found = run_check(data, c) if data is not None else (False, "the answer is not JSON")
                 res["checks"].append({"check": f"{c.path or '(answer)'} {c.op} {json.dumps(c.value)[:80]}",
-                                      "ok": ok, "found": redact(found, secrets), "proves": list(c.proves)})
+                                      "ok": ok, "found": redact(found, secrets), "proves": list(c.proves),
+                                      "kind": "value", "op": c.op, "path": c.path, "value": c.value})
                 if not ok:
                     failed.append(f"{c.path or '(answer)'} {c.op} {c.value!r}: {found}")
             for name, p in t.save.items():
@@ -547,12 +549,14 @@ def tests_for_cases(cases: list[dict], ops: list[dict], ask=None, *, app: str = 
     # old catalog's size (the first 150 operations), never just the first 150
     from . import evidence as ev
     items = ev.operation_items(catalog)
-    room = max(int(os.environ.get("QPILOT_EVIDENCE_BUDGET") or 48000), 2 + sum(i["size"] + 1 for i in items[:150]))
+    from .llm.capabilities import evidence_budget
     out, why = [], {}
     for i in range(0, len(cases), 10):
         batch = cases[i:i + 10]
         query = " ".join(f"{c.get('title') or ''} {' '.join(map(str, c.get('steps') or []))} "
                          f"{' '.join(c.get('expectations') or [])}" for c in batch)
+        room = (int(os.environ["QPILOT_EVIDENCE_BUDGET"]) if os.environ.get("QPILOT_EVIDENCE_BUDGET")
+                else evidence_budget(len(query.encode())))  # (the selected model's room after its cases)
         history, ctx = ev.History("api:" + app, role=role), ev.context("rest.cases", query)
         chosen, left = ev.select(items, query, room, history=history, ctx=ctx)
         ledger, key = ev.Ledger(run_dir), ev.Ledger.analysis_key(chosen, ctx)
@@ -618,12 +622,13 @@ def tests_for_cases(cases: list[dict], ops: list[dict], ask=None, *, app: str = 
 # ---------------------------------------------------------------- a run (Jira executions, the Studio)
 
 def to_run_cases(results: list[dict], why: dict, case_ids: list[str],
-                 expectations: dict[str, list[str]] | None = None) -> list[dict]:
+                 expectations: dict[str, list[str]] | None = None, ask=None) -> list[dict]:
     """One record per requirement test case, in the run's test_cases.json format (bridge.collect reads it): Passed only
     when every API test of that case ran and passed; Failed when one failed; Blocked / Not automated with the reason.
     expectations: {case id: its approved expected results} - each is audited against the checks that really ran
-    (requirement_tests.audit_declared); a pass that does not prove all of them is not Passed (bridge.collect)."""
-    from .requirement_tests import audit_declared
+    (requirement_tests.audit_typed: by kind, comparison and value - never by the planner's declaration alone); a pass
+    that does not prove all of them is not Passed (bridge.collect). ask: the selected AI for prose-only expectations."""
+    from .requirement_tests import audit_typed
     out = []
     for cid in case_ids:
         mine = [r for r in results if r.get("case") == cid]
@@ -649,9 +654,12 @@ def to_run_cases(results: list[dict], why: dict, case_ids: list[str],
         wanted = (expectations or {}).get(cid) or []
         if wanted:
             checks = [{"text": f"{r.get('method')} {r.get('path')}: {k.get('check')}", "proves": k.get("proves") or [],
-                       "passed": bool(k.get("ok"))} for r in mine for k in r.get("checks") or []]
+                       "passed": bool(k.get("ok")), "kind": k.get("kind") or ("status" if str(k.get("check", "")).startswith(
+                           "status in") else "value"), "op": k.get("op") or "", "target": k.get("path") or "",
+                       "value": k.get("value")} for r in mine for k in r.get("checks") or []
+                      if k.get("kind") in ("status", "value") or str(k.get("check", "")).startswith("status in")]
             out[-1].update(approved_expectations=list(wanted),
-                           requirement_coverage=audit_declared(wanted, checks, "rest"))
+                           requirement_coverage=audit_typed(wanted, checks, "rest", ask=ask))
     return out
 
 

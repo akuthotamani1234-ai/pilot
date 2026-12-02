@@ -118,8 +118,8 @@ def ai_failure(error: BaseException) -> dict:
         category = "provider_permission"
     elif kind == "model":
         category = "unsupported_model"
-    elif not isinstance(error, LLMError) or re.search(r"valid json|structured-response|expected structure|"
-                                                      r"not valid|no json", text):
+    elif kind == "truncated" or not isinstance(error, LLMError) or re.search(
+            r"valid json|structured-response|expected structure|not valid|no json|truncated", text):
         category = "invalid_ai_output"
     elif re.search(r"credit|billing|quota", text):
         category = "insufficient_credits" if "credit" in text else "quota_exhausted"
@@ -461,6 +461,12 @@ def ask_llm(prompt: str, system: str = "", temperature: float = 0.2,
             "AI is turned off (LLM_PROVIDER=none or privacy blocks it). Built-in rules are used instead."
         )
     settings = current_config()
+    if images and settings.vision != "on":
+        from .capabilities import capabilities
+        if not capabilities()["vision"]:  # (said, never sent: the model would ignore the screenshots or fail)
+            raise LLMError(f"the selected model ({settings.llm_provider} / {settings.llm_model or 'default'}) cannot "
+                           "read images - the screenshot check is not available with it",
+                           diagnostics={"classification": "model"})
     spent = sum(c["cost_usd"] for c in cost.current_calls())
     if settings.llm_budget_usd and spent >= settings.llm_budget_usd:  # (the agent falls back to its built-in rules)
         raise LLMError(f"AI budget of ${settings.llm_budget_usd} for this run is used up (LLM_BUDGET_USD)")
@@ -563,6 +569,13 @@ def _b64(img: bytes) -> str:
     return base64.b64encode(img).decode("ascii")
 
 
+def _cut(provider: str, reason) -> None:
+    """An answer the provider stopped at its OUTPUT LIMIT is incomplete: never parsed as if it were whole."""
+    if str(reason or "").lower() in ("length", "max_tokens", "model_length"):
+        raise LLMError(f"the AI's answer was truncated at the output limit ({provider}: {reason}) - it is incomplete",
+                       diagnostics={"classification": "truncated"})
+
+
 def _ask_once(prompt: str, system: str, temperature: float, images: list[bytes] = (), response_schema: dict | None = None,
               timeout_s: float | None = None, *, config=None) -> tuple[str, int, int]:
     """One request. Returns (answer, input tokens, output tokens). images: sent with the prompt, in this order."""
@@ -596,6 +609,7 @@ def _ask_once(prompt: str, system: str, temperature: float, images: list[bytes] 
             _raise_with_reason(r)
             d = r.json()
             u = d.get("usage") or {}
+            _cut(p, d["choices"][0].get("finish_reason"))
             return d["choices"][0]["message"]["content"], u.get("prompt_tokens", 0), u.get("completion_tokens", 0)
 
         if p == "huggingface":  # OpenAI-compatible chat API of Hugging Face Inference Providers
@@ -614,6 +628,7 @@ def _ask_once(prompt: str, system: str, temperature: float, images: list[bytes] 
             _raise_with_reason(r)
             d = r.json()
             u = d.get("usage") or {}
+            _cut(p, d["choices"][0].get("finish_reason"))
             return d["choices"][0]["message"]["content"], u.get("prompt_tokens", 0), u.get("completion_tokens", 0)
 
         if p == "anthropic":
@@ -637,6 +652,7 @@ def _ask_once(prompt: str, system: str, temperature: float, images: list[bytes] 
             _raise_with_reason(r)
             d = r.json()
             u = d.get("usage") or {}
+            _cut(p, d.get("stop_reason"))
             return ("".join(b.get("text", "") for b in d["content"]),
                     u.get("input_tokens", 0), u.get("output_tokens", 0))
 
@@ -657,6 +673,7 @@ def _ask_once(prompt: str, system: str, temperature: float, images: list[bytes] 
             _raise_with_reason(r)
             d = r.json()
             u = d.get("usageMetadata") or {}
+            _cut(p, d["candidates"][0].get("finishReason"))
             return (d["candidates"][0]["content"]["parts"][0]["text"], u.get("promptTokenCount", 0),
                     u.get("candidatesTokenCount", 0) + u.get("thoughtsTokenCount", 0))
 
@@ -678,6 +695,7 @@ def _ask_once(prompt: str, system: str, temperature: float, images: list[bytes] 
             )
             _raise_with_reason(r)
             d = r.json()
+            _cut(p, d.get("done_reason"))
             return d["message"]["content"], d.get("prompt_eval_count", 0), d.get("eval_count", 0)
     except LLMError:
         raise

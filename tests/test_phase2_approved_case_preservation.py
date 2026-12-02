@@ -569,15 +569,21 @@ def test_m_an_expected_result_counts_only_with_an_executed_passing_assertion_abo
     good = rt.audit_declared(exp, [{"text": "assert_text accessibility_id=cartBadge '1'", "proves": [1], "passed": True},
                                    {"text": "assert_text css=#total '$29.99'", "proves": [2], "passed": True}], "ios")
     assert good["status"] == "complete" and all(c["assertions"] for c in good["conditions"])
-    assert "no AI" in good["mapping_source"]
+    assert "typed verification" in good["mapping_source"]
     unrelated = rt.audit_declared(exp, [{"text": "assert_visible accessibility_id=appLogo", "proves": [1, 2],
                                          "passed": True}], "ios")
-    assert unrelated["status"] == "partial" and unrelated["conditions"][0]["rejected"] == [
-        "assert_visible accessibility_id=appLogo"]  # (a claim about something else is shown, never counted)
+    assert unrelated["status"] == "partial" and unrelated["conditions"][0]["rejected"][0].startswith(
+        "assert_visible accessibility_id=appLogo")  # (a claim about something else is shown, never counted)
     failed = rt.audit_declared(exp[:1], [{"text": "cartBadge 1", "proves": [1], "passed": False}], "ios")
-    assert failed["status"] == "partial" and "did not pass" in failed["conditions"][0]["missing"]
-    undeclared = rt.audit_declared(exp[:1], [{"text": "cartBadge 1", "proves": [], "passed": True}], "ios")
-    assert undeclared["status"] == "partial" and "no executed assertion" in undeclared["conditions"][0]["missing"]
+    assert failed["status"] == "partial" and "no executed, passing assertion" in failed["conditions"][0]["missing"]
+    # (Phase 6: the EXECUTED assertions are verified, not the planner's declaration - an undeclared assertion that
+    # really checks the value counts; one that does not check it never does)
+    undeclared = rt.audit_declared(exp[:1], [{"text": "assert_text accessibility_id=cartBadge '1'", "proves": [],
+                                              "passed": True}], "ios")
+    assert undeclared["status"] == "complete"
+    vague = rt.audit_declared(exp[:1], [{"text": "assert_visible accessibility_id=cartBadge", "proves": [1],
+                                         "passed": True}], "ios")
+    assert vague["status"] == "partial"  # (the badge is there, but its value 1 was never checked)
     assert rt.audit_declared([], [], "ios") is None  # (nothing approved to audit)
 
 
@@ -600,7 +606,8 @@ def test_m_rest_passes_only_when_every_approved_result_is_proven(db, tmp_path):
     assert res["TC-R-1"]["status"] == "Passed" and res["TC-R-2"]["status"] == "Requires review"
     assert "Each listed pet has a name" in res["TC-R-2"]["reason"]
     rows = {r["test_case_id"]: r for r in bridge.ledger(db, "t", bridge.get_execution(db, "t", ex["id"]))}
-    assert rows["TC-R-1"]["assertion_verification"] == "complete" and "no AI" in rows["TC-R-1"]["assertion_audit"]
+    assert rows["TC-R-1"]["assertion_verification"] == "complete"
+    assert "typed verification" in rows["TC-R-1"]["assertion_audit"]
 
 
 def test_m_rest_planner_is_given_numbered_expected_results_and_records_proves():
@@ -673,7 +680,8 @@ def _android_replayed(tmp_path, session, name, replay="passed"):
 def test_m_android_journey_proof_is_audited_against_the_replay(tmp_path):
     flow, rec = _android_replayed(tmp_path, _android_proof_session(tmp_path / "a", [1]), "passed_run")
     assert flow["meta"]["approved_expectations"] == ["The Products list is visible"]
-    assert flow["meta"]["assertions"] == [{"text": "assert_visible 'Products'", "proves": [1]}]
+    assert flow["meta"]["assertions"] == [{"text": "assert_visible 'Products'", "proves": [1], "kind": "visible",
+                                           "op": "assert_visible", "target": "Products", "value": ""}]
     assert rec["execution_status"] == "Passed" and rec["requirement_coverage"]["status"] == "complete"
     _, rec = _android_replayed(tmp_path, _android_proof_session(tmp_path / "b", [1]), "failed_run",
                                replay="failed twice: Products not shown")
@@ -681,11 +689,12 @@ def test_m_android_journey_proof_is_audited_against_the_replay(tmp_path):
     _, rec = _android_replayed(tmp_path, _android_proof_session(tmp_path / "c", [1], "The item badge reads 1"),
                                "unrelated_run")
     cond = rec["requirement_coverage"]["conditions"][0]
-    assert rec["requirement_coverage"]["status"] == "partial" and cond["rejected"] == ["assert_visible 'Products'"]
+    assert rec["requirement_coverage"]["status"] == "partial" and cond["rejected"][0].startswith(
+        "assert_visible 'Products'")
 
 
-def test_m_android_undeclared_proof_is_never_passed(db, tmp_path):
-    session = _android_proof_session(tmp_path, [])
+def test_m_android_an_unrelated_check_is_never_a_pass(db, tmp_path):
+    session = _android_proof_session(tmp_path, [1], "The order number 4471 is shown")
     flow = next(f for f in session.flows if "[TC-QPL-9-1]" in f["flow"]["title"])
     run = tmp_path / "android_run"
     run.mkdir()
@@ -694,8 +703,9 @@ def test_m_android_undeclared_proof_is_never_passed(db, tmp_path):
     ex = _plan(db, ["TC-QPL-9-1"], {"type": "android", "url": ""})["execution"]
     bridge.collect(db, "t", ex["id"], run)
     r = bridge.results(db, "t", ex["id"])[0]
-    assert r["status"] == "Requires review" and "no executed assertion was declared" in json.dumps(
-        r["requirement_coverage"])
+    cov = r["requirement_coverage"]
+    assert r["status"] == "Requires review" and cov["status"] == "partial"
+    assert "does not establish a value" in json.dumps(cov["conditions"][0]["rejected"])  # (declared, rejected: why)
 
 
 # ------------------------------------------------------------------ N: the iOS screens summary is never a cut JSON text

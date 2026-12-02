@@ -81,7 +81,7 @@ def _site_cases(prompt):
 
 def test_b_a_large_site_is_analysed_in_bounded_batches_every_page_once(monkeypatch, tmp_path):
     pages = _filler(120)
-    monkeypatch.setattr(td, "_evidence_budget", lambda items: 6000)
+    monkeypatch.setattr(td, "_evidence_budget", lambda items, *a: 6000)
     prompts = _recording(monkeypatch, _site_cases)
     td.ai_flows(pages, run_dir=tmp_path)
     assert len(prompts) > 1
@@ -96,7 +96,7 @@ def test_b_a_large_site_is_analysed_in_bounded_batches_every_page_once(monkeypat
 
 def test_b_without_a_batch_limit_every_page_is_analysed(monkeypatch, tmp_path):
     monkeypatch.setenv("QPILOT_EVIDENCE_MAX_BATCHES", "100")
-    monkeypatch.setattr(td, "_evidence_budget", lambda items: 6000)
+    monkeypatch.setattr(td, "_evidence_budget", lambda items, *a: 6000)
     pages = _filler(120)
     prompts = _recording(monkeypatch, _site_cases)
     td.ai_flows(pages, run_dir=tmp_path)
@@ -115,7 +115,7 @@ def test_g_identical_evidence_once_and_the_same_batch_is_not_asked_again(monkeyp
 
 def test_i_an_interrupted_site_analysis_resumes_from_the_remaining_batches(monkeypatch, tmp_path):
     monkeypatch.setenv("QPILOT_EVIDENCE_MAX_BATCHES", "100")
-    monkeypatch.setattr(td, "_evidence_budget", lambda items: 6000)
+    monkeypatch.setattr(td, "_evidence_budget", lambda items, *a: 6000)
     pages = _filler(60)
     calls = {"n": 0}
 
@@ -153,6 +153,7 @@ def _shop():
 
 
 def test_f_a_checkout_requirement_retrieves_every_state_of_its_workflow(monkeypatch):
+    monkeypatch.setenv("QPILOT_EVIDENCE_BUDGET", "48000")  # (Phase 6: otherwise the selected model's own room)
     pages = _shop()
     summary = json.loads(td._site_summary(pages, "Complete the checkout and see the order confirmation"))
     titles = [p["title"] for p in summary]
@@ -312,7 +313,7 @@ def test_select_and_batches_handle_empty_and_tiny_inventories(n):
 
 def _web_run(monkeypatch, tmp_path, pages, name, answer=_site_cases, batches=1):
     monkeypatch.setenv("QPILOT_EVIDENCE_MAX_BATCHES", str(batches))
-    monkeypatch.setattr(td, "_evidence_budget", lambda items: 6000)
+    monkeypatch.setattr(td, "_evidence_budget", lambda items, *a: 6000)
     prompts = _recording(monkeypatch, answer)
     run = tmp_path / name
     run.mkdir()
@@ -399,7 +400,7 @@ def test_r6_every_discovered_id_gets_an_accurate_status(monkeypatch, tmp_path):
     run = tmp_path / "run"
     run.mkdir()
     _recording(monkeypatch, _site_cases)
-    monkeypatch.setattr(td, "_evidence_budget", lambda items: 4000)
+    monkeypatch.setattr(td, "_evidence_budget", lambda items, *a: 4000)
     td._site_selection(pages, "news article", run, "web.cases")
     statuses = _statuses(run, "web.cases")
     assert set(statuses) == {i["id"] for i in items}  # (every id, none missing)
@@ -430,6 +431,7 @@ def test_r8_large_android_ios_and_rest_inventories_rotate_to_every_item(tmp_path
     assert len(seen) == 30
     # iOS: consecutive planning calls cover every screen
     from backend import ios
+    monkeypatch.setenv("QPILOT_EVIDENCE_BUDGET", "30000")
     ios_screens = [{"id": f"S{i}", "path": [], "controls": [
         {"type": "Button", "name": f"c{i}_{j}" * 6, "label": "x" * 40, "value": ""} for j in range(40)]}
         for i in range(30)]
@@ -443,7 +445,7 @@ def test_r8_large_android_ios_and_rest_inventories_rotate_to_every_item(tmp_path
     from backend import api_testing
     ops = [{"method": "GET", "path": f"/things{i}", "summary": f"thing {i}", "params": [],
             "responses": {"200": {"description": "x" * 400}}} for i in range(400)]
-    monkeypatch.setenv("QPILOT_EVIDENCE_BUDGET", "1")
+    monkeypatch.setenv("QPILOT_EVIDENCE_BUDGET", "40000")  # (~80 of the 400 operations per call)
     sent_ops = set()
     for _ in range(12):
         def ask(prompt, shape, **k):

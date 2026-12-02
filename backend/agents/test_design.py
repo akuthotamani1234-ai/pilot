@@ -1444,9 +1444,14 @@ def _page_entry(p: dict) -> dict:
 OLD_PREFIX = 40  # (the old summary: the first 40 pages - a summary never carries less than that did)
 
 
-def _evidence_budget(items: list[dict]) -> int:
-    base = int(os.environ.get("QPILOT_EVIDENCE_BUDGET") or 48000)
-    return max(base, 2 + sum(i["size"] + 1 for i in items[:OLD_PREFIX]))
+def _evidence_budget(items: list[dict], mandatory_bytes: int = 0) -> int:
+    """Bytes of page evidence one planning prompt carries: what the SELECTED model can take after its instructions
+    and the mandatory content (backend/llm/capabilities.py) - more for a large-context model, smaller batches for a
+    small one. QPILOT_EVIDENCE_BUDGET states it explicitly."""
+    if os.environ.get("QPILOT_EVIDENCE_BUDGET"):
+        return int(os.environ["QPILOT_EVIDENCE_BUDGET"])
+    from ..llm.capabilities import evidence_budget
+    return evidence_budget(mandatory_bytes)
 
 
 def _site_items(pages: list[dict]) -> list[dict]:
@@ -1470,7 +1475,8 @@ def _site_selection(pages: list[dict], query: str = "", run_dir=None, scope: str
     budget. Every page of the site is accounted for in the run's ledger (pending until a validated result)."""
     from .. import evidence
     items = _site_items(pages)
-    chosen, left = evidence.select(items, query, _evidence_budget(items), history=_web_history(pages), ctx=ctx)
+    chosen, left = evidence.select(items, query, _evidence_budget(items, len(query.encode())),
+                                   history=_web_history(pages), ctx=ctx)
     if run_dir:
         evidence.Ledger(run_dir).account(scope, items, chosen, left)
     return items, chosen, left

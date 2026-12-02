@@ -141,7 +141,7 @@ def test_jira_cases_run_as_api_tests_and_each_gets_its_result(api, monkeypatch):
     # result: a pass that does not prove it is never 'Passed' (requirement_tests.audit_declared, Phase 2)
     assert res["TC-QPL-2-1"]["status"] == "Requires review" and res["TC-QPL-2-2"]["status"] == "Not automated"
     assert res["TC-QPL-2-1"]["requirement_coverage"]["status"] == "partial"
-    assert "no executed assertion was declared" in res["TC-QPL-2-1"]["requirement_coverage"]["conditions"][0]["missing"]
+    assert res["TC-QPL-2-1"]["requirement_coverage"]["conditions"][0]["missing"]
     assert "tok-123" not in json.dumps(e)
 
 

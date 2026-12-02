@@ -19,6 +19,7 @@ as the other engines (a Jira execution with target type "ios" runs here).
 from __future__ import annotations
 
 import json
+import os
 import platform
 import re
 import shutil
@@ -158,8 +159,9 @@ class IosCase(BaseModel):
 class IosRun:
     """One Appium XCUITest session that runs the planned steps of each case and records the evidence."""
 
-    def __init__(self, driver, run_dir: Path, bundle_id: str = ""):
+    def __init__(self, driver, run_dir: Path, bundle_id: str = "", ask=None):
         self.d, self.run_dir, self.bundle_id = driver, Path(run_dir), bundle_id
+        self.ask = ask  # (the run's own AI: prose-only expected results are checked independently with it)
         self.context_switches: list[dict] = []
 
     def _context(self, by: str) -> None:
@@ -247,7 +249,11 @@ class IosRun:
                 failed = f"step {i}: {type(error).__name__}: {str(error)[:200]}"
             record["steps"].append(text + (" - FAILED" if failed else ""))
             if step.action.startswith("assert"):
-                asserted.append({"text": text, "proves": list(step.proves), "passed": not failed})
+                asserted.append({"text": text, "proves": list(step.proves), "passed": not failed,
+                                 "kind": {"assert_text": "text", "assert_visible": "visible",
+                                          "assert_not_visible": "not_visible"}[step.action],
+                                 "op": "contains" if step.action == "assert_text" else step.action,
+                                 "target": step.target, "value": step.value})
             if failed:
                 break
         shot = self.run_dir / "screenshots" / f"{re.sub(r'[^A-Za-z0-9_.-]', '_', plan.case)}.png"
@@ -271,9 +277,9 @@ class IosRun:
         else:
             record.update(execution_status="Passed", actual_result=f"{checks} check(s) passed", check_count=checks)
         if plan._expectations and plan.case.startswith("TC-"):  # (an approved case: every expected result proven?)
-            from .requirement_tests import audit_declared
+            from .requirement_tests import audit_typed
             record.update(approved_expectations=list(plan._expectations),
-                          requirement_coverage=audit_declared(plan._expectations, asserted, "ios"))
+                          requirement_coverage=audit_typed(plan._expectations, asserted, "ios", ask=self.ask))
         return record
 
 
@@ -294,7 +300,7 @@ PLAN_BATCH = 10  # test cases per iOS planning call
 def plan_cases(cases: list[dict], controls: list[dict], ask=None, screens: list[dict] | None = None, *,
                app: str = "", run_dir=None) -> list[IosCase]:
     """Every case planned, a bounded batch at a time; each plan keeps its case's approved expected results (audited
-    after it runs - requirement_tests.audit_declared)."""
+    after it runs - requirement_tests.audit_typed)."""
     plans = [p for i in range(0, len(cases), PLAN_BATCH)
              for p in _plan_batch(cases[i:i + PLAN_BATCH], controls, ask=ask, screens=screens, app=app,
                                   run_dir=run_dir)]
@@ -309,8 +315,12 @@ class _ScreenEvidence:
     them, then fair cover with screens not analysed yet first - as WHOLE screens within the budget (never a cut JSON
     text); the rest are named. Every screen is accounted for; only a validated answer marks them analysed."""
 
-    def __init__(self, screens, query, *, app, run_dir, scope, ctx, budget=30000):
+    def __init__(self, screens, query, *, app, run_dir, scope, ctx, budget=None):
         from . import evidence as ev
+        if budget is None:  # (the selected model's room after the cases of this call, unless stated explicitly)
+            from .llm.capabilities import evidence_budget
+            budget = (int(os.environ["QPILOT_EVIDENCE_BUDGET"]) if os.environ.get("QPILOT_EVIDENCE_BUDGET")
+                      else evidence_budget(len(query.encode())))
         brief = _screens_brief(screens)
         by_screen = {b["screen"]: b for b in brief}
         self.items = ev.screen_items(screens, lambda sc: by_screen[sc["id"]], kind="ios")
@@ -329,7 +339,7 @@ class _ScreenEvidence:
         self.history.update(self.chosen, "analysed" if ok else "pending", self.ctx, "" if ok else "analysis failed")
 
 
-def _screens_text(screens: list[dict], budget: int = 30000, query: str = "") -> str:
+def _screens_text(screens: list[dict], budget: int | None = 30000, query: str = "") -> str:
     return _ScreenEvidence(screens, query, app="", run_dir=None, scope="ios.preview", ctx="", budget=budget).text
 
 

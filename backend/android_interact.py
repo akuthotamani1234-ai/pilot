@@ -1863,7 +1863,9 @@ class Session:
         from . import evidence as ev
         items = ev.screen_items(self.screens, lambda s: {
             "name": s.get("screen_name"), "controls": [name(e) for e in s.get("elements") or [] if usable(e)][:30]})
-        chosen, left = ev.select(items, query, budget=10 ** 9, limit=self.PLANNING_SCREENS, history=self.history(),
+        from .llm.capabilities import evidence_budget
+        room = evidence_budget(len(query.encode()))  # (a small model gets fewer screens per call, never more than 8)
+        chosen, left = ev.select(items, query, budget=room, limit=self.PLANNING_SCREENS, history=self.history(),
                                  ctx=ctx)
         self._ledger().account(scope, items, chosen, left)
         return [self.screens[i["order"]] for i in chosen], chosen
@@ -1997,11 +1999,14 @@ class Session:
                 if not step.value:
                     return
                 steps.append({"action": "assert_text", "locator": element["locators"][0], "value": step.value})
-                declared.append({"text": f"assert_text '{name(element)}' = '{step.value}'", "proves": step.proves})
+                declared.append({"text": f"assert_text '{name(element)}' = '{step.value}'", "proves": step.proves,
+                                 "kind": "text", "op": "contains", "target": name(element), "value": step.value})
             else:
                 steps.append({"action": step.action, "locator": element["locators"][0]})
                 if step.action.startswith("assert_"):
-                    declared.append({"text": f"{step.action} '{name(element)}'", "proves": step.proves})
+                    declared.append({"text": f"{step.action} '{name(element)}'", "proves": step.proves,
+                                     "kind": "not_visible" if step.action == "assert_not_visible" else "visible",
+                                     "op": step.action, "target": name(element), "value": ""})
         if not any(s["action"].startswith("assert_") for s in steps):
             return
         if yours:
