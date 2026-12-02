@@ -2568,6 +2568,7 @@ def test_design_agent(state: QAState) -> QAState:
     _write_cases(state["run_dir"], cases)
     write_workbook(Path(state["run_dir"]), cases)  # Excel copy; results are added by the Report step
     return {"test_cases": cases, "app_map": state["app_map"], "cases_left_out": len(left_out) + len(deferred),
+            "deferred_optional": left_out,
             "log": state.get("log", []) + [f"Test design: {summary}."]}
 
 

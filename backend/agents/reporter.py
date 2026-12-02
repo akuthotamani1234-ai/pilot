@@ -891,6 +891,32 @@ def _api_html(run_dir: Path) -> str:
             f'{body}</table></section>')
 
 
+GAP_NAMES = {"untested_control": "Controls no test covers", "untested_feature": "Features no test covers",
+             "optional_case_not_run": "Designed cases left out by the case budget",
+             "approved_case_deferred": "Approved cases deferred (over the case budget)",
+             "approved_expectation_not_asserted": "Approved expected results without a proving assertion",
+             "evidence_not_analysed": "Discovered evidence not analysed yet", "route_not_visited": "Pages not reached",
+             "blocked_functionality": "Blocked (protected) functionality"}
+
+
+def _gaps_html(m: dict) -> str:
+    """What this run did NOT cover - so a passing suite is never read as a fully tested application."""
+    gaps = m.get("gaps") or []
+    rows = "".join(f"<tr><td>{_e(GAP_NAMES.get(k, k))}</td><td>{n}</td><td>{_e('; '.join(str(g.get('target') or '') for g in gaps if g['type'] == k)[:300])}</td></tr>"
+                   for k, n in sorted((m.get("gap_counts") or {}).items(), key=lambda x: -x[1]))
+    cont = m.get("continuation") or {}
+    cont_html = (f"<p>Coverage continuation: <b>{cont.get('rounds', 0)}</b> extra round(s)"
+                 + (f" - stopped: {_e(cont.get('stop_reason'))}" if cont.get("stop_reason") else "") + "</p>"
+                 if cont.get("rounds") or cont.get("stop_reason") else "")
+    scope = m.get("scope") or {}
+    return (f"<h2>Coverage gaps - what this run did not cover</h2><div class='box'><p>{_e(scope.get('note', ''))}"
+            + ("" if scope.get("known") else " <b>The application's full scope is not known</b> (discovery stopped at a "
+               "limit): no coverage figure here is a share of the whole application.") + "</p>"
+            + (f"<table><tr><th>Gap</th><th>Count</th><th>Examples</th></tr>{rows}</table>" if rows else
+               "<p>No gap the run's records can show.</p>") + cont_html
+            + "<p class='muted'>All gaps: coverage_gaps.json.</p></div>")
+
+
 def reporter_agent(state: QAState) -> QAState:
     if state.get("discovery_only"):
         from ..discovery_report import discovery_report
@@ -1230,6 +1256,11 @@ def reporter_agent(state: QAState) -> QAState:
 permissions, pages beyond the limits and protected actions are listed above.</p></div>""" + registry_html(run_dir, state)
     seen_html, seen_summary = vision_html(state, cases)
     coverage3_html += seen_html
+    try:  # (coverage gaps: backend/coverage.py - also coverage_gaps.json; the report never fails on it)
+        from ..coverage import write as write_coverage
+        coverage3_html += _gaps_html(write_coverage(state))
+    except Exception as error:
+        print(f"  [report] coverage gaps not computed: {type(error).__name__}: {str(error)[:160]}")
 
     # ---- regression: compared with the last run of this website
     if comparison.get("previous_run"):

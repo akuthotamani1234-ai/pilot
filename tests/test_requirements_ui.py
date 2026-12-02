@@ -823,6 +823,42 @@ def test_a_late_website_lookup_never_wipes_the_address_being_typed(browser, stud
         ctx.close()
 
 
+def test_a_lookup_started_after_the_typing_never_wipes_the_typed_address(browser, studio):
+    """Seen under load (full regression, 2026-12-03), and possible for a person: a website lookup that STARTED after
+    the address was typed (here: the environment changed afterwards) took the typed address as its starting value,
+    answered 'not found' and cleared it."""
+    ctx, page, errors = open_page(browser, studio)
+    held = []
+    try:
+        page.goto(studio.url + "/requirements#overview")
+        page.wait_for_function("document.querySelector('#exUrl') !== null")
+        page.evaluate("""fetch('/api/requirements/workflow/draft', {method: 'PUT', headers: {'X-Agentic-QA': '1',
+            'Content-Type': 'application/json'}, body: JSON.stringify({draft_id: '', changes: {}})})""")
+        page.route("**/api/requirements/targets/resolve*", lambda route: held.append(route))
+        page.evaluate("location.hash = '#execution'")
+        for _ in range(50):
+            if held:
+                break
+            page.wait_for_timeout(100)
+        assert held, "the lookup was not sent"
+        held.pop().continue_()  # (the first lookup: answered before any typing)
+        expect(page.locator("#tgBox")).to_contain_text("Target website not found")
+        page.fill("#exUrl", "https://www.saucedemo.com/")
+        other = page.eval_on_selector("#exEnv", "s => [...s.options].map(o => o.value).find(v => v !== s.value)")
+        page.select_option("#exEnv", other)  # (a new lookup starts after the typing)
+        for _ in range(100):
+            if held:
+                break
+            page.wait_for_timeout(100)
+        assert held, "the second lookup was not sent"
+        held.pop().continue_()  # (its answer: not found)
+        expect(page.locator("#tgBox")).to_contain_text("Using the address you entered.")
+        expect(page.locator("#exUrl")).to_have_value("https://www.saucedemo.com/")
+        assert not errors, errors
+    finally:
+        ctx.close()
+
+
 def test_live_execution_shows_every_browser_and_every_running_execution(browser, studio, monkeypatch, tmp_path):
     """Reported: a live execution did not appear. The test workers gw0 / gw3 of a real run save their screen but no
     event marks it, so the Live view (which only followed marked frames, and only the newest one or two) never showed

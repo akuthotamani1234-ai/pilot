@@ -31,6 +31,14 @@ class QAState(TypedDict, total=False):
     # ---- Test Design Agent
     test_cases: list[dict[str, Any]]
     cases_left_out: int              # designed test cases left out by MAX_TEST_CASES (the report lists the limit)
+    deferred_optional: list[dict[str, Any]]  # the optional cases the budget left out (coverage continuation may run them)
+
+    # ---- Coverage continuation (backend/coverage.py): bounded extra rounds for untested functionality
+    continuation_round: int
+    continuation_added: list[str]
+    continuation_log: list[dict[str, Any]]
+    continuation_stop: str
+    continuation_started: float
 
     # ---- Script Generator Agent
     scripts: list[str]

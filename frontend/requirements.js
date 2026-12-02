@@ -1980,16 +1980,20 @@
   $("rvRejectAll").addEventListener("click", () => bulkReview("no"));
 
   // -- step 7: the target of these requirements (found, several, or asked for) and its test account
-  const TG = { cand: null, account: false };
+  const TG = { cand: null, account: false, filled: "" };
+  // (an address the PERSON typed - not one this page filled in from the lookup or the draft - is never overwritten:
+  // a lookup started after the typing, e.g. a second opening of this view under load, used to clear it)
+  const typedByPerson = () => Boolean($("exUrl").value) && $("exUrl").value !== TG.filled;
+  const fillUrl = (url) => { TG.filled = url; $("exUrl").value = url; };
   async function resolveTarget() {
     const box = $("tgBox");
     const reqs = [...new Set([...draftReqs(), ...draftCases().map((c) => c.replace(/^TC-/, "").replace(/-\d+$/, ""))])];
-    if ($("exUrl").value && WF.draft.target_url === $("exUrl").value) return;
+    if ($("exUrl").value && WF.draft && WF.draft.target_url === $("exUrl").value) return;
     const before = $("exUrl").value;
     try {
       const r = await api(`/targets/resolve?${new URLSearchParams({ requirements: reqs.join(","), environment: $("exEnv").value })}`);
       TG.projects = r.projects;
-      if ($("exUrl").value !== before) {  // (typed while the answer was on its way: the person's address wins)
+      if ($("exUrl").value !== before || typedByPerson()) {  // (typed by the person: their address wins)
         box.replaceChildren(h("p", { class: "small", text: r.status === "not_found" ? "Using the address you entered." : `${r.message} Using the address you entered.` }));
         accountUi();
         return;
@@ -2000,12 +2004,12 @@
           box.append(h("p", { class: "rq-issue", id: "tgNote", role: "status", text: `${c.url} is ${c.kind === "api" || c.kind === "openapi" ? "an API" : c.kind === "repository" ? "a code repository" : "a mobile app"} — tested with ${c.engine}. Jira executions here run in the browser: enter the website address below, or start this target from the Test studio.` }));
           return;
         }
-        TG.cand = c; $("exUrl").value = c.url; TG.account = c.has_test_account;
+        TG.cand = c; fillUrl(c.url); TG.account = c.has_test_account;
         saveDraft({ target_url: c.url, target_source: c.sources[0] });
         accountUi();
       };
-      if (WF.draft.target_url) {
-        $("exUrl").value = WF.draft.target_url;
+      if (WF.draft && WF.draft.target_url) {
+        fillUrl(WF.draft.target_url);
         const c = r.candidates.find((x) => x.url === WF.draft.target_url);
         TG.account = Boolean(c && c.has_test_account); TG.cand = c || null;
         box.replaceChildren(h("p", { class: "small" }, badge("chosen", "ok"), ` ${WF.draft.target_url} — ${WF.draft.target_source || (c ? c.sources[0] : "entered by you")}. You can change it below.`));
@@ -2018,10 +2022,10 @@
           r.candidates.map((c) => h("label", {}, h("input", { type: "radio", name: "tgPick", value: c.url, onchange: () => pick(c) }),
             h("span", {}, h("b", { text: c.url }), c.kind && c.kind !== "web" ? h("span", { class: "small", text: ` · ${c.engine}` }) : null, h("br"), h("small", { text: c.sources.join("; ") + (c.authorized ? "" : " — not yet confirmed: confirm the permission below") }))))),
         h("p", { class: "small", text: "Or type another address below." }));
-        $("exUrl").value = "";
+        fillUrl("");
       } else {
         box.replaceChildren(h("p", { class: "rq-issue", role: "alert", text: "Target website not found. Please enter the website URL you want to test." }));
-        $("exUrl").value = "";
+        fillUrl("");
       }
     } catch (e) { box.replaceChildren(h("p", { class: "small", text: e.message })); }
     accountUi();

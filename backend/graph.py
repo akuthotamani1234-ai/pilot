@@ -28,6 +28,7 @@ from .agents.setup_agent import setup_agent
 from .agents.test_design import test_design_agent
 from .concurrent_contract import discover_with_contract
 from .config import settings
+from .coverage import coverage_continuation_agent
 from .integrations import integrations_agent
 from .page_status import page_testable
 from .review import review_gate_agent
@@ -66,15 +67,27 @@ def after_analysis(state: QAState) -> str:
     # the owner's / Jira tests rewritten from the real page: one more page each round, at most EVIDENCE_TRIES rounds
     evidence = rnd < EVIDENCE_TRIES and llm_enabled() and bool(evidence_targets(state))
     if rnd >= settings.max_heal_rounds and not evidence:
-        return "report"
+        return _after_tests(state)
     skip = set(state.get("unhealable", []))
     broken = rnd < settings.max_heal_rounds and any(
         healable(f) and f.get("nodeid") not in skip for f in state.get("failures", []))
-    return "self_healing" if broken or evidence else "report"
+    return "self_healing" if broken or evidence else _after_tests(state)
 
 
 def after_healing(state: QAState) -> str:
-    return "execution" if state.get("rerun_only") else "report"
+    return "execution" if state.get("rerun_only") else _after_tests(state)
+
+
+def _after_tests(state: QAState) -> str:
+    """The tests ran and were analysed: a bounded coverage-continuation round may test more (backend/coverage.py,
+    off unless QPILOT_CONTINUATION_ROUNDS > 0), else the report."""
+    from .coverage import due
+    return "coverage_continuation" if due(state) else "report"
+
+
+def after_continuation(state: QAState) -> str:
+    """A round added cases -> they go through the same script generator and executor; otherwise the report."""
+    return "script_generator" if state.get("continuation_added") else "report"
 
 
 def after_report(state: QAState) -> str:
@@ -156,6 +169,7 @@ def build_graph(checkpointer=None, target_type="web", discovery_only=False):
         ("execution", execution_agent),
         ("failure_analysis", failure_analysis_agent),
         ("self_healing", self_healing_agent),
+        ("coverage_continuation", coverage_continuation_agent),
         ("report", reporter_agent),
         ("save_baseline", save_baseline_agent),
         ("integrations", integrations_agent),
@@ -173,8 +187,9 @@ def build_graph(checkpointer=None, target_type="web", discovery_only=False):
     g.add_edge("review_gate", "script_generator")
     g.add_conditional_edges("script_generator", after_scripts, ["execution", "failure_analysis"])
     g.add_edge("execution", "failure_analysis")
-    g.add_conditional_edges("failure_analysis", after_analysis, ["self_healing", "report"])
-    g.add_conditional_edges("self_healing", after_healing, ["execution", "report"])
+    g.add_conditional_edges("failure_analysis", after_analysis, ["self_healing", "coverage_continuation", "report"])
+    g.add_conditional_edges("self_healing", after_healing, ["execution", "coverage_continuation", "report"])
+    g.add_conditional_edges("coverage_continuation", after_continuation, ["script_generator", "report"])
     g.add_conditional_edges("report", after_report, ["save_baseline", END])
     g.add_edge("save_baseline", "integrations")
     g.add_edge("integrations", END)
