@@ -119,6 +119,51 @@ def android_handoff(tests: list[dict]) -> list[dict]:
     return out
 
 
+# ---------------------------------------------------------------- approved assertions on Android, iOS and REST
+# The web audit (audit_assertions) asks an independent AI verifier. The other engines are audited WITHOUT any AI
+# call, from what really ran: the planner must say which approved expected result (1-based) each assertion proves
+# ('proves'), and an expected result counts as proven only by an assertion that (1) EXECUTED and PASSED in this run
+# and (2) is about it - it shares a meaningful word or number with the expected result. A claim that fails (2) is
+# kept as 'rejected' (visible, never counted). Every expected result needs one proof, or the case is not Passed
+# (bridge.collect: partial / unverified coverage -> Requires review) - the same rule as on the web.
+_STOP = set("""a an the and or of to in on at by for with from into onto is are be been being it its this that these
+those then than when after before as if so not no yes can could should must will would may might shall user users page
+pages screen screens shown show shows visible displayed display displays appear appears appears see sees seen app
+application test tests case cases expected result results should correct correctly successfully success message
+assert text accessibility predicate css label name""".split())  # (+ the words of the step syntax itself)
+
+
+def _terms(text: str) -> set[str]:
+    words = re.findall(r"[a-z0-9]+", re.sub(r"([a-z])([A-Z])", r"\1 \2", str(text)).lower())  # (cartBadge: cart badge)
+    return {w for w in words if (len(w) >= 3 or w.isdigit()) and w not in _STOP}
+
+
+def audit_declared(expectations: list[str], assertions: list[dict], engine: str) -> dict | None:
+    """requirement_coverage for an engine without the AI verifier. assertions: [{'text': what it checks,
+    'proves': [1-based expectation numbers], 'passed': True / False / None (not reached)}]. None when the case has
+    no approved expected result to audit."""
+    expectations = [str(e) for e in expectations or [] if str(e).strip()]
+    if not expectations:
+        return None
+    conditions = []
+    for i, expectation in enumerate(expectations, 1):
+        claimed = [a for a in assertions if i in (a.get("proves") or [])]
+        about = [a for a in claimed if _terms(expectation) & _terms(a.get("text", ""))]
+        proof = [{"expression": a["text"][:300], "proves": a.get("proves")} for a in about if a.get("passed") is True]
+        row = {"expectation": expectation, "condition": expectation, "assertions": proof}
+        if not proof:
+            row["missing"] = ("no executed assertion was declared for it" if not claimed else
+                              "the assertions declared for it are not about it" if not about else
+                              "its assertion did not pass or was not reached")
+            row["rejected"] = [a["text"][:200] for a in claimed if a not in about][:5]
+        conditions.append(row)
+    status = "complete" if all(c["assertions"] for c in conditions) else "partial"
+    return {"status": status, "conditions": conditions, "pytest": [], "engine": engine,
+            "mapping_source": "declared by the planner, checked against the executed assertions (no AI)",
+            **({} if status == "complete" else {"reason": "Not every approved expected result has an executed, "
+                                                          "passing assertion about it."})}
+
+
 DEFERRED_FILE = "deferred_cases.json"
 PAY_WORDS = ("checkout", "check-out", "pay now", "place order", "confirm payment", "/payment", "/checkout")
 

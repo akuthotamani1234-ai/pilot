@@ -142,6 +142,7 @@ class IosStep(BaseModel):
     by: str = Field(default="accessibility_id", pattern=r"^(accessibility_id|label|name|predicate|css)$")
     target: str = Field(default="", max_length=300)
     value: str = Field(default="", max_length=500)
+    proves: list[int] = Field(default_factory=list, max_length=20)  # an assertion: the approved expected results it checks
 
 
 class IosCase(BaseModel):
@@ -151,6 +152,7 @@ class IosCase(BaseModel):
     not_possible: str = ""
     from_launch: bool = False  # (start from a fresh launch of the app: its steps first walk the path to a screen)
     _failure: dict | None = PrivateAttr(default=None)  # (why the AI gave no plan: api_testing.planning_failure)
+    _expectations: list = PrivateAttr(default_factory=list)  # (the case's approved expected results, audited after it ran)
 
 
 class IosRun:
@@ -208,7 +210,7 @@ class IosRun:
                 self.d.activate_app(self.bundle_id)
             except Exception:
                 pass
-        failed, checks, typed = "", 0, []
+        failed, checks, typed, asserted = "", 0, [], []
         for i, step in enumerate(plan.steps, 1):
             text = f"{step.action} {step.by}={step.target}" + (f" '{step.value}'" if step.value and
                                                                 step.action != "type" else "")
@@ -244,6 +246,8 @@ class IosRun:
             except Exception as error:
                 failed = f"step {i}: {type(error).__name__}: {str(error)[:200]}"
             record["steps"].append(text + (" - FAILED" if failed else ""))
+            if step.action.startswith("assert"):
+                asserted.append({"text": text, "proves": list(step.proves), "passed": not failed})
             if failed:
                 break
         shot = self.run_dir / "screenshots" / f"{re.sub(r'[^A-Za-z0-9_.-]', '_', plan.case)}.png"
@@ -266,6 +270,10 @@ class IosRun:
             record.update(execution_status="Not run", skip_reason="Not automated: the planned steps checked nothing")
         else:
             record.update(execution_status="Passed", actual_result=f"{checks} check(s) passed", check_count=checks)
+        if plan._expectations and plan.case.startswith("TC-"):  # (an approved case: every expected result proven?)
+            from .requirement_tests import audit_declared
+            record.update(approved_expectations=list(plan._expectations),
+                          requirement_coverage=audit_declared(plan._expectations, asserted, "ios"))
         return record
 
 
@@ -284,24 +292,51 @@ PLAN_BATCH = 10  # test cases per iOS planning call
 
 
 def plan_cases(cases: list[dict], controls: list[dict], ask=None, screens: list[dict] | None = None) -> list[IosCase]:
+    """Every case planned, a bounded batch at a time; each plan keeps its case's approved expected results (audited
+    after it runs - requirement_tests.audit_declared)."""
+    plans = [p for i in range(0, len(cases), PLAN_BATCH)
+             for p in _plan_batch(cases[i:i + PLAN_BATCH], controls, ask=ask, screens=screens)]
+    wanted = {c["id"]: list(c.get("expectations") or []) for c in cases}
+    for p in plans:
+        p._expectations = wanted.get(p.case, [])
+    return plans
+
+
+def _screens_text(screens: list[dict], budget: int = 30000) -> str:
+    """The discovered screens for a prompt, bounded by WHOLE screens (never a cut JSON text): the screens that do not
+    fit are named, so the AI knows they exist."""
+    brief, kept, size = _screens_brief(screens), [], 2
+    for entry in brief:
+        n = len(json.dumps(entry)) + 1
+        if kept and size + n > budget:
+            break
+        kept.append(entry)
+        size += n
+    left = [e["screen"] for e in brief[len(kept):]]
+    return json.dumps(kept) + (f"\n(also discovered, not detailed here: {len(left)} more screen(s): {left[:40]})"
+                               if left else "")
+
+
+def _plan_batch(cases: list[dict], controls: list[dict], ask=None, screens: list[dict] | None = None) -> list[IosCase]:
     """The AI turns each test case into steps over the REAL controls of the app (only names / labels a screen
     shows). With `screens` (what discovery found) a case may start from launch and walk to the screen it needs."""
     from .llm import LLMError, ask_structured
     ask = ask or ask_structured
     where = ("SCREENS (each: the controls it shows and the taps that reach it from launch; a WebView's element ids "
-             "can be checked with by=css '#id'):\n" + json.dumps(_screens_brief(screens))[:30000]
+             "can be checked with by=css '#id'):\n" + _screens_text(screens)
              if screens else "CONTROLS:\n" + json.dumps(controls[:120]))
     prompt = ("Turn each test case into iOS app steps using ONLY the controls below (find them by accessibility_id "
               "= name, or label; css only inside a WebView). Steps start from a fresh launch of the app: first tap "
               "the path to the screen the case needs. Actions: tap, type (value), clear, assert_visible, "
               "assert_not_visible, assert_text (value), swipe (value up/down/left/right), back. Every case ends with "
-              "assertions of its expected result. When no screen has a control for a case, give no steps and say "
-              "why in not_possible. Return a JSON array of {case, steps, not_possible}.\n" + where
+              "assertions of its expected result. Each test case lists its APPROVED expected results (`expected`, "
+              "numbered from 1): every one needs an assertion step that checks it - set that step's `proves` to the "
+              "numbers it checks; never drop or weaken one. When no screen has a control for a case, give no steps "
+              "and say why in not_possible. Return a JSON array of {case, steps, not_possible}.\n" + where
               + "\nTEST CASES:\n"
-              + json.dumps([{"id": c["id"], "title": c.get("title"), "steps": c.get("steps")} for c in cases]))
-    if len(cases) > PLAN_BATCH:  # (bounded prompts: every case is planned, a batch at a time)
-        return [p for i in range(0, len(cases), PLAN_BATCH)
-                for p in plan_cases(cases[i:i + PLAN_BATCH], controls, ask=ask, screens=screens)]
+              + json.dumps([{"id": c["id"], "title": c.get("title"), "steps": c.get("steps"),
+                             **({"expected": {str(i): e for i, e in enumerate(c["expectations"], 1)}}
+                                if c.get("expectations") else {})} for c in cases]))
     try:
         plans = ask(prompt, list[IosCase] | IosCase, agent="ios", page="screen")
     except (LLMError, ValueError) as error:
@@ -541,7 +576,7 @@ def ai_scenarios(model: dict, ask=None, limit: int = 8) -> list[IosCase]:
               "path to its screen first, then act, then assert. Use ONLY controls listed (accessibility_id = name, "
               "or label; css '#id' only for WebView ids). Actions: tap, type, clear, assert_visible, "
               "assert_not_visible, assert_text, swipe, back. Return a JSON array of {case, title, steps} with case "
-              "ids IOS-AI-1, IOS-AI-2 ...\nSCREENS:\n") + json.dumps(_screens_brief(model["screens"]))[:30000]
+              "ids IOS-AI-1, IOS-AI-2 ...\nSCREENS:\n") + _screens_text(model["screens"])
     try:
         plans = ask(prompt, list[IosCase] | IosCase, agent="ios", page="explore")
     except (LLMError, ValueError):

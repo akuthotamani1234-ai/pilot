@@ -674,7 +674,8 @@ def _launch_api(t, tests: list[dict], case_ids: list[str], explore: bool = False
             ops = api_testing.operations(spec) if spec else []
             base = api_testing.base_url(spec, t.api_spec_url) if spec else t.url.rstrip("/")
             say(f"[api] {len(ops)} documented operation(s) at {base}")
-            cases = [{"id": x["tc"], "title": x.get("title"), "steps": [x["text"]], "expected": ""} for x in tests]
+            cases = [{"id": x["tc"], "title": x.get("title"), "steps": [x["text"]], "expected": "",
+                      "expectations": list(x.get("expectations") or [])} for x in tests]
             planned, why = api_testing.tests_for_cases(cases, ops) if cases else ([], {})
             say(f"[api] {len(planned)} API test(s) planned for {len(cases)} test case(s)")
             if explore:
@@ -689,7 +690,8 @@ def _launch_api(t, tests: list[dict], case_ids: list[str], explore: bool = False
             for r in results:
                 say(f"[api] {r['status']}: {r['name']} {(r.get('reason') or '')[:160]}")
             (run_dir / "api_results.json").write_text(json.dumps(results, indent=1, default=str), encoding="utf-8")
-            records = api_testing.to_run_cases(results, why, case_ids) + api_testing.autonomous_records(results)
+            records = api_testing.to_run_cases(results, why, case_ids, {c["id"]: c["expectations"] for c in cases}) \
+                + api_testing.autonomous_records(results)
             (run_dir / "test_cases.json").write_text(json.dumps(records, indent=1), encoding="utf-8")
         except Exception as error:  # (the run itself failed: said, and every case is collected as not run)
             status = "failed"
@@ -757,7 +759,8 @@ def run_ios(driver, run_dir: Path, bundle_id: str, tests: list[dict], strategy: 
     say(f"[ios] discovery: {len(model['screens'])} screen(s), {len(model['transitions'])} transition(s), "
         f"{len(model['skipped'])} control(s) not tapped (could change data / not replayable)")
     plans: list = []
-    cases = [{"id": x["tc"], "title": x.get("title"), "steps": [x["text"]]} for x in tests]
+    cases = [{"id": x["tc"], "title": x.get("title"), "steps": [x["text"]],
+              "expectations": list(x.get("expectations") or [])} for x in tests]
     if cases and strategy in ("requirements", "hybrid"):
         job["current"] = "iOS: planning the Jira test cases"
         plans += ios.plan_cases(cases, model["screens"][0]["controls"], ask=ask, screens=model["screens"])

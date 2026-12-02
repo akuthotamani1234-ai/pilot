@@ -559,3 +559,154 @@ def test_no_credential_reaches_handoffs_ledgers_or_results(db, tmp_path, monkeyp
                  (run / rt.DEFERRED_FILE).read_text(), json.dumps(handoff), json.dumps(planned["requirement_tests"])]
     for text in artefacts:
         assert SECRET_PASSWORD not in text and SECRET_KEY not in text
+
+
+# ------------------------------------------------------------------ M: approved assertions on Android, iOS and REST
+# (deterministic audit, no AI call: requirement_tests.audit_declared)
+
+def test_m_an_expected_result_counts_only_with_an_executed_passing_assertion_about_it():
+    exp = ["The cart badge reads 1", "The order total is $29.99"]
+    good = rt.audit_declared(exp, [{"text": "assert_text accessibility_id=cartBadge '1'", "proves": [1], "passed": True},
+                                   {"text": "assert_text css=#total '$29.99'", "proves": [2], "passed": True}], "ios")
+    assert good["status"] == "complete" and all(c["assertions"] for c in good["conditions"])
+    assert "no AI" in good["mapping_source"]
+    unrelated = rt.audit_declared(exp, [{"text": "assert_visible accessibility_id=appLogo", "proves": [1, 2],
+                                         "passed": True}], "ios")
+    assert unrelated["status"] == "partial" and unrelated["conditions"][0]["rejected"] == [
+        "assert_visible accessibility_id=appLogo"]  # (a claim about something else is shown, never counted)
+    failed = rt.audit_declared(exp[:1], [{"text": "cartBadge 1", "proves": [1], "passed": False}], "ios")
+    assert failed["status"] == "partial" and "did not pass" in failed["conditions"][0]["missing"]
+    undeclared = rt.audit_declared(exp[:1], [{"text": "cartBadge 1", "proves": [], "passed": True}], "ios")
+    assert undeclared["status"] == "partial" and "no executed assertion" in undeclared["conditions"][0]["missing"]
+    assert rt.audit_declared([], [], "ios") is None  # (nothing approved to audit)
+
+
+def test_m_rest_passes_only_when_every_approved_result_is_proven(db, tmp_path):
+    from backend import api_testing
+    exp = {"TC-R-1": ["An unknown pet id returns 404"],
+           "TC-R-2": ["Sold pets are listed", "Each listed pet has a name"]}
+    results = [
+        {"case": "TC-R-1", "name": "missing pet", "status": "Passed", "method": "GET", "path": "/pet/{id}",
+         "checks": [{"check": "status in [404]", "ok": True, "proves": [1]}]},
+        {"case": "TC-R-2", "name": "sold pets", "status": "Passed", "method": "GET", "path": "/pet/findByStatus",
+         "checks": [{"check": "status in [200]", "ok": True, "proves": []},
+                    {"check": "[0].status eq \"sold\"", "ok": True, "proves": [1]}]}]
+    recs = api_testing.to_run_cases(results, {}, ["TC-R-1", "TC-R-2"], exp)
+    assert recs[0]["requirement_coverage"]["status"] == "complete"
+    assert recs[1]["requirement_coverage"]["status"] == "partial"  # ("has a name" was never checked)
+    ex = _plan(db, ["TC-R-1", "TC-R-2"], {"type": "api", "url": "https://api.test"})["execution"]
+    bridge.collect(db, "t", ex["id"], _run_dir(tmp_path, "api", recs))
+    res = {r["test_case_id"]: r for r in bridge.results(db, "t", ex["id"])}
+    assert res["TC-R-1"]["status"] == "Passed" and res["TC-R-2"]["status"] == "Requires review"
+    assert "Each listed pet has a name" in res["TC-R-2"]["reason"]
+    rows = {r["test_case_id"]: r for r in bridge.ledger(db, "t", bridge.get_execution(db, "t", ex["id"]))}
+    assert rows["TC-R-1"]["assertion_verification"] == "complete" and "no AI" in rows["TC-R-1"]["assertion_audit"]
+
+
+def test_m_rest_planner_is_given_numbered_expected_results_and_records_proves():
+    from backend import api_testing
+    seen = []
+
+    def ask(prompt, shape, **k):
+        seen.append(prompt)
+        return [api_testing._Plan(case="TC-R-1", tests=[{"name": "missing", "path": "/pets", "expect_status": [404],
+                                                         "status_proves": [1]}])]
+    ops = [{"method": "GET", "path": "/pets", "summary": "", "params": [], "responses": {"200": {}}}]
+    planned, _ = api_testing.tests_for_cases(
+        [{"id": "TC-R-1", "expectations": ["An unknown pet returns 404"]}], ops, ask=ask)
+    assert '"expected": {"1": "An unknown pet returns 404"}' in seen[0] and "proves" in seen[0]
+    assert planned[0].status_proves == [1]
+
+
+def test_m_ios_passes_only_when_every_approved_result_is_proven(tmp_path):
+    from backend import ios
+    from tests.test_ios import Driver
+
+    def ask(prompt, shape, **k):
+        assert '"expected": {"1": "The cart badge reads 1", "2": "The total is $29.99"}' in prompt
+        return [ios.IosCase(case="TC-I-1", steps=[
+            ios.IosStep(action="tap", target="addToCart"),
+            ios.IosStep(action="assert_text", target="cartBadge", value="1", proves=[1])])]
+    case = {"id": "TC-I-1", "title": "add", "expectations": ["The cart badge reads 1", "The total is $29.99"]}
+    plan = ios.plan_cases([case], [{"type": "Button", "name": "addToCart", "label": "Add", "value": ""},
+                                   {"type": "Text", "name": "cartBadge", "label": "1", "value": ""}], ask=ask)[0]
+    rec = ios.IosRun(Driver(), tmp_path, "com.example.shop").run_case(plan)
+    assert rec["execution_status"] == "Passed" and rec["requirement_coverage"]["status"] == "partial"
+    assert bridge._result_status(rec) == "Passed"  # (the run's own verdict) ...
+    plan.steps.append(ios.IosStep(action="assert_text", by="css", target="#total", value="$29.99", proves=[2]))
+    rec = ios.IosRun(Driver(), tmp_path, "com.example.shop").run_case(plan)
+    assert rec["requirement_coverage"]["status"] == "complete"
+
+
+def test_m_ios_partial_proof_becomes_requires_review_in_the_execution(db, tmp_path):
+    ex = _plan(db, ["TC-I-1"], {"type": "ios", "url": ""})["execution"]
+    rec = {"requirement_test": "TC-I-1", "tc_id": "TC-I-1", "execution_status": "Passed", "check_count": 1,
+           "approved_expectations": ["a", "b"],
+           "requirement_coverage": rt.audit_declared(["The badge reads 1", "The total is 9"],
+                                                     [{"text": "badge 1", "proves": [1], "passed": True}], "ios")}
+    bridge.collect(db, "t", ex["id"], _run_dir(tmp_path, "ios", [rec]))
+    assert bridge.results(db, "t", ex["id"])[0]["status"] == "Requires review"
+
+
+def _android_proof_session(tmp_path, proves, expected="The Products list is visible"):
+    tests = _android_tests(1, words=4)
+    tests[0]["expectations"] = [expected]
+    session = _android_session(tmp_path, tests)
+
+    def ask(prompt, shape):
+        assert json.dumps({"1": expected}) in prompt
+        steps = [{"action": "tap", "element": "E2"}, {"action": "assert_visible", "element": "E1", "proves": proves}]
+        return TypeAdapter(shape).validate_python({"journeys": [dict(JOURNEY, case="T1", steps=steps)]})
+    session.yours_first(ask, "")
+    return session
+
+
+def _android_replayed(tmp_path, session, name, replay="passed"):
+    flow = next(f for f in session.flows if "[TC-QPL-9-1]" in f["flow"]["title"])
+    run = tmp_path / name
+    run.mkdir()
+    (run / "android_interaction.json").write_text(json.dumps({"flows": [
+        dict(flow, title=flow["flow"]["title"], meta=dict(flow["meta"], discovery_replay=replay))], "tried": []}))
+    return flow, bridge._android_results(run)["TC-QPL-9-1"]
+
+
+def test_m_android_journey_proof_is_audited_against_the_replay(tmp_path):
+    flow, rec = _android_replayed(tmp_path, _android_proof_session(tmp_path / "a", [1]), "passed_run")
+    assert flow["meta"]["approved_expectations"] == ["The Products list is visible"]
+    assert flow["meta"]["assertions"] == [{"text": "assert_visible 'Products'", "proves": [1]}]
+    assert rec["execution_status"] == "Passed" and rec["requirement_coverage"]["status"] == "complete"
+    _, rec = _android_replayed(tmp_path, _android_proof_session(tmp_path / "b", [1]), "failed_run",
+                               replay="failed twice: Products not shown")
+    assert rec["requirement_coverage"]["status"] == "partial"  # (its assertion did not hold on replay)
+    _, rec = _android_replayed(tmp_path, _android_proof_session(tmp_path / "c", [1], "The item badge reads 1"),
+                               "unrelated_run")
+    cond = rec["requirement_coverage"]["conditions"][0]
+    assert rec["requirement_coverage"]["status"] == "partial" and cond["rejected"] == ["assert_visible 'Products'"]
+
+
+def test_m_android_undeclared_proof_is_never_passed(db, tmp_path):
+    session = _android_proof_session(tmp_path, [])
+    flow = next(f for f in session.flows if "[TC-QPL-9-1]" in f["flow"]["title"])
+    run = tmp_path / "android_run"
+    run.mkdir()
+    (run / "android_interaction.json").write_text(json.dumps({"flows": [
+        dict(flow, title=flow["flow"]["title"], meta=dict(flow["meta"], discovery_replay="passed"))], "tried": []}))
+    ex = _plan(db, ["TC-QPL-9-1"], {"type": "android", "url": ""})["execution"]
+    bridge.collect(db, "t", ex["id"], run)
+    r = bridge.results(db, "t", ex["id"])[0]
+    assert r["status"] == "Requires review" and "no executed assertion was declared" in json.dumps(
+        r["requirement_coverage"])
+
+
+# ------------------------------------------------------------------ N: the iOS screens summary is never a cut JSON text
+
+def test_n_ios_screens_are_bounded_by_whole_screens_and_the_rest_are_named():
+    from backend import ios
+    screens = [{"id": f"S{i}", "path": [], "controls": [{"type": "Button", "name": f"control{i}_{j}" * 6,
+                                                         "label": "x" * 40, "value": ""} for j in range(60)]}
+               for i in range(40)]
+    text = ios._screens_text(screens)
+    body, _, note = text.partition("\n(also discovered")
+    kept = json.loads(body)  # (valid JSON: the old [:30000] slice could cut it mid-string)
+    assert 0 < len(kept) < 40 and len(body) <= 30000
+    assert f"{40 - len(kept)} more screen(s)" in note and "S39" in note

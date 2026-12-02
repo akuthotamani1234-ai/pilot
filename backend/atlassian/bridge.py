@@ -698,6 +698,14 @@ def _android_results(run_dir: Path) -> dict[str, dict]:
                            "failure_category": "Assertion failure" if status == "Failed" else "",
                            "skip_reason": "" if status != "Requires review" else
                            f"Requires review: the journey's replay was '{replay or 'not run'}'"}
+        meta = flow.get("meta") or {}
+        if meta.get("approved_expectations"):  # (every approved expected result proven by a replayed assertion?)
+            from ..requirement_tests import audit_declared
+            passed = replay == "passed"  # (a replay passes only when every one of its assertions held)
+            out[m.group(1)].update(approved_expectations=list(meta["approved_expectations"]),
+                                   requirement_coverage=audit_declared(
+                                       meta["approved_expectations"],
+                                       [dict(a, passed=passed) for a in meta.get("assertions") or []], "android"))
     for item in data.get("tried") or []:
         m = TAG.search(str(item.get("check") or ""))
         if not m or m.group(1) in out:
@@ -992,6 +1000,8 @@ def ledger(db, tenant: str, ex: dict) -> list[dict]:
             "run_folder": (r or {}).get("run_folder", ""),
             "evidence": list((r or {}).get("evidence") or [])[:20],
             "assertion_verification": assertion_status(r),
+            "assertion_audit": str(((r or {}).get("requirement_coverage") or {}).get("mapping_source") or (
+                "independent AI verifier" if ((r or {}).get("requirement_coverage") or {}).get("status") else "")),
             "attempts": len((r or {}).get("previous_attempts") or []) + (1 if r else 0)})
     return out
 

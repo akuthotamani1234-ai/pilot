@@ -1781,6 +1781,7 @@ class Session:
             action: Literal["tap", "fill", "back", "assert_visible", "assert_text", "assert_not_visible"]
             element: str | None = None
             value: str | None = Field(default=None, max_length=100)
+            proves: list[int] = Field(default_factory=list, max_length=20)  # an assertion: the expected results it checks
 
         bound = create_model("BoundStep", __base__=Step, element=(Literal[references] | None, None))
 
@@ -1815,11 +1816,13 @@ class Session:
         """One bounded AI call: generic journeys, or ONE batch of owner / approved cases (owner_refs: ref -> case).
         Every owner case of the batch ends with an outcome: a replayed journey, or 'not automated' with why."""
         import json
-        owner_tests = [{"ref": ref, "title": c["title"], "steps": c["text"], "expected": c.get("expectations") or []}
+        owner_tests = [{"ref": ref, "title": c["title"], "steps": c["text"],
+                        "expected": {str(i): e for i, e in enumerate(c.get("expectations") or [], 1)}}
                        for ref, c in (owner_refs or {}).items()]
         prompt = (
             ("THE OWNER'S OWN TESTS come first: write exactly one journey for EACH entry of `owner_tests`, in that "
-             "order, that does what its steps say and ends with assertions of EVERY result in its `expected` list. "
+             "order, that does what its steps say and ends with assertions of EVERY result in its `expected` list "
+             "(numbered from 1): set each assertion step's `proves` to the numbers it checks. "
              "Set `case` to the entry's `ref`. When an entry cannot be done with the controls below - its screen was "
              "not reached (behind a login), or the app has no such feature - leave it out: it is reported as not "
              "automated. NEVER write a placeholder journey that only taps a logo or a title and checks the screen is "
@@ -1851,13 +1854,14 @@ class Session:
                     continue  # (an approved case's journey must say which case it is: never guessed)
                 if ref in done:  # (one journey per case: a duplicate is not run twice)
                     continue
-            shown = journey.title
+            shown, wanted = journey.title, None
             if owner_refs and ref is not None:
+                wanted = owner_refs[ref].get("expectations") or None
                 done.add(ref)
                 journey.title = owner_refs[ref]["title"]  # (the approved title, exact: what the hollow check reads)
                 shown = owner_refs[ref]["label"]  # (+ its [TC-...] tag: what the report and the bridge read)
             self.attempt(label_ + shown, self._journey, journey, screen_alias, element_alias, bool(owner_tests),
-                         shown, area="journey", where=screen_alias[journey.start]["screen_name"])
+                         shown, wanted, area="journey", where=screen_alias[journey.start]["screen_name"])
         for ref, case in (owner_refs or {}).items():  # (a case the AI could not plan is said, never dropped)
             if ref not in done:
                 self.tried.append({"check": "Your test: " + case["label"], "outcome": "not automated",
@@ -1874,10 +1878,11 @@ class Session:
                 for line in (x.strip() for x in (requirements or "").splitlines()) if line]
 
 
-    def _journey(self, journey, screen_alias, element_alias, yours: bool = False, shown: str | None = None):
+    def _journey(self, journey, screen_alias, element_alias, yours: bool = False, shown: str | None = None,
+                 expectations: list | None = None):
         shown = shown or journey.title  # (what the report names it: an approved case's title with its tag)
         screen = screen_alias[journey.start]
-        steps, ids = self.nav(screen), []
+        steps, ids, declared = self.nav(screen), [], []
         user_ref, password_ref = self.account or (TEST_USERNAME, TEST_PASSWORD)
         for step in journey.steps:
             if step.action == "back":
@@ -1921,8 +1926,11 @@ class Session:
                 if not step.value:
                     return
                 steps.append({"action": "assert_text", "locator": element["locators"][0], "value": step.value})
+                declared.append({"text": f"assert_text '{name(element)}' = '{step.value}'", "proves": step.proves})
             else:
                 steps.append({"action": step.action, "locator": element["locators"][0]})
+                if step.action.startswith("assert_"):
+                    declared.append({"text": f"{step.action} '{name(element)}'", "proves": step.proves})
         if not any(s["action"].startswith("assert_") for s in steps):
             return
         if yours:
@@ -1939,7 +1947,11 @@ class Session:
                          "expected": ("What your test expects, checked by its assertions and confirmed by a replay."
                                       if yours else "The AI-drafted journey's result, confirmed by a replay on this build."),
                          "requirement": ("Your own test (plain English), automated by the AI" if yours
-                                         else "AI-drafted user journey, verified by replay (regression)")},
+                                         else "AI-drafted user journey, verified by replay (regression)"),
+                         # (an approved case: its expected results and the assertions declared for them - audited
+                         # against the replay by bridge._android_results)
+                         **({"approved_expectations": list(expectations), "assertions": declared}
+                            if expectations else {})},
                   universal=yours)  # (your test that fails twice is a finding, not dropped)
 
     # -------- everything, in order

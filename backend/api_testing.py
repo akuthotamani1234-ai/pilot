@@ -41,6 +41,7 @@ class Check(BaseModel):
                 "matches", "all_eq"] = "exists"  # all_eq: every item of the array at path has value["field"] ==
     # value["equals"] (a filter / business rule: "findByStatus?status=sold lists only sold pets")
     value: Any = None
+    proves: list[int] = Field(default_factory=list, max_length=20)  # the approved expected results (1-based) it checks
 
 
 class ApiTest(BaseModel):
@@ -53,6 +54,7 @@ class ApiTest(BaseModel):
     body: Any = None
     auth: bool = True  # (send the run's credential; False checks the API refuses without it)
     expect_status: list[int] = Field(default_factory=lambda: [200], min_length=1, max_length=10)
+    status_proves: list[int] = Field(default_factory=list, max_length=20)  # expected results its status check proves
     checks: list[Check] = Field(default_factory=list, max_length=30)
     schema_check: bool = True  # (validate the answer against the documented schema of that status)
     save: dict[str, str] = Field(default_factory=dict)  # {"pet_id": "id"} -> {{pet_id}} in later tests
@@ -446,7 +448,7 @@ def run(base: str, tests: list[ApiTest], *, auth: dict | None = None, allow: set
             if r.status_code not in t.expect_status:
                 failed.append(f"status {r.status_code}, expected {t.expect_status}")
             res["checks"].append({"check": f"status in {t.expect_status}", "ok": r.status_code in t.expect_status,
-                                  "found": r.status_code})
+                                  "found": r.status_code, "proves": list(t.status_proves)})
             if ms > t.max_ms:
                 failed.append(f"took {ms} ms (limit {t.max_ms} ms)")
             res["checks"].append({"check": f"time <= {t.max_ms} ms", "ok": ms <= t.max_ms, "found": ms})
@@ -460,7 +462,7 @@ def run(base: str, tests: list[ApiTest], *, auth: dict | None = None, allow: set
             for c in t.checks:
                 ok, found = run_check(data, c) if data is not None else (False, "the answer is not JSON")
                 res["checks"].append({"check": f"{c.path or '(answer)'} {c.op} {json.dumps(c.value)[:80]}",
-                                      "ok": ok, "found": redact(found, secrets)})
+                                      "ok": ok, "found": redact(found, secrets), "proves": list(c.proves)})
                 if not ok:
                     failed.append(f"{c.path or '(answer)'} {c.op} {c.value!r}: {found}")
             for name, p in t.save.items():
@@ -555,13 +557,18 @@ def tests_for_cases(cases: list[dict], ops: list[dict], ask=None) -> tuple[list[
             "...}. For 'every item has X' use contains on the list only when the API documents it; otherwise check "
             "the first items. Only when NO documented operation is about the test case, give no tests and say why in "
             "not_possible. Never invent an operation. No comments in the JSON.\n"
+            "Each test case lists its APPROVED expected results (`expected`, numbered from 1). Every one of them needs "
+            "a check that verifies it: set `proves` on that check (and `status_proves` on a test whose status code "
+            "verifies it) to the numbers of the expected results it verifies. Never drop or weaken one.\n"
             "Shape of one element: {\"case\": \"TC-X-1\", \"tests\": [{\"name\": \"...\", \"method\": "
             "\"GET\", \"path\": \"/things/{id}\", \"path_params\": {\"id\": 12345}, \"query\": {}, "
-            "\"body\": null, \"expect_status\": [404], \"checks\": [], \"save\": {}}], "
+            "\"body\": null, \"expect_status\": [404], \"status_proves\": [1], \"checks\": [{\"path\": \"id\", "
+            "\"op\": \"exists\", \"proves\": [2]}], \"save\": {}}], "
             "\"not_possible\": \"\"}\nReturn a JSON ARRAY with one such element per test case (an array even for "
             "one test case).\n\nOPERATIONS:\n" + json.dumps(catalog)
-            + "\n\nTEST CASES:\n" + json.dumps([{"id": c["id"], "title": c.get("title"),
-                                                  "steps": c.get("steps"), "expected": c.get("expected")}
+            + "\n\nTEST CASES:\n" + json.dumps([{"id": c["id"], "title": c.get("title"), "steps": c.get("steps"),
+                                                  "expected": {str(i): e for i, e in enumerate(
+                                                      c.get("expectations") or [], 1)} or c.get("expected")}
                                                  for c in batch]))
         try:
             plans = ask(prompt, list[_Plan] | _Plan, agent="api_tests", page="api")
@@ -591,9 +598,13 @@ def tests_for_cases(cases: list[dict], ops: list[dict], ask=None) -> tuple[list[
 
 # ---------------------------------------------------------------- a run (Jira executions, the Studio)
 
-def to_run_cases(results: list[dict], why: dict[str, str], case_ids: list[str]) -> list[dict]:
+def to_run_cases(results: list[dict], why: dict, case_ids: list[str],
+                 expectations: dict[str, list[str]] | None = None) -> list[dict]:
     """One record per requirement test case, in the run's test_cases.json format (bridge.collect reads it): Passed only
-    when every API test of that case ran and passed; Failed when one failed; Blocked / Not automated with the reason."""
+    when every API test of that case ran and passed; Failed when one failed; Blocked / Not automated with the reason.
+    expectations: {case id: its approved expected results} - each is audited against the checks that really ran
+    (requirement_tests.audit_declared); a pass that does not prove all of them is not Passed (bridge.collect)."""
+    from .requirement_tests import audit_declared
     out = []
     for cid in case_ids:
         mine = [r for r in results if r.get("case") == cid]
@@ -616,6 +627,12 @@ def to_run_cases(results: list[dict], why: dict[str, str], case_ids: list[str]) 
                     "steps": [f"{r.get('method')} {r.get('path')}" for r in mine],
                     "check_count": sum(len(r.get("checks") or []) for r in mine),
                     "evidence": [f"api_results.json#{r['name']}" for r in mine]})
+        wanted = (expectations or {}).get(cid) or []
+        if wanted:
+            checks = [{"text": f"{r.get('method')} {r.get('path')}: {k.get('check')}", "proves": k.get("proves") or [],
+                       "passed": bool(k.get("ok"))} for r in mine for k in r.get("checks") or []]
+            out[-1].update(approved_expectations=list(wanted),
+                           requirement_coverage=audit_declared(wanted, checks, "rest"))
     return out
 
 
