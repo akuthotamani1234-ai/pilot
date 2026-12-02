@@ -1,5 +1,20 @@
 # Qpilot — Project Status
 
+## Development branch `dev/scalable-execution` • 3 December 2026
+
+Phases 1-8 of the scalable-execution programme are on `dev/scalable-execution` (not on `final`). They add:
+
+- approved-case preservation;
+- evidence retrieval beyond fixed prefixes;
+- coverage gaps with bounded continuation;
+- execution profiles;
+- model-aware context;
+- typed verification of approved assertions;
+- cross-process AI coordination.
+
+Every phase passed the full suite. Verification here is local and simulated: no paid AI, device, live Jira or live
+site was used. [Architecture, validation, release blockers and the live validation plan](docs/SCALABLE_EXECUTION.md)
+
 ## Current verification • 30 November 2026
 
 The configured Jira Cloud project contains 13 requirements and 30 approved cases. Execution `EX-80540a9859` replayed validated Chromium automation for 27 eligible cases and recorded 184 passing assertions and zero failures. Twelve requirements had complete approved-case coverage. The three authentication-control cases remain held for an authorized environment with a defined policy. The current workspace has no connected Confluence space. [Requirement execution scope and limitations](docs/REQUIREMENTS_INTELLIGENCE.md#verified-execution-scope-on-30-november-2026)
