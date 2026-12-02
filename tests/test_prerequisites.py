@@ -170,3 +170,10 @@ def test_running_one_story_adds_the_story_it_is_blocked_by_and_lists_the_graph(a
     tests = {t["tc"]: t for t in launched[0].requirement_tests}
     assert tests["TC-QPL-5-1"]["text"].startswith("Prerequisite (do first")
     assert c.get("/api/requirements/dependencies", headers=H).json()["edges"]
+
+
+def test_unverified_source_permissions_keep_ai_dependencies_local(db, monkeypatch):
+    monkeypatch.setattr(pq, "ai_edges", lambda cases: pytest.fail("unapproved provider call"))
+    result = bridge.plan_dependencies(db, "t", use_ai=True)
+    assert "permissions" in result["note"]
+    assert [(e["case_id"], e["requires_id"]) for e in result["edges"]] == [("TC-B-1", "TC-A-1")]

@@ -704,8 +704,9 @@ def _audit(actor, allowed, tenant_id, action, detail, audit_db):
 
 
 def _ai_permission(requirement: Requirement, db, tenant_id: str) -> tuple[bool, str]:
-    from ..config import settings
+    from ..llm import current_config
     from ..privacy import PrivacyError, load_policy, require_loopback_ai, runtime_mode
+    settings = current_config()
     provider = settings.llm_provider
     if provider in ("none", ""):
         return False, "no AI provider is configured"

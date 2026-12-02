@@ -122,9 +122,10 @@ def register_prepared_api(app, web_model, web_start, mobile_start, prepare_devic
                                             for key in PRIVATE_FIELDS | {"llm_provider", "llm_model"}):
                 raise ValueError("Invalid text setting")
             provider = values.get("llm_provider") or None
-            if values.get("api_key") and provider is None:
-                provider = key_provider(values["api_key"].strip())
             values["llm_provider"] = select_provider(provider, values.get("privacy_mode"))
+            key_owner = key_provider((values.get("api_key") or "").strip())
+            if key_owner and key_owner != values["llm_provider"]:
+                raise ValueError("Select the provider that issued the key")
             if values.get("api_key") and not key_env.get(values["llm_provider"]):
                 raise ValueError("API key requires a cloud provider")
             values.update(workflow="mcp", privacy_mode=policy["mode"])

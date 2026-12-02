@@ -45,7 +45,7 @@ STAGE_TEXT = {"setup": "starting the app", "discovery": "exploring the website",
 FAILING_VERDICTS = ("Not Ready", "Insufficient Evidence")  # --exit-code: the run fails a CI job (exit code 1)
 # never written to runs/<run>/run_args.json (the test account is used for one run only, keys never leave .env)
 SECRET_SETTINGS = {"test_username", "test_password", "test_totp_secret", "openai_api_key", "gemini_api_key",
-                   "anthropic_api_key",
+                   "anthropic_api_key", "huggingface_api_key", "test_accounts",
                    "github_token", "slack_webhook_url", "jira_email", "jira_api_token", "webhook_token",
                    "runs_dir", "baseline_dir", "workspace_dir"}
 
@@ -566,6 +566,7 @@ def main():
         (run_dir / "run_args.json").write_text(json.dumps({
             "source": source, "url": url, "site_key": site_key, "run_id": run_id,
             "code_project": bool(is_github(source) or is_local_project(source)),
+            "privacy_mode": os.environ.get("BLOWAI_PRIVACY_MODE"),
             "settings": {k: v for k, v in vars(settings).items() if k not in SECRET_SETTINGS}}, indent=2),
             encoding="utf-8")
 

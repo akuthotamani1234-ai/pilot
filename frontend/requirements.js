@@ -705,7 +705,7 @@
     let done = 0;
     for (const key of keys) {
       out.textContent = `Analysing ${key} (${done + 1} of ${keys.length})…`;
-      try { await api(`/items/${encodeURIComponent(W.importConn)}/${encodeURIComponent(key)}/analyze`, { method: "POST", body: { ai: $("anAi").checked ? "auto" : "off" } }); done += 1; }
+      try { await api(`/items/${encodeURIComponent(W.importConn)}/${encodeURIComponent(key)}/analyze`, { method: "POST", body: analysisOptions($("anAi").checked ? "auto" : "off") }); done += 1; }
       catch (e) { out.textContent = `${key}: ${e.message}`; return; }
     }
     out.replaceChildren(...kids(`${plural(done, "requirement")} analysed. `, h("a", { href: "#reviews", text: "Review the ideas" }), " or ", h("a", { href: "#explorer", text: "open the requirements" }), "."));
@@ -1113,7 +1113,8 @@
     finally { $("anSelected").disabled = !draftReqs().length; }
   });
   function analysisOptions(mode) {
-    return { ai: mode, instructions: mode === "auto" ? $("anInstructions").value.trim() : "" };
+    return { ai: mode, llm_provider: mode === "auto" ? WF.draft?.ai_provider || "" : "",
+      llm_model: mode === "auto" ? WF.draft?.ai_model || "" : "", instructions: mode === "auto" ? $("anInstructions").value.trim() : "" };
   }
   async function analysisView() {
     if (!WF.draft) await refreshWorkflow();
@@ -1547,8 +1548,7 @@
       const r = await api("/api/providers");
       AI.list = r.providers; AI.privacy = r.privacy;
       const want = (WF.draft && WF.draft.ai_provider) || "";
-      const pick = AI.list.find((p) => p.id === want) || AI.list.find((p) => p.id === r.env_provider && p.ready && p.id !== "none")
-        || AI.list.find((p) => p.ready && p.id !== "none") || AI.list.find((p) => p.id === r.env_provider) || AI.list[0];
+      const pick = AI.list.find((p) => p.id === want) || AI.list.find((p) => p.id === r.env_provider);
       $("exAi").replaceChildren(...AI.list.map((p) => h("option", { value: p.id, selected: pick && p.id === pick.id,
         text: `${p.name}${p.id === "none" ? " (only test cases that need no AI)" : ""} — ${p.ready ? "ready" : p.readiness_reason}` })));
       if (WF.draft && WF.draft.ai_model) $("exModel").value = WF.draft.ai_model;
@@ -1559,7 +1559,7 @@
     const p = AI.list.find((x) => x.id === $("exAi").value);
     if (!p) return;
     $("exModels").replaceChildren(...(p.models || []).map((m) => h("option", { value: m })));
-    $("exModel").placeholder = (p.models || [])[0] ? `default: ${p.models[0]}` : "the provider's default";
+    $("exModel").placeholder = (p.models || [])[0] ? `default: ${p.default_model || p.models[0]}` : "the provider's default";
     const blocked = !p.allowed && AI.privacy && AI.privacy.mode === "local";
     $("aiCloud").hidden = !blocked;
     $("aiState").replaceChildren(h("p", { class: "small" }, p.ready ? badge("ready", "ok") : badge(p.readiness_reason, "warn"), " ",
@@ -1568,7 +1568,7 @@
         : !p.ready && p.key_env ? `Enter a key for this run below, or add ${p.key_env} to the server's .env.` : p.ready ? `${p.name} will turn the test cases into browser steps.` : ""));
     if (save && WF.draft) saveDraft({ ai_provider: p.id, ai_model: $("exModel").value.trim() });
   }
-  $("exAi").addEventListener("change", () => aiChanged());
+  $("exAi").addEventListener("change", () => { $("exModel").value = ""; $("exKey").value = ""; aiChanged(); });
   $("exModel").addEventListener("change", () => { if (WF.draft) saveDraft({ ai_model: $("exModel").value.trim() }); });
   $("aiAllow").addEventListener("click", async () => {
     if (!$("aiConsent").checked) { $("aiConsent").focus(); $("aiState").textContent = "Tick the agreement first: it says what is sent to the cloud AI."; return; }

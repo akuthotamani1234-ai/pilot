@@ -22,8 +22,10 @@ import re
 import threading
 import time
 import uuid
+from contextlib import nullcontext
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Literal
 from urllib.parse import urlparse
 
 from fastapi import Header, HTTPException
@@ -306,7 +308,15 @@ class ImportBody(BaseModel):
     confluence_connection: str = Field(default="", max_length=64)  # items: also read the pages the stories link to
 
 
-class AnalyzeBody(BaseModel):
+class AISelection(BaseModel):
+    llm_provider: str = Field(default="", max_length=30)
+    llm_model: str = Field(default="", max_length=100)
+    llm_budget_usd: float | None = Field(None, gt=0, allow_inf_nan=False)
+    privacy_mode: Literal["local", "cloud"] | None = None
+    api_key: str = Field(default="", max_length=400, repr=False)
+
+
+class AnalyzeBody(AISelection):
     instructions: str = Field(default="", max_length=1200)
     ai: str = Field(default="off", pattern=r"^(off|auto)$")
 
@@ -341,7 +351,7 @@ class ExecutionScope(BaseModel):
     confluence_page: str = Field(default="", max_length=20)  # requirements specified by this page
 
 
-class ExecutionTarget(BaseModel):
+class ExecutionTarget(AISelection):
     type: str = Field(default="web", pattern=r"^(web|android|api|ios)$")
     # iOS (backend/ios.py, Appium XCUITest on a Mac): a simulator / device and the app
     ios: dict = Field(default_factory=dict)
@@ -368,9 +378,6 @@ class ExecutionTarget(BaseModel):
     payment_sandbox_confirmed: bool = False
     test_username: str = Field(default="", max_length=200)
     test_password: str = Field(default="", max_length=200)  # this run only; never stored, never returned
-    llm_provider: str = Field(default="", max_length=30)
-    llm_model: str = Field(default="", max_length=100)
-    api_key: str = Field(default="", max_length=400)  # this run only (as the Studio's run form); never stored
     max_pages: int = Field(default=0, ge=0, le=5000)
     page_timeout_s: int = Field(default=0, ge=0, le=300)
     show_browser: bool = False
@@ -404,7 +411,7 @@ class UrlBody(BaseModel):
     url: str = Field(min_length=1, max_length=2000)
 
 
-class DependencyPlanBody(BaseModel):
+class DependencyPlanBody(AISelection):
     use_ai: bool = False  # also ask the AI (small batches; only real case ids are kept)
 
 
@@ -607,8 +614,8 @@ def _launch_for(launch: dict, case_ids: list[str]) -> int:
         source=t.url, authorized=True, environment="staging" if demo else t.environment,
         writes_confirmed=demo, allow_actions="pay" if demo else None, test_payment=demo,
         payment_sandbox=sandbox or None, max_pages=t.max_pages,
-        show_browser=t.show_browser, record_video=t.record_video, thorough=t.thorough,
-        llm_provider=t.llm_provider or None, llm_model=t.llm_model or None, api_key=t.api_key or None,
+        show_browser=t.show_browser, record_video=t.record_video, thorough=t.thorough, privacy_mode=t.privacy_mode,
+        llm_provider=t.llm_provider or None, llm_model=t.llm_model or None, llm_budget_usd=t.llm_budget_usd, api_key=t.api_key or None,
         test_username=t.test_username or None, test_password=t.test_password or None,
         auth_mode="existing" if t.test_username and t.test_password else "auto",
         page_timeout_s=t.page_timeout_s, requirement_tests=tests,
@@ -624,12 +631,24 @@ def _launch_for(launch: dict, case_ids: list[str]) -> int:
     return int(job.get("id"))
 
 
+def _planner_config(target):
+    from .llm import request_config
+    from .privacy import PrivacyError, load_policy
+
+    mode = target.privacy_mode or load_policy().mode
+    try:
+        return request_config(target.llm_provider, target.llm_model, target.api_key, mode, target.llm_budget_usd), mode
+    except PrivacyError as error:
+        raise HTTPException(403, str(error)) from error
+
+
 def _launch_api(t, tests: list[dict], case_ids: list[str], explore: bool = False) -> int:
     """Run the REST API tests of these test cases in the background, as a job of the Studio (Live / Reports see it);
     its run folder holds api_results.json (every request and answer, redacted) and test_cases.json.
     explore (autonomous / hybrid): also every documented GET that needs no unknown input (api_testing.smoke_tests:
     status + response schema; read-only)."""
-    from . import api_testing, server
+    from . import api_testing, llm, server
+    config, mode = _planner_config(t)
     host = (urlparse(t.api_spec_url or t.url).hostname or "api").replace(":", "_")
     run_id = f"api_{host}_{time.strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:12]}"
     run_dir = server.RUNS / run_id
@@ -638,15 +657,16 @@ def _launch_api(t, tests: list[dict], case_ids: list[str], explore: bool = False
         job_id = max(server.jobs, default=0) + 1
         server.jobs[job_id] = {"id": job_id, "source": t.api_spec_url or t.url, "status": "running", "proc": None,
                                "lines": [], "pages": [], "stages": {}, "current": "API tests", "run": run_id,
-                               "started": time.time(), "llm": {"provider": t.llm_provider, "model": t.llm_model},
+                               "started": time.time(), "llm": {"provider": config.llm_provider, "model": config.llm_model},
                                "secrets": [v for v in (t.api_token, t.api_key) if v], "target_type": "api",
-                               "workflow": "standard", "privacy_mode": "", "principal_id": ""}
+                               "workflow": "standard", "privacy_mode": mode, "principal_id": ""}
         job = server.jobs[job_id]
     auth = {"type": "bearer", "token": t.api_token} if t.api_token else None
 
     def say(line: str) -> None:
         job["lines"].append(line)
 
+    @llm.request_scope(config, run_dir)
     def work():
         status = "done"
         try:
@@ -686,7 +706,8 @@ def _launch_ios(t, tests: list[dict], case_ids: list[str], strategy: str = "requ
     (ios.explore: screens, WebViews, transitions; nothing risky tapped). requirements: the Jira cases, planned over
     every discovered screen. autonomous: scenarios from discovery (+ AI-designed ones when an AI is ready). hybrid:
     both. Each case's outcome goes to test_cases.json; the device screen is the run's live frame."""
-    from . import ios, server
+    from . import ios, llm, server
+    config, mode = _planner_config(t)
     cfg = ios.validate(t.ios)
     run_id = f"ios_{re.sub(r'[^A-Za-z0-9_.-]', '_', cfg.bundle_id or 'app')}_{time.strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:12]}"
     run_dir = server.RUNS / run_id
@@ -696,10 +717,11 @@ def _launch_ios(t, tests: list[dict], case_ids: list[str], strategy: str = "requ
         job = server.jobs[job_id] = {"id": job_id, "source": cfg.bundle_id or cfg.app_path, "status": "running",
                                      "proc": None, "lines": [], "pages": [], "stages": {}, "current": "iOS discovery",
                                      "run": run_id, "started": time.time(), "secrets": [], "target_type": "ios",
-                                     "llm": {"provider": t.llm_provider, "model": t.llm_model}, "workflow": "standard",
-                                     "privacy_mode": "", "principal_id": ""}
+                                     "llm": {"provider": config.llm_provider, "model": config.llm_model}, "workflow": "standard",
+                                     "privacy_mode": mode, "principal_id": ""}
     job["stop"] = threading.Event()
 
+    @llm.request_scope(config, run_dir)
     def work():
         status, driver = "done", None
         say = job["lines"].append
@@ -780,8 +802,8 @@ def _launch_android(t, lines: list[str], authorization, x_qa_token, only: bool =
               start_url=t.url if t.android_mode == "web" else "", app_activity=t.app_activity,
               appium_url=t.appium_url, authorized=True, requirements="\n".join(lines)[:12000],
               requirements_only=only and bool(lines),
-              interaction_testing=True, allow_rules_fallback=False, apk=None, privacy_mode=None,
-              llm_provider=t.llm_provider or None, llm_model=t.llm_model or None, api_key=t.api_key,
+              interaction_testing=True, allow_rules_fallback=False, apk=None, privacy_mode=t.privacy_mode,
+              llm_provider=t.llm_provider or None, llm_model=t.llm_model or None, llm_budget_usd=t.llm_budget_usd, api_key=t.api_key,
               test_username=t.test_username, test_password=t.test_password,
               account_mode="existing" if has_account else "legacy",
               authorization=authorization, x_qa_token=x_qa_token)
@@ -1333,7 +1355,11 @@ def register_requirements_api(app) -> None:
             if not store.get_source(db, ctx["tenant"], key):
                 raise HTTPException(404, "Not imported in your workspace.")
             try:
-                result = an.analyze(db, ctx["tenant"], key, ai=body.ai, instructions=body.instructions, actor=ctx["actor"])
+                from .llm import request_scope
+                scope = request_scope(_planner_config(body)[0]) if body.ai == "auto" else nullcontext()
+                with scope:
+                    result = an.analyze(db, ctx["tenant"], key, ai=body.ai, instructions=body.instructions,
+                                        actor=ctx["actor"])
             except (LookupError, ValueError) as error:
                 raise HTTPException(400, safe_error(error)) from None
             return _analysis_view(db, ctx["tenant"], result)
@@ -1529,7 +1555,10 @@ def register_requirements_api(app) -> None:
         return "", ""
 
     def _preflight(db, ctx: dict, body: ExecutionBody, ids: list[str]) -> dict:
+        from .privacy import load_policy
         t = body.target
+        if t.privacy_mode and t.privacy_mode != load_policy().mode:
+            raise HTTPException(409, "Privacy settings changed. Review them before starting.")
         has_account = bool(t.test_username and t.test_password) or (
             t.use_saved_account and all(_saved_account(db, ctx["tenant"], t, ids)))
         reusable = False
@@ -1576,9 +1605,17 @@ def register_requirements_api(app) -> None:
                 first = next(p for p in pre["problems"] if p["blocking"])
                 _audit(ctx, "execution.preflight", False, problems=[p["code"] for p in pre["problems"]])
                 raise HTTPException(409, first["message"])
-            if pre["needs_ai"] or body.target.llm_provider:  # (the AI checked is the AI the run gets)
-                body = body.model_copy(update={"target": body.target.model_copy(update={
-                    "llm_provider": pre["ai"]["provider"], "llm_model": pre["ai"]["model"] or body.target.llm_model})})
+            from .privacy import load_policy
+            mode = load_policy().mode
+            if body.target.privacy_mode and body.target.privacy_mode != mode:
+                raise HTTPException(409, "Privacy settings changed. Review them before starting.")
+            if body.target.llm_provider and not pre["ai"]["provider"]:
+                raise HTTPException(409, pre["ai"]["reason"] or "The selected provider is unavailable.")
+            target_settings = {"privacy_mode": mode}
+            if pre["needs_ai"] or body.target.llm_provider or pre["ai"]["provider"]:
+                target_settings.update(llm_provider=pre["ai"]["provider"],
+                                       llm_model=pre["ai"]["model"] or body.target.llm_model)
+            body = body.model_copy(update={"target": body.target.model_copy(update=target_settings)})
             if body.retry_of:
                 parent = bridge.get_execution(db, ctx["tenant"], body.retry_of)
                 if not parent or not set(ids).issubset(set(parent["case_ids"]) | {c["id"] for c in parent["excluded"]}):
@@ -1780,7 +1817,9 @@ def register_requirements_api(app) -> None:
         ctx = _context(authorization, x_qa_token, "review.write")
         db = bridge.connect()
         try:
-            graph = bridge.plan_dependencies(db, ctx["tenant"], use_ai=body.use_ai)
+            from .llm import request_scope
+            with request_scope(_planner_config(body)[0]) if body.use_ai else nullcontext():
+                graph = bridge.plan_dependencies(db, ctx["tenant"], use_ai=body.use_ai)
         finally:
             db.close()
         _audit(ctx, "dependencies.plan", True, edges=len(graph["edges"]), cycles=len(graph["cycles"]),

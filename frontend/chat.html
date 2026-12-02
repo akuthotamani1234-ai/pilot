@@ -173,7 +173,7 @@
           <select id="androidProvider"><option value="">Use configured provider</option><option value="none">No AI (rules)</option><option value="ollama">Ollama (local)</option><option value="gemini">Gemini</option><option value="openai">OpenAI</option><option value="anthropic">Anthropic</option><option value="huggingface">Hugging Face</option></select>
         </label>
         <label>AI model (optional)<input id="androidModel" type="text" maxlength="200" placeholder="Use configured model"></label>
-        <label>API key for this run (optional)<input id="androidApiKey" type="password" maxlength="4096" autocomplete="off" placeholder="Use configured key, or enter a replacement" aria-describedby="androidApiKeyHelp"><span id="androidApiKeyHelp" class="muted small">Used only for this run. Never saved in test files or reports. With "Use configured provider", the provider is taken from the key (sk-ant- = Anthropic).</span></label>
+        <label>API key for this run (optional)<input id="androidApiKey" type="password" maxlength="4096" autocomplete="off" placeholder="Use configured key, or enter a replacement" aria-describedby="androidApiKeyHelp"><span id="androidApiKeyHelp" class="muted small">Used only for this run. Never saved in test files or reports. Choose the provider that issued the key.</span></label>
       </div>
       <section id="androidAccountSettings" class="card">
         <label>Account for this test run

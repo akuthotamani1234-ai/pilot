@@ -410,10 +410,21 @@ def plan_dependencies(db, tenant: str, use_ai: bool = False) -> dict:
     found = pq.infer(cases, sources)
     note = ""
     if use_ai:
-        more, note = pq.ai_edges(cases)
-        known = {(e["case_id"], e["requires_id"]) for e in found}
-        found += [e for e in more if (e["case_id"], e["requires_id"]) not in known]
-    pq.save(db, tenant, found, replace=("link", "declared", "ai") if use_ai else ("link", "declared"))
+        from .analysis import _ai_permission
+        for requirement_id in sources:
+            analysis = store.get_analysis(db, tenant, requirement_id)
+            if analysis is None:
+                note = "AI planning needs current source permissions."
+                break
+            allowed, reason = _ai_permission(analysis.requirement, db, tenant)
+            if not allowed:
+                note = reason
+                break
+        if not note:
+            more, note = pq.ai_edges(cases)
+            known = {(e["case_id"], e["requires_id"]) for e in found}
+            found += [e for e in more if (e["case_id"], e["requires_id"]) not in known]
+    pq.save(db, tenant, found, replace=("link", "declared", "ai") if use_ai and not note else ("link", "declared"))
     return dependency_graph(db, tenant) | {"note": note}
 
 

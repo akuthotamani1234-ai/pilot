@@ -36,7 +36,12 @@ if __name__ == "__main__":
     main()
     raise SystemExit(0)
 
-from backend.config import _load_dotenv  # noqa: E402  (.env keys -> os.environ, so the UI knows which keys exist)
+from backend.config import (  # noqa: E402  (.env keys -> os.environ, so the UI knows which keys exist)
+    _load_dotenv,
+    key_provider,
+    resolved_budget,
+    resolved_model,
+)
 from backend.safety import UrlError, check_target, is_private_host, redact  # noqa: E402
 
 _load_dotenv(ROOT / ".env")
@@ -176,19 +181,6 @@ from backend.privacy_api import MCPPresence, register_privacy_api  # noqa: E402
 mcp_presence = MCPPresence()
 
 
-def key_provider(key: str) -> str | None:
-    """The cloud provider an API key belongs to, from its well-known prefix (None when it cannot be told)."""
-    if key.startswith("hf_"):
-        return "huggingface"
-    if key.startswith("sk-ant-"):
-        return "anthropic"
-    if key.startswith("AIza"):
-        return "gemini"
-    if key.startswith("sk-"):
-        return "openai"
-    return None
-
-
 def _privacy_provider(requested, expected_mode=None):
     try:
         return select_provider(requested, os.environ.get("LLM_PROVIDER", "ollama"),
@@ -297,6 +289,7 @@ class RunRequest(BaseModel):
     fresh: bool = False
     llm_provider: str | None = None  # ollama | gemini | openai | anthropic | huggingface | none   (None = use .env)
     llm_model: str | None = None
+    llm_budget_usd: float | None = Field(None, gt=0, allow_inf_nan=False)
     api_key: str | None = None       # only passed to this run's process, never written to disk
     auth_mode: Literal["auto", "public", "existing", "signup", "configured"] = "auto"
     allow_rules_fallback: bool = True  # legacy callers retain fallback; guided setup asks explicitly
@@ -369,6 +362,25 @@ KEY_ENV = {p["id"]: p["key_env"] for p in PROVIDERS}
 
 
 # ------------------------------------------------------------------ helpers
+
+def _saved_provider_key(provider, env):
+    key = KEY_ENV.get(provider)
+    if not key:
+        return ""
+    return env.get(key) or (env.get("HUGGINGFACE_API_KEY", "") if provider == "huggingface" else "")
+
+
+def _worker_ai_settings(env, provider, model, budget, api_key):
+    owner = key_provider(api_key)
+    if owner and owner != provider:
+        raise HTTPException(400, f"The supplied key belongs to {owner}. Select that provider or change the key.")
+    env["LLM_PROVIDER"] = provider
+    env["LLM_MODEL"] = resolved_model(provider, model)
+    env["QPILOT_RESOLVED_MODEL"] = "1"
+    env["LLM_BUDGET_USD"] = str(resolved_budget(budget))
+    if KEY_ENV.get(provider):
+        env[KEY_ENV[provider]] = api_key or _saved_provider_key(provider, env)
+
 
 def _stamp_tenant_env(env: dict, principal_id: str = "", tenant_id: str = "") -> None:
     """A worker keeps this tenant's baseline. Open mode does not inherit a leftover id."""
@@ -3408,15 +3420,23 @@ def build_info() -> dict:
     if _BUILD is None:
         root, out = Path(__file__).resolve().parent.parent, {"branch": "", "commit": ""}
         try:
-            head = (root / ".git" / "HEAD").read_text(encoding="utf-8").strip()
+            git_dir = root / ".git"
+            if git_dir.is_file():  # Git worktrees keep HEAD locally and branch references in the common directory.
+                prefix, sep, location = git_dir.read_text(encoding="utf-8").strip().partition(": ")
+                if prefix != "gitdir" or not sep:
+                    raise OSError("Invalid Git directory reference")
+                git_dir = root / location
+            common = git_dir / "commondir"
+            refs_dir = git_dir / common.read_text(encoding="utf-8").strip() if common.is_file() else git_dir
+            head = (git_dir / "HEAD").read_text(encoding="utf-8").strip()
             if head.startswith("ref: "):
                 ref = head[5:]
-                out["branch"] = ref.rsplit("/", 1)[-1] if ref.startswith("refs/heads/") else ""
-                path = root / ".git" / ref
+                out["branch"] = ref.removeprefix("refs/heads/") if ref.startswith("refs/heads/") else ""
+                path = refs_dir / ref
                 if path.is_file():
                     out["commit"] = path.read_text(encoding="utf-8").strip()[:7]
                 else:  # (packed refs)
-                    for line in (root / ".git" / "packed-refs").read_text(encoding="utf-8").splitlines():
+                    for line in (refs_dir / "packed-refs").read_text(encoding="utf-8").splitlines():
                         if line.endswith(" " + ref):
                             out["commit"] = line[:7]
             else:
@@ -3451,8 +3471,11 @@ def providers():
     out = []
     for p in PROVIDERS:
         q = dict(p)
+        q["default_model"] = resolved_model(p["id"], None)
+        if q["default_model"] and q["default_model"] not in q["models"]:
+            q["models"] = [q["default_model"], *q["models"]]
         q["allowed"] = p["id"] in public_policy()["allowed_providers"]
-        q["has_key"] = bool(p["key_env"] and os.environ.get(p["key_env"]))
+        q["has_key"] = bool(_saved_provider_key(p["id"], os.environ))
         if p["id"] == "ollama":
             q["running"] = ollama_up
             q["installed"] = ollama_models
@@ -3469,7 +3492,7 @@ def providers():
     return {"exploration": {"hard_page_cap": settings.hard_page_cap,
                             "time_limit_min": settings.crawl_time_limit_min,
                             "default_actions": settings.max_interactions_per_page},
-            "default": "ollama", "env_provider": settings.llm_provider, "providers": out,
+            "default": settings.llm_provider, "env_provider": settings.llm_provider, "providers": out,
             "privacy": public_policy()}
 
 
@@ -3614,7 +3637,7 @@ def _launch_run(req: RunRequest, caller: str | None):
         except Exception as error:
             raise HTTPException(409, "Selected local AI is unavailable. Start Ollama, select another provider, "
                                      "or explicitly allow rules fallback.") from error
-        selected = req.llm_model or cfg.llm_model
+        selected = resolved_model("ollama", req.llm_model)
         if selected not in installed and selected + ":latest" not in installed:
             raise HTTPException(409, "The selected AI model is not installed. Refresh AI choices or select an installed model.")
     contract_json = ""
@@ -3740,11 +3763,8 @@ def _launch_run(req: RunRequest, caller: str | None):
             prov = req.llm_provider.lower()
             if prov not in KEY_ENV:
                 raise HTTPException(400, f"Unknown AI provider '{req.llm_provider}'.")
-            env["LLM_PROVIDER"] = prov
-            env["LLM_MODEL"] = (req.llm_model or "").strip()
+            _worker_ai_settings(env, prov, req.llm_model, req.llm_budget_usd, (req.api_key or "").strip())
             key_env = KEY_ENV[prov]
-            if key_env and (req.api_key or "").strip():
-                env[key_env] = req.api_key.strip()
             if key_env and not env.get(key_env):
                 raise HTTPException(400, f"{prov} needs an API key: paste one, or set {key_env} in .env.")
             llm = f"{prov} {env['LLM_MODEL']}".strip()
@@ -3893,6 +3913,7 @@ async def start_mobile_run(
     account_mode: str = Form('legacy', max_length=32),
     llm_provider: str | None = Form(None),
     llm_model: str | None = Form(None),
+    llm_budget_usd: Annotated[float | None, Form(gt=0, allow_inf_nan=False)] = None,
     apk: Annotated[UploadFile | None, File()] = None,
     authorization: str | None = Header(default=None),
     x_qa_token: str | None = Header(default=None, alias="X-QA-Token"),
@@ -3912,11 +3933,10 @@ async def start_mobile_run(
 
     if not authorized:
         raise HTTPException(400, "Confirm that you own this app or have permission to test it.")
-    if llm_provider is None and api_key.strip():
-        # A key typed with "Use configured provider": its well-known prefix names the provider (an Anthropic key was
-        # sent to OpenAI in run android_20261110_110821_90cd6d)
-        llm_provider = key_provider(api_key.strip())
     llm_provider = _privacy_provider(llm_provider, privacy_mode)
+    key_owner = key_provider(api_key.strip())
+    if key_owner and key_owner != llm_provider:
+        raise HTTPException(400, f"The supplied key belongs to {key_owner}. Select that provider or change the key.")
     if app_mode == "apk" and apk is None:
         raise HTTPException(400, "Choose an APK file to test.")
     if app_mode != "apk" and apk is not None:
@@ -4019,6 +4039,9 @@ async def start_mobile_run(
             raise HTTPException(400, str(e)) from e
     config_path = private / "android_config.json"
     from backend.finalization import write_text_unless_linked
+    config["ai_selection"] = {"provider": llm_provider, "model": resolved_model(llm_provider, llm_model),
+                              "budget": resolved_budget(llm_budget_usd), "privacy_mode": privacy_mode or public_policy()["mode"],
+                              "run_scoped_key": bool(api_key.strip())}
     if not write_text_unless_linked(private, "android_config.json", json.dumps(config, indent=2)):
         shutil.rmtree(run_dir, ignore_errors=True)
         raise HTTPException(400, "The Android run is a link.")
@@ -4027,16 +4050,7 @@ async def start_mobile_run(
     command = [sys.executable, "-u", "-m", "backend.android_runner", "--config", str(config_path)]
     env = os.environ.copy()
     _stamp_tenant_env(env, caller or "")
-    if llm_provider is not None:
-        previous_provider = env.get("LLM_PROVIDER", "ollama")
-        env["LLM_PROVIDER"] = llm_provider
-        if llm_model is None and (llm_provider != previous_provider or not env.get("LLM_MODEL")):
-            models = next(provider["models"] for provider in PROVIDERS if provider["id"] == llm_provider)
-            env["LLM_MODEL"] = models[0] if models else ""
-    if llm_model is not None:
-        env["LLM_MODEL"] = llm_model[:200]
-    if api_key.strip():
-        env[KEY_ENV[llm_provider]] = api_key.strip()
+    _worker_ai_settings(env, llm_provider, llm_model, llm_budget_usd, api_key.strip())
     if test_username:
         env['BLOWAI_SECRET_TEST_USERNAME'] = test_username
         env['QPILOT_SECRET_TEST_USERNAME'] = test_username
@@ -4958,7 +4972,7 @@ def add_schedule(
     if not args.get("source"):
         raise HTTPException(400, "This run can't be repeated (its settings are missing).")
     prov = st.get("llm_provider") or ""
-    if KEY_ENV.get(prov) and not os.environ.get(KEY_ENV[prov]):
+    if KEY_ENV.get(prov) and not _saved_provider_key(prov, os.environ):
         raise HTTPException(400, f"A scheduled test runs without you: put the {prov} key in .env as {KEY_ENV[prov]} "
                                  "first (a key typed in the chat is never saved).")
     env_ = st.get("environment") if st.get("environment") in ("test", "staging", "production") else "test"
@@ -4975,6 +4989,10 @@ def add_schedule(
                       "production_confirmed": env_ == "production", "max_pages": int(st.get("max_pages") or 0),
                       "writes_confirmed": bool(st.get("confirm_writes"))},
          "from_run": req.run, "created": datetime.now().isoformat(timespec="minutes")}
+    if st.get("llm_budget_usd", 0) and st["llm_budget_usd"] > 0:
+        s["settings"]["llm_budget_usd"] = st["llm_budget_usd"]
+    if args.get("privacy_mode") in ("local", "cloud"):
+        s["settings"]["privacy_mode"] = args["privacy_mode"]
     s["next"] = _next_time(s, datetime.now()).isoformat(timespec="minutes")
     items = [x for x in _schedules() if not _same_schedule_slot(x, s)] + [s]
     if not _save_schedules(items):
@@ -5206,21 +5224,27 @@ def qa_contract_schema():
 @app.post("/api/android/runs/{run}/scenario-draft")
 def android_scenario_draft(run: str, payload: dict):
     from .android_scenarios import draft
-    from .config import settings
-    from .llm import LLMError
+    from .llm import LLMError, request_config, request_scope
     root = _run_dir(run)
-    if not (root / ".private/android_config.json").is_file():
+    saved = _read_json(root / ".private/android_config.json", None)
+    if not isinstance(saved, dict):
         raise HTTPException(400, "Select an Android discovery run.")
     if any(job["status"] == "running" for job in jobs.values()):
         raise HTTPException(409, "Wait for the current run before drafting another scenario.")
-    _privacy_provider(settings.llm_provider)
-    if settings.llm_provider == "none":
-        raise HTTPException(409, "Configure an AI provider first, or use Build a test flow.")
+    original = saved.get("ai_selection") or {}
+    provider = _privacy_provider(original.get("provider"), original.get("privacy_mode"))
+    if provider == "none":
+        raise HTTPException(409, "Choose an AI-enabled discovery run or use Build a test flow.")
+    key = payload.get("api_key") or ""
+    if not isinstance(key, str) or (original.get("run_scoped_key") and not key):
+        raise HTTPException(400, "Re-enter the run-specific AI key to draft another scenario.")
+    config = request_config(provider, original.get("model"), key, original.get("privacy_mode"), original.get("budget"))
     instructions = payload.get("instructions")
     if not isinstance(instructions, str):
         raise HTTPException(400, "Describe the scenario and its expected result.")
     try:
-        return draft(root, instructions)
+        with request_scope(config, root):
+            return draft(root, instructions)
     except (ValueError, LLMError) as error:
         raise HTTPException(400, "Could not produce a validated scenario draft. Check requirements and observed controls.") from error
 

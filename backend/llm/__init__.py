@@ -17,6 +17,7 @@ import re
 import threading
 import time
 from concurrent.futures import Future, TimeoutError as FutureTimeout
+from dataclasses import replace
 from email.utils import parsedate_to_datetime
 from functools import wraps
 from pathlib import Path
@@ -24,7 +25,7 @@ from pathlib import Path
 import requests
 
 from .. import cost
-from ..config import settings
+from ..config import key_provider, settings
 
 PROMPTS_DIR = Path(__file__).resolve().parent / "prompts"
 
@@ -133,13 +134,49 @@ _PROVIDER_KEYS = {
 }
 
 
+_request_config = _contextvars.ContextVar("ai_request_config", default=None)
+
+
+def current_config():
+    return _request_config.get() or settings
+
+
+def request_config(provider=None, model=None, api_key="", privacy_mode=None, budget=None):
+    from ..config import resolved_budget, resolved_model
+    from ..privacy import select_provider
+
+    chosen = select_provider(provider or None, os.getenv("LLM_PROVIDER", settings.llm_provider),
+                             settings.ollama_url, privacy_mode)
+    values = {"llm_provider": chosen, "llm_model": resolved_model(chosen, model),
+              "llm_budget_usd": resolved_budget(budget)}
+    if chosen in _PROVIDER_KEYS:
+        field, env, _ = _PROVIDER_KEYS[chosen]
+        values[field] = api_key or os.getenv(env) or getattr(settings, field)
+    return replace(settings, **values)
+
+
+@_contextlib.contextmanager
+def request_scope(config, run_dir=None):
+    """Bind in-process jobs without changing server defaults or another job's usage."""
+    token = _request_config.set(config)
+    try:
+        with cost.request_usage(config, run_dir):
+            yield
+    finally:
+        _request_config.reset(token)
+
+
 def _require_api_key(provider: str, config=None) -> None:
     """Raise a clear LLMError when a cloud provider has no key - without contacting that provider."""
     info = _PROVIDER_KEYS.get(provider)
     if info is None:
         return
     attr, env_name, label = info
-    if not (getattr(config or settings, attr, "") or "").strip():
+    key = (getattr(config or settings, attr, "") or "").strip()
+    owner = key_provider(key)
+    if owner and owner != provider:
+        raise LLMError(f"The key belongs to {owner}. Select that provider or change the key.")
+    if not key:
         raise LLMError(
             f"{label} API key is missing. Set {env_name} or enter an API key for this run in the UI "
             "(built-in rules are used when AI is unavailable)."
@@ -205,6 +242,7 @@ def _classify_provider_failure(provider: str, error: BaseException, timeout_s: f
 
 def llm_enabled() -> bool:
     from ..privacy import PrivacyError, guard_provider
+    settings = current_config()
     try:
         guard_provider(settings.llm_provider, settings.ollama_url)
     except PrivacyError:
@@ -218,6 +256,7 @@ OLLAMA_VISION = re.compile(r"llava|vision|-vl|vl:|gemma3|minicpm-v|moondream|bak
 
 def vision_enabled() -> bool:
     """Can the AI look at screenshots? VISION=auto: yes for the cloud AIs, for Ollama only with a vision model."""
+    settings = current_config()
     if not llm_enabled() or settings.vision == "off":
         return False
     if settings.llm_provider == "huggingface":  # only Hugging Face models that read images (…-VL-…, vision)
@@ -307,7 +346,7 @@ def _share_pending_call(func):
 
     @wraps(func)
     def shared(*args, **kwargs):
-        if os.getenv("QA_REQUIREMENTS_ONLY") != "1":
+        if _request_config.get() is not None or os.getenv("QA_REQUIREMENTS_ONLY") != "1":
             return func(*args, **kwargs)
         bound = signature.bind(*args, **kwargs)
         bound.apply_defaults()
@@ -363,7 +402,8 @@ def ask_llm(prompt: str, system: str = "", temperature: float = 0.2,
         raise LLMError(
             "AI is turned off (LLM_PROVIDER=none or privacy blocks it). Built-in rules are used instead."
         )
-    spent = sum(c["cost_usd"] for c in cost._calls)
+    settings = current_config()
+    spent = sum(c["cost_usd"] for c in cost.current_calls())
     if settings.llm_budget_usd and spent >= settings.llm_budget_usd:  # (the agent falls back to its built-in rules)
         raise LLMError(f"AI budget of ${settings.llm_budget_usd} for this run is used up (LLM_BUDGET_USD)")
     prompt = redact(prompt, include_username=True)
@@ -374,7 +414,7 @@ def ask_llm(prompt: str, system: str = "", temperature: float = 0.2,
     attempts = max(1, min(3, max_attempts))
     provider = settings.llm_provider
     log, batch_size = _DESIGN.get() or (None, None)
-    jira_only = os.environ.get("QA_REQUIREMENTS_ONLY") == "1"
+    jira_only = _request_config.get() is None and os.environ.get("QA_REQUIREMENTS_ONLY") == "1"
     for attempt in range(attempts):
         t0 = time.time()
         concurrency = 0
@@ -418,7 +458,7 @@ def ask_llm(prompt: str, system: str = "", temperature: float = 0.2,
             if not (retry_allowed and retryable):
                 if log and diagnostics:
                     log.emit(str(e), "blocked", provider=settings.llm_provider, diagnostics=diagnostics)
-                if not jira_only and os.environ.get("QA_ALLOW_RULES_FALLBACK", "1") == "0" and not _OPTIONAL.get():
+                if _request_config.get() is None and not jira_only and os.environ.get("QA_ALLOW_RULES_FALLBACK", "1") == "0" and not _OPTIONAL.get():
                     reason = str(e) if diagnostics else "The selected AI failed and rules fallback was not approved."
                     runctl.request_stop("ai_unavailable", reason)
                 raise
@@ -468,7 +508,7 @@ def _b64(img: bytes) -> str:
 def _ask_once(prompt: str, system: str, temperature: float, images: list[bytes] = (), response_schema: dict | None = None,
               timeout_s: float | None = None, *, config=None) -> tuple[str, int, int]:
     """One request. Returns (answer, input tokens, output tokens). images: sent with the prompt, in this order."""
-    config = config or settings
+    config = config or current_config()
     p = config.llm_provider
     from ..privacy import PrivacyError, guard_provider
     try:
@@ -611,7 +651,7 @@ def ask_structured(prompt: str, shape, system: str = "", agent: str = "", page: 
     from pydantic import TypeAdapter, ValidationError
     adapter = TypeAdapter(shape)
     deadline = time.monotonic() + timeout_s if timeout_s is not None else None
-    schema_args = {"response_schema": adapter.json_schema(), "temperature": 0} if settings.llm_provider == "ollama" else {}
+    schema_args = {"response_schema": adapter.json_schema(), "temperature": 0} if current_config().llm_provider == "ollama" else {}
     if timeout_s is not None:
         schema_args["timeout_s"] = timeout_s
     one = TypeAdapter(get_args(shape)[0]) if get_origin(shape) is list else None

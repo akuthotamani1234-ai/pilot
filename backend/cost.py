@@ -11,6 +11,8 @@ Ollama runs on your own machine, so its AI cost is always $0.
 import json
 import os
 import time
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 
 from .config import settings
@@ -43,6 +45,24 @@ _run_dir: Path | None = None
 _started = time.time()
 
 
+_request_usage = ContextVar("ai_request_usage", default=None)
+
+
+@contextmanager
+def request_usage(config, run_dir=None):
+    calls = read_usage(run_dir) if run_dir else []
+    token = _request_usage.set((config, run_dir, calls))
+    try:
+        yield
+    finally:
+        _request_usage.reset(token)
+
+
+def current_calls():
+    scope = _request_usage.get()
+    return scope[2] if scope is not None else _calls
+
+
 def price(provider: str | None = None, model: str | None = None) -> tuple[float, float]:
     """(input, output) USD per 1M tokens for this provider/model."""
     env_in, env_out = os.getenv("LLM_PRICE_INPUT_PER_M"), os.getenv("LLM_PRICE_OUTPUT_PER_M")
@@ -73,14 +93,16 @@ def _usage_file(run_dir: Path) -> Path | None:
 
 
 def record(agent: str, page: str, test: str, tokens_in: int, tokens_out: int, seconds: float, ok: bool) -> None:
-    p_in, p_out = price()
+    scope = _request_usage.get()
+    config, directory, calls = scope if scope is not None else (settings, _run_dir, _calls)
+    p_in, p_out = price(config.llm_provider, config.llm_model)
     entry = {"agent": agent or "other", "page": page or GLOBAL, "test": test or "",
-             "provider": settings.llm_provider, "model": settings.llm_model,
+             "provider": config.llm_provider, "model": config.llm_model,
              "tokens_in": int(tokens_in), "tokens_out": int(tokens_out),
              "cost_usd": round((tokens_in * p_in + tokens_out * p_out) / 1_000_000, 6),
              "seconds": round(seconds, 2), "ok": ok}
-    _calls.append(entry)
-    path = _usage_file(_run_dir) if _run_dir else None
+    calls.append(entry)
+    path = _usage_file(directory) if directory else None
     if path is not None:
         try:
             with path.open("a", encoding="utf-8") as f:
@@ -123,7 +145,7 @@ def per_case(cases: list[dict], results: list[dict] | None, calls: list[dict] | 
     """
     from .excel import _ident, case_hits
 
-    calls = _calls if calls is None else calls
+    calls = current_calls() if calls is None else calls
     n = len(cases)
     out = [{"id": c.get("id", ""), "page": c.get("page", ""), "title": c.get("title", ""),
             "tokens": 0.0, "cost_usd": 0.0, "exec_s": 0.0} for c in cases]
@@ -158,19 +180,21 @@ def per_case(cases: list[dict], results: list[dict] | None, calls: list[dict] | 
 
 def write_report(run_dir: Path, cases: list[dict], results: list[dict] | None) -> dict:
     """Write runs/<run>/cost.json and return it."""
-    calls = list(_calls) or read_usage(run_dir)
-    p_in, p_out = price()
+    calls = list(current_calls()) or read_usage(run_dir)
+    scope = _request_usage.get()
+    config = scope[0] if scope is not None else settings
+    p_in, p_out = price(config.llm_provider, config.llm_model)
     agents: dict[str, list] = {}
     for c in calls:
         agents.setdefault(c["agent"], []).append(c)
     cases_cost = per_case(cases, results, calls)
     t = totals(calls)
-    note = FREE_TIER.get(settings.llm_provider, "Estimated from public list prices.")
-    if t["failed_calls"] and settings.llm_provider != "ollama":
+    note = FREE_TIER.get(config.llm_provider, "Estimated from public list prices.")
+    if t["failed_calls"] and config.llm_provider != "ollama":
         note += (f" {t['failed_calls']} AI call(s) failed or timed out; the provider may still have charged for them,"
                  " so the real cost can be slightly higher.")
     report = {
-        "provider": settings.llm_provider, "model": settings.llm_model if settings.llm_provider != "none" else "",
+        "provider": config.llm_provider, "model": config.llm_model if config.llm_provider != "none" else "",
         "currency": "USD", "price_per_million": {"input": p_in, "output": p_out},
         "note": note,
         **t,

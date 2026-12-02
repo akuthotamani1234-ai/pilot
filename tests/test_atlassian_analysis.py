@@ -408,3 +408,22 @@ def test_end_to_end_on_the_mock_site_analysis_sends_nothing_to_atlassian(db, pat
         assert any("8 vs 12" in x.summary for x in a.conflicts)
     finally:
         mock.close()
+
+
+@pytest.mark.parametrize("save_source", [put_story, put_page], ids=["jira", "confluence"])
+def test_request_provider_is_used_for_both_source_permission_and_ai(db, paths, monkeypatch, tmp_path, save_source):
+    from backend import llm
+    monkeypatch.setattr(privacy, "POLICY_PATH", tmp_path / "privacy.json")
+    privacy.save_policy(privacy.PrivacyPolicy(mode="cloud", cloud_consent=True))
+    monkeypatch.delenv("BLOWAI_PRIVACY_MODE", raising=False)
+    monkeypatch.setattr(settings, "llm_provider", "none")
+    key = save_source(db)
+    seen = []
+    def record(url, *, headers, json, timeout):
+        seen.append((url, headers["Authorization"], json["model"]))
+        return SimpleNamespace(raise_for_status=lambda: None,
+                               json=lambda: {"choices": [{"message": {"content": "[]"}}]})
+    monkeypatch.setattr(llm.requests, "post", record)
+    with llm.request_scope(llm.request_config("openai", "gpt-analysis", "fixture-only")):
+        assert run(db, paths, key, ai="auto").ai == "used"
+    assert seen == [("https://api.openai.com/v1/chat/completions", "Bearer fixture-only", "gpt-analysis")]

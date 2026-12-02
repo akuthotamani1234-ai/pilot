@@ -3,8 +3,9 @@
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const dialog = document.createElement('dialog'); dialog.className = 'flow-dialog';
   dialog.setAttribute('aria-label','Draft an Android scenario');
-  dialog.innerHTML = '<form method="dialog"><h2>Draft an Android scenario</h2><p>Use a completed discovery run. Describe the workflow, expected result and private test-data references. The configured AI provider and privacy policy apply.</p>' +
+  dialog.innerHTML = '<form method="dialog"><h2>Draft an Android scenario</h2><p>Use a completed discovery run. Describe the workflow, expected result and private test-data references. The run’s provider, model and privacy settings apply.</p>' +
     '<label>Requirements<textarea id="scenarioRequest" rows="4" maxlength="6000" placeholder="Open login, fill secret:QPILOT_SECRET_TEST_USERNAME and secret:QPILOT_SECRET_TEST_PASSWORD, then verify the account screen."></textarea></label>' +
+    '<label>Run-specific AI key (if used for discovery)<input id="scenarioKey" type="password" maxlength="4096" autocomplete="off"></label>' +
     '<button type="button" class="secondary scenario-generate">Generate draft</button>' +
     '<label>Review and edit the proposed configuration<textarea id="scenarioReview" rows="12" spellcheck="false"></textarea></label>' +
     '<p class="scenario-basis"></p><label class="tick"><input type="checkbox" id="scenarioApprove">I reviewed navigation, expected outcomes and test-data references, and approve this test environment.</label>' +
@@ -22,12 +23,12 @@
     try {
       const response = await fetch(`/api/android/runs/${encodeURIComponent(run)}/scenario-draft`, {
         method:'POST', headers:{'Content-Type':'application/json','X-Agentic-QA':'1'},
-        body:JSON.stringify({instructions:document.getElementById('scenarioRequest').value})});
+        body:JSON.stringify({instructions:document.getElementById('scenarioRequest').value, api_key:document.getElementById('scenarioKey').value})});
       const data = await response.json(); if (!response.ok) throw new Error(data.detail || 'Draft failed.');
       document.getElementById('scenarioReview').value = JSON.stringify(data.contract,null,2);
       document.getElementById('scenarioApprove').checked = false;
       dialog.querySelector('.scenario-basis').textContent = data.expected_basis; message.textContent = data.note;
-    } catch (error) { message.textContent = error.message; } finally { button.disabled = false; }
+    } catch (error) { message.textContent = error.message; } finally { document.getElementById('scenarioKey').value = ""; button.disabled = false; }
   };
   async function validate(contract) {
     const response = await fetch('/api/contracts/validate',{method:'POST',headers:{'Content-Type':'application/json','X-Agentic-QA':'1'},body:JSON.stringify({contract})});

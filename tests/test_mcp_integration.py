@@ -178,8 +178,10 @@ def test_mcp_web_start_posts_thorough_budgets(monkeypatch):
             "url": "https://example.test", "authorized": True, "llm_provider": "none",
         })
 
+        await server.call_tool("start_web_test", {"url": "https://example.test", "authorized": True})
+
     asyncio.run(call_starts())
-    assert len(posts) == 2
+    assert [body["llm_provider"] for body in posts] == ["none", "none", None]
     for body in posts:
         assert body["thorough"] is True
         assert body["explore_repeated_controls"] is True

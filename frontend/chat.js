@@ -953,8 +953,8 @@
     saved.adv = { ...(saved.adv || {}), depth: 0 }; // New setup defaults to whole-site depth.
     const remembered = saved.providerChoiceVersion === 2 && providers.find((p) =>
       p.id === saved.provider && workflow.providerAllowed(p.id));
-    const localReady = providers.find((p) => p.id === "ollama" && p.ready && workflow.providerAllowed(p.id));
-    chosen = remembered ? remembered.id : localReady ? localReady.id : "";
+    const configured = providers.find((p) => p.id === providerMeta.provider && workflow.providerAllowed(p.id));
+    chosen = remembered ? remembered.id : configured ? configured.id : "";
     const old = $("m-ai"); if (old) old.remove();
     say(aiPickerHtml(saved), "ai");
     document.body.dataset.setupState = "configure";
@@ -968,7 +968,7 @@
       if (!response.ok) throw new Error("Provider list could not be loaded.");
       const payload = await response.json();
       providers = payload.providers || [];
-      providerMeta = payload.exploration || {};
+      providerMeta = { ...payload.exploration, provider: payload.env_provider };
     } catch (_) { providers = []; providerMeta = {}; }
   }
 
@@ -1301,6 +1301,7 @@
     const models = p ? (p.id === "ollama" ? p.installed || [] : p.models || []) : [];
     $("fModel").hidden = !p || p.id === "none";
     $("aiModel").innerHTML = models.map((m) => '<option value="' + esc(m) + '">' + esc(m) + '</option>').join("");
+    if (p && models.includes(p.default_model)) $("aiModel").value = p.default_model;
     $("fKey").hidden = !p || !p.key_env;
     $("aiKey").value = "";
     $("aiKey").placeholder = p && p.has_key ? "Configured locally; leave empty to use it" : "API key for this run only";

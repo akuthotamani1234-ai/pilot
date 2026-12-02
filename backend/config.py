@@ -245,6 +245,40 @@ DEFAULT_MODELS = {
 CLOUD_MODEL_PREFIX = {"gemini": ("gemini",), "openai": ("gpt", "o1", "o3", "o4", "chatgpt"), "anthropic": ("claude",)}
 
 
+def key_provider(key: str) -> str | None:
+    """The cloud provider an API key belongs to, from its well-known prefix (None when it cannot be told)."""
+    if key.startswith("hf_"):
+        return "huggingface"
+    if key.startswith("sk-ant-"):
+        return "anthropic"
+    if key.startswith("AIza"):
+        return "gemini"
+    if key.startswith("sk-"):
+        return "openai"
+    return None
+
+
+def resolved_budget(requested: float | None) -> float:
+    limit = settings.llm_budget_usd
+    if not requested:
+        return limit
+    return min(limit, requested) if limit > 0 else requested
+
+
+def resolved_model(provider: str, requested: str | None) -> str:
+    """Use the installation's chosen model when inheriting its provider."""
+    if provider == "none":
+        return ""
+    if requested and requested.strip():
+        return requested.strip()
+    configured = os.getenv("LLM_PROVIDER", settings.llm_provider).lower()
+    if provider == configured:
+        model = os.getenv("LLM_MODEL") or (settings.llm_model if provider == settings.llm_provider else "")
+        if model and _model_fits(provider, model):
+            return model
+    return DEFAULT_MODELS.get(provider, "")
+
+
 def _model_fits(provider: str, model: str) -> bool:
     """False when the model clearly belongs to another provider (e.g. LLM_MODEL=gemini-... but provider=ollama)."""
     m = model.lower()
@@ -258,7 +292,8 @@ def _model_fits(provider: str, model: str) -> bool:
 
 
 settings = Settings()
-if not settings.llm_model or not _model_fits(settings.llm_provider, settings.llm_model):
+if not settings.llm_model or (os.getenv("QPILOT_RESOLVED_MODEL") != "1"
+                              and not _model_fits(settings.llm_provider, settings.llm_model)):
     settings.llm_model = DEFAULT_MODELS.get(settings.llm_provider, "")
 if settings.test_accounts and not (settings.test_username and settings.test_password):  # the first role is the main one
     settings.test_username = settings.test_accounts[0]["username"]

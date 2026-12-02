@@ -23,7 +23,7 @@ PROBE_TIMEOUT_S = 25
 
 
 def ai_status(requested: str = "", model: str = "", api_key: str = "") -> dict:
-    from .config import settings
+    from .config import resolved_model, settings
     from .privacy import PrivacyError, load_policy, select_provider
     configured = os.environ.get("LLM_PROVIDER") or settings.llm_provider or "ollama"
     mode = load_policy().mode
@@ -47,20 +47,19 @@ def ai_status(requested: str = "", model: str = "", api_key: str = "") -> dict:
     if entry is None:
         out.update(reason=f"{chosen} is not a supported AI provider.", recovery="choose_ai")
         return out
+    model = resolved_model(chosen, model)
+    out["model"] = model
     if chosen == "ollama":
         ok = bool(entry.get("running") and entry.get("installed"))
         out.update(ready=ok, reason="" if ok else entry.get("readiness_reason", "Ollama is not ready"),
                    recovery="" if ok else "start_ollama")
-        if ok and not model:
-            out["model"] = entry["installed"][0]
-        if ok and model and model not in entry.get("installed", []):
+        if ok and model.removesuffix(":latest") not in {name.removesuffix(":latest") for name in entry["installed"]}:
             out.update(ready=False, reason=f"The local model '{model}' is not installed in Ollama.",
                        recovery="choose_model")
         return out
     has_key = bool(api_key) or bool(entry.get("has_key"))
     out.update(ready=has_key, reason="" if has_key else f"{entry.get('name', chosen)} needs an API key.",
                recovery="" if has_key else "api_key")
-    out["model"] = model or (entry.get("models") or [""])[0]
     return out
 
 
