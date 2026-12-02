@@ -16,6 +16,7 @@ import random
 import re
 import threading
 import time
+import uuid
 from concurrent.futures import Future, TimeoutError as FutureTimeout
 from dataclasses import replace
 from email.utils import parsedate_to_datetime
@@ -94,6 +95,7 @@ AI_FAILURES = {
     "provider_permission": (False, "Check the provider account's permissions for this model."),
     "unsupported_model": (False, "Check the selected model: it is unknown or cannot do this task."),
     "invalid_ai_output": (True, "The AI's answer was not usable. Retry; review the case if it repeats."),
+    "budget_exhausted": (False, "This run's AI budget is used up: raise it for the next run, or continue without AI."),
     "provider_error": (True, "Check the provider settings and retry."),
 }
 _CREDIT_CODES = ("credit_balance_exhausted", "insufficient_quota", "billing_hard_limit_reached")
@@ -104,7 +106,9 @@ def ai_failure(error: BaseException) -> dict:
     d = getattr(error, "diagnostics", None) or {}
     kind, text = d.get("classification"), str(error).lower()
     code = str(d.get("error_code") or d.get("error_type") or "")
-    if kind == "quota":
+    if kind == "budget":
+        category = "budget_exhausted"
+    elif kind == "quota":
         category = "insufficient_credits" if code in _CREDIT_CODES or "credit" in text else "quota_exhausted"
     elif kind == "temporary":
         category = "rate_limited" if ("429" in text or d.get("limit_resource")) else "provider_unavailable"
@@ -493,10 +497,13 @@ def ask_llm(prompt: str, system: str = "", temperature: float = 0.2,
                     if remaining <= 0:
                         raise LLMError("AI call time limit was reached.")
                     schema_args["timeout_s"] = min(settings.llm_timeout, remaining)
-                text, t_in, t_out = _ask_once(prompt, system, temperature, images or [], **schema_args)
+                text, t_in, t_out = _coordinated_ask(prompt, system, temperature, images or [], schema_args,
+                                                     budget=settings.llm_budget_usd or None, deadline=deadline,
+                                                     retries=attempt)
+            measured = bool(t_in)
             if not t_in:  # provider sent no usage numbers -> estimate (~4 characters per token)
                 t_in, t_out = (len(system) + len(prompt)) // 4, len(text) // 4
-            cost.record(agent, page, test, t_in, t_out, time.time() - t0, True)
+            cost.record(agent, page, test, t_in, t_out, time.time() - t0, True, measured=measured)
             return text
         except LLMError as e:
             if not e.diagnostics.get("cached"):
@@ -538,6 +545,49 @@ def ask_llm(prompt: str, system: str = "", temperature: float = 0.2,
                 wait -= interval
             if runctl.stopping():
                 raise LLMError(f"the run is stopping ({runctl.reason()})") from None
+
+
+def _coordinated_ask(prompt: str, system: str, temperature: float, images, schema_args: dict, *, config=None,
+                     budget: float | None = None, deadline: float | None = None, retries: int = 0,
+                     execution: str | None = None):
+    """_ask_once through the cross-process coordinator (llm/coordination.py): a slot of this CREDENTIAL, the run's
+    budget admitted by reservation before sending, the reported (measured) or estimated usage recorded after."""
+    from .. import cost, runctl
+    from . import coordination
+    from .capabilities import capabilities
+    explicit = {"config": config} if config is not None else {}  # (the run's own config: _ask_once reads it itself)
+    config = config or current_config()
+    provider, model = config.llm_provider, config.llm_model or ""
+    key = getattr(config, _PROVIDER_KEYS[provider][0], "") if provider in _PROVIDER_KEYS else ""
+    est_in = (len(system) + len(prompt)) // 4
+    out_cap = min(capabilities(provider, model)["output_tokens"] or 2048, 8000)
+    priced = cost.pricing(provider, model) != "unknown"
+    p_in, p_out = cost.price(provider, model)
+    est_cost = (est_in * p_in + out_cap * p_out) / 1_000_000 if priced else None
+    timeout = schema_args.get("timeout_s") or config.llm_timeout
+    try:
+        with coordination.slot(provider=provider, model=model, credential=coordination.credential_id(provider, key),
+                               execution=execution or coordination.execution_id() or f"call-{uuid.uuid4().hex}",
+                               est_in=est_in, reserved_out=out_cap, est_cost=est_cost, budget_usd=budget,
+                               max_in_flight=int(os.getenv("QPILOT_AI_MAX_IN_FLIGHT_PER_CREDENTIAL")
+                                                 or config.llm_max_in_flight),
+                               ttl_s=float(timeout) + 60, deadline=deadline, retries=retries,
+                               stopping=runctl.stopping) as result:
+            try:
+                text, t_in, t_out = _ask_once(prompt, system, temperature, images or [], **explicit, **schema_args)
+            except LLMError as error:
+                kind = (error.diagnostics or {}).get("classification") or "error"
+                result.update(status=f"failed: {kind}", rate_limited=kind == "temporary" and "429" in str(error))
+                raise
+            used_in, used_out = (t_in, t_out) if t_in else (est_in, len(text) // 4)
+            result.update(status="ok", measured=bool(t_in), cost=(used_in * p_in + used_out * p_out) / 1_000_000
+                          if priced else None, **{"in": used_in, "out": used_out})
+            return text, t_in, t_out
+    except coordination.AdmissionRefused as error:
+        raise LLMError(str(error), diagnostics={"classification": "budget"}) from None
+    except TimeoutError as error:
+        raise LLMError(f"Timed out waiting for a {provider} request slot ({error}).",
+                       diagnostics={"classification": "queue_timeout"}) from None
 
 
 def _raise_with_reason(r: requests.Response) -> None:

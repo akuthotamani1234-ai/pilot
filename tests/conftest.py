@@ -156,3 +156,10 @@ pytest_plugins = ("tests.atlassian_fixtures",)
 @pytest.fixture(autouse=True)
 def _isolated_evidence_history(monkeypatch, tmp_path_factory):
     monkeypatch.setenv("QPILOT_EVIDENCE_HISTORY_DIR", str(tmp_path_factory.mktemp("evidence-history")))
+
+
+# The cross-process AI coordinator (backend/llm/coordination.py) keeps reservations in a shared SQLite file: each test
+# gets its own, so one test's requests never hold another's slots or budget.
+@pytest.fixture(autouse=True)
+def _isolated_ai_coordination(monkeypatch, tmp_path_factory):
+    monkeypatch.setenv("QPILOT_AI_COORD_DB", str(tmp_path_factory.mktemp("ai-coord") / "coord.sqlite"))

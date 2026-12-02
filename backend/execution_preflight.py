@@ -94,7 +94,9 @@ def probe_provider(ai: dict, key: str) -> dict:
         if _READY_UNTIL.get(identity, 0) > time.monotonic():
             return ai
     try:
-        llm._ask_once("Reply with OK.", "", 0, timeout_s=12, config=replace(settings, **options))
+        # (through the coordinator like every AI call: this credential's slot, and the probe recorded as such)
+        llm._coordinated_ask("Reply with OK.", "", 0, [], {"timeout_s": 12}, config=replace(settings, **options),
+                             execution=f"readiness:{provider}", deadline=time.monotonic() + 30)
     except llm.LLMError as error:
         diagnostics = error.diagnostics or {}
         category = diagnostics.get("classification", "provider")

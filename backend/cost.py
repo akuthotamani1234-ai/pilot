@@ -74,6 +74,19 @@ def price(provider: str | None = None, model: str | None = None) -> tuple[float,
     return table.get(key, (0.0, 0.0)) if key is not None else (0.0, 0.0)
 
 
+def pricing(provider: str | None = None, model: str | None = None) -> str:
+    """'known' (a list price of this model family, or the installation's own LLM_PRICE_*), 'local' (Ollama: $0), or
+    'unknown' - then any cost shown is NOT an estimate of this model (Hugging Face, an unpriced model name)."""
+    if os.getenv("LLM_PRICE_INPUT_PER_M") and os.getenv("LLM_PRICE_OUTPUT_PER_M"):
+        return "known"
+    provider = provider or settings.llm_provider
+    if provider == "ollama":
+        return "local"
+    table = PRICES.get(provider, {})
+    model = (model or settings.llm_model or "").lower()
+    return "known" if any(k and k in model for k in table) else "unknown"
+
+
 def set_run_dir(run_dir: Path, resume: bool = False) -> None:
     """resume=True (main.py --resume): the AI calls of the run's first part are read back, so the cost stays complete."""
     global _run_dir, _started
@@ -92,7 +105,8 @@ def _usage_file(run_dir: Path) -> Path | None:
     return path
 
 
-def record(agent: str, page: str, test: str, tokens_in: int, tokens_out: int, seconds: float, ok: bool) -> None:
+def record(agent: str, page: str, test: str, tokens_in: int, tokens_out: int, seconds: float, ok: bool,
+           measured: bool = True) -> None:
     scope = _request_usage.get()
     config, directory, calls = scope if scope is not None else (settings, _run_dir, _calls)
     p_in, p_out = price(config.llm_provider, config.llm_model)
@@ -100,7 +114,10 @@ def record(agent: str, page: str, test: str, tokens_in: int, tokens_out: int, se
              "provider": config.llm_provider, "model": config.llm_model,
              "tokens_in": int(tokens_in), "tokens_out": int(tokens_out),
              "cost_usd": round((tokens_in * p_in + tokens_out * p_out) / 1_000_000, 6),
-             "seconds": round(seconds, 2), "ok": ok}
+             "seconds": round(seconds, 2), "ok": ok,
+             # (measured: the provider reported the tokens; else Qpilot estimated them from the text)
+             "usage": "measured" if measured else "estimated",
+             "pricing": pricing(config.llm_provider, config.llm_model)}
     calls.append(entry)
     path = _usage_file(directory) if directory else None
     if path is not None:
@@ -206,7 +223,21 @@ def write_report(run_dir: Path, cases: list[dict], results: list[dict] | None) -
         "test_exec_seconds": round(sum(r.get("duration_s") or 0 for r in results or []), 1),
         "by_agent": {a: totals(cs) for a, cs in agents.items()},
         "per_case": cases_cost,
+        # (what the numbers are: measured = the provider reported the tokens; estimated = Qpilot counted the text;
+        # pricing unknown = no list price of this model is known - its cost is NOT estimated, whatever it shows)
+        "usage_basis": {"measured_calls": sum(1 for c in calls if c.get("usage", "measured") == "measured"),
+                        "estimated_calls": sum(1 for c in calls if c.get("usage") == "estimated")},
+        "pricing": pricing(config.llm_provider, config.llm_model),
+        "invoice_note": "Qpilot's estimate from list prices and reported usage - not the provider's invoice.",
     }
+    if report["pricing"] == "unknown" and config.llm_provider != "none":
+        report["note"] = ("No list price of this model is known: its cost is NOT estimated here (shown as $0). "
+                          + report["note"])
+    try:  # (the cross-process coordinator's view of this run: reservations, retries, rate limits, budget left)
+        from .llm import coordination
+        report["coordination"] = coordination.usage(Path(run_dir).name, config.llm_budget_usd or None)
+    except Exception as error:  # (the report never fails on it)
+        report["coordination"] = {"error": type(error).__name__}
     from .finalization import folder_is_linked
     path = Path(run_dir) / "cost.json"
     if not folder_is_linked(Path(run_dir)) and not path.is_symlink():
