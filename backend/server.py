@@ -3369,6 +3369,8 @@ def check_source(
         return {"kind": "github", "ok": True, "title": project_name(s), "url": s}
     if is_local_project(s):
         return {"kind": "folder", "ok": True, "title": project_name(s), "url": s}
+    if re.match(r"^(~|/|\\|[A-Za-z]:[\\/])", s):  # (a folder path, not a website: say it was not found)
+        return {"kind": "folder", "ok": False, "url": s, "error": "No folder was found at this path on the Studio's computer."}
     url = s if "://" in s else ("http://" + s if s.startswith(("localhost", "127.")) else "https://" + s)
     try:
         check_target(url)

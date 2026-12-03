@@ -190,3 +190,12 @@ def test_k_a_cancelled_request_is_released_and_recorded():
     row = [r for r in _rows() if r["execution"] == "ex-k"][0]
     assert row["state"] == "done" and row["status"] == "cancelled"
     assert co.usage("ex-k")["in_flight"] == 0  # (its slot is free again)
+
+
+def test_l_a_rules_only_run_is_not_reported_as_unknown_pricing(tmp_path):
+    assert cost.pricing("none", "") == "none"
+    run = tmp_path / "run_l"
+    run.mkdir()
+    with llm.request_scope(replace(llm.settings, llm_provider="none", llm_model=""), run):
+        report = cost.write_report(run, [], [])
+    assert report["pricing"] == "none" and "no AI cost" in report["note"] and "NOT estimated" not in report["note"]

@@ -182,3 +182,26 @@ def test_j_continuation_scripts_never_rewrite_existing_files(tmp_path):
     assert (out / "test_flows_ai.py").read_text() == "# the AI's code, healed\n"
     assert res["continuation_added"] == [] and str(out / "test_flows_ai.py") in res["scripts"]
     assert all(Path(p).name == "test_flows_ai.py" or Path(p).name.startswith("test_c1_") for p in res["scripts"])
+
+
+def test_parametrized_and_pattern_tests_count_as_their_case_executed(tmp_path):
+    """A case's tests may run as pytest parameters (test_link[...]) or be named by a prefix (test_data_*): their
+    results belong to the case (matched as the report matches them), so it counts as executed - and as passed only
+    when every one of them passed."""
+    st = {"run_dir": str(tmp_path), "crawl": {}, "test_cases": [
+        {"id": "links", "files": ["test_all_links.py"], "tests": ["test_link", "test_section_link"]},
+        {"id": "inputs", "files": ["test_inputs.py"], "tests": ["test_data_*"]},
+        {"id": "no_files", "files": [], "tests": ["test_data_*"]},
+        {"id": "pages", "files": ["test_site.py"], "tests": ["test_page_loads"]},
+        {"id": "blocked", "files": [], "tests": []},
+        {"id": "other_file", "files": ["test_other.py"], "tests": ["test_link"]}],
+        "results": [
+            {"file": "test_all_links.py", "test": "test_link[home_1a2b]", "outcome": "passed"},
+            {"file": "test_all_links.py", "test": "test_link[about_3c4d]", "outcome": "passed"},
+            {"file": "test_inputs.py", "test": "test_data_email[x]", "outcome": "passed"},
+            {"file": "test_inputs.py", "test": "test_data_name", "outcome": "failed"},
+            {"file": "test_site.py", "test": "test_page_loads[home]", "outcome": "passed"},
+            {"file": "test_site.py", "test": "test_page_loads_slowly", "outcome": "failed"}]}
+    m = coverage.model(st)
+    assert m["cases"]["executed"] == 3  # links, inputs, pages - not blocked, not no_files, not another file's test_link
+    assert m["cases"]["passed"] == 2  # inputs had a failed result; test_page_loads_slowly is not test_page_loads

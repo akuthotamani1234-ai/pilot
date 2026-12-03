@@ -930,6 +930,9 @@
     if (c.kind === "github")
       return `<div class="card check ok"><div class="ic">✓</div><div class="t"><b>GitHub repository: ${esc(c.title)}</b>
         <span>I'll download it, start it on this PC and then test it.</span></div></div>`;
+    if (c.kind === "folder" && !c.ok)
+      return `<div class="card check bad"><div class="ic">!</div><div class="t"><b>Project folder not found</b>
+        <span>${esc(c.error || c.url)} Check the path: it must be a folder on the computer running the Studio.</span></div></div>`;
     if (c.kind === "folder")
       return `<div class="card check ok"><div class="ic">✓</div><div class="t"><b>Project folder: ${esc(c.title)}</b>
         <span>I'll start this project on this PC and then test it.</span></div></div>`;

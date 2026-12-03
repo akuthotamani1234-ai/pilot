@@ -40,8 +40,16 @@ def _executed_files_tests(state) -> set[tuple[str, str]]:
     return {(r.get("file"), r.get("test")) for r in _results(state) if r.get("outcome") in ("passed", "failed")}
 
 
+def _case_results(case: dict, pairs) -> list[tuple[str, str]]:
+    """The (file, test) results of a case, matched as the report and the Jira bridge match them (excel.name_matches):
+    the same name, the same function with pytest parameters (test_link[...]), or a name ending in * (test_data_*)."""
+    from .excel import name_matches
+    files, names = set(case.get("files") or []), set(case.get("tests") or [])
+    return [(f, t) for f, t in pairs if f in files and name_matches(str(t or ""), names)]
+
+
 def _case_ran(case: dict, ran: set) -> bool:
-    return any((f, t) in ran for f in case.get("files") or [] for t in case.get("tests") or [])
+    return bool(_case_results(case, ran))
 
 
 def model(state: dict) -> dict:
@@ -76,8 +84,7 @@ def model(state: dict) -> dict:
         gaps.append({"type": "route_not_visited", "target": f"{crawl['not_visited_count']} page(s)", "where": "",
                      "reason": "discovery stopped before reaching them (page / time limit)"})
     out["cases"] = {"designed": len(cases), "executed": len(executed),
-                    "passed": sum(1 for c in executed if all((f, t) in passed for f in c.get("files") or []
-                                                             for t in c.get("tests") or [])),
+                    "passed": sum(1 for c in executed if set(_case_results(c, ran)) <= passed),
                     "optional_left_out": len(state.get("deferred_optional") or []),
                     "denominator": "the test cases this run designed (executed = a test of the case gave a result)"}
     for c in state.get("deferred_optional") or []:

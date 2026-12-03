@@ -207,7 +207,7 @@
       card.querySelector(".swarm-address").textContent = event?.url || event?.case_title || "No action recorded yet";
       card.querySelector(".swarm-action").textContent = event?.text || "Waiting for an assigned task";
       // The newest real screenshot this worker saved; reloaded only when the worker recorded a new frame.
-      const framed = [...rows].reverse().find((e) => workerKey(e.worker) === key && e.frame != null) || event;
+      const framed = [...rows].reverse().find((e) => workerKey(e.worker) === key && e.frame != null);  // (no frame yet: request nothing, so no 404)
       const version = framed ? `${framed.id}` : "";
       const img = card.querySelector(".swarm-screen");
       if (current && version && img.dataset.version !== version) {

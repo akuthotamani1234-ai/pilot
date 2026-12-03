@@ -36,7 +36,8 @@ PRICES = {
 }
 FREE_TIER = {"gemini": "Gemini has a free tier: if your API key is on it, the real charge is $0.",
              "huggingface": "Hugging Face bills by the provider that runs the model: not estimated here - see your Hugging Face billing page (or set LLM_PRICE_INPUT_PER_M / LLM_PRICE_OUTPUT_PER_M).",
-             "ollama": "Ollama runs locally on your machine: no AI cost, and no data leaves your computer."}
+             "ollama": "Ollama runs locally on your machine: no AI cost, and no data leaves your computer.",
+             "none": "Rules only: this run used no AI provider, so there is no AI cost."}
 
 GLOBAL = "(whole run)"
 
@@ -76,10 +77,13 @@ def price(provider: str | None = None, model: str | None = None) -> tuple[float,
 
 def pricing(provider: str | None = None, model: str | None = None) -> str:
     """'known' (a list price of this model family, or the installation's own LLM_PRICE_*), 'local' (Ollama: $0), or
-    'unknown' - then any cost shown is NOT an estimate of this model (Hugging Face, an unpriced model name)."""
+    'unknown' - then any cost shown is NOT an estimate of this model (Hugging Face, an unpriced model name) - or
+    'none' (rules only: no AI provider, nothing to price)."""
+    provider = provider or settings.llm_provider
+    if not provider or provider == "none":
+        return "none"
     if os.getenv("LLM_PRICE_INPUT_PER_M") and os.getenv("LLM_PRICE_OUTPUT_PER_M"):
         return "known"
-    provider = provider or settings.llm_provider
     if provider == "ollama":
         return "local"
     table = PRICES.get(provider, {})
