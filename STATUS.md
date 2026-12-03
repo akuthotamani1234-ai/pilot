@@ -15,6 +15,86 @@ Phases 1-8 of the scalable-execution programme are on `dev/scalable-execution` (
 Every phase passed the full suite. Verification here is local and simulated: no paid AI, device, live Jira or live
 site was used. [Architecture, validation, release blockers and the live validation plan](docs/SCALABLE_EXECUTION.md)
 
+## Post-implementation validation (cloud) • 3 December 2026
+
+**Where it ran.** This validation ran in a Linux cloud checkout of `dev/scalable-execution`, not on the owner's Mac. The Mac checkout, the stable Studio on port 8000, Appium, ADB, the Android emulator and Xcode were not reachable from it. `final` is unchanged at `1912223`. No paid AI request, external live application test, Jira or Confluence call, merge or deploy was made.
+
+**Verified:**
+
+- **Full regression** (pytest, 4 workers, `.env` aside): 2,947 passed, 0 failed, 48 skipped. This ran on the tree with the first three fixes below.
+- **Push gate:** the commit carrying this section was pushed only after a fresh full regression on that exact commit passed.
+- **Static checks:**
+  - ruff: clean;
+  - `node --check`: all 13 Studio scripts pass;
+  - dashboard: both `tsc` projects pass and `vite build` succeeds.
+- **Development Studio:**
+  - runs on port 8001 with its own data folders: runs, baseline, workspace, inventory, evidence history, AI coordination, approvals, requirements, credentials and privacy;
+  - all 3 web pages and all 16 Jira views load with 0 console errors, 0 page errors and 0 failed requests.
+- **Controlled Studio run** against the local DemoShop (real Chromium, rules only, Custom profile, no external site):
+  - 0 console errors, 0 page errors and 0 failed requests;
+  - 12 cases designed, 8 executed, 5 passed;
+  - 15 live worker screens;
+  - cost report says "no AI cost".
+- **Readiness reporting:**
+  - privacy defaults to local mode (Rules or Ollama only);
+  - Android readiness says Appium is not running;
+  - GitHub and project-folder inputs are recognised without any network request.
+- **Historical Jira evidence** (read only):
+  - `docs/evidence/` and `runs/.requirements.sqlite` were SHA-256 identical before and after;
+  - the evidence confirms 13 requirements and 24 → 30 approved cases (the 30 approved in an isolated backup);
+  - the 27 eligible / 3 held-out split and 184 passing assertions for `EX-80540a9859` are recorded only in this file and `docs/REQUIREMENTS_INTELLIGENCE.md`;
+  - the receipts are not in this repository, and this checkout's requirements store is empty;
+  - the 184 vs 186 question can be settled only on the installation that ran it, with `scripts/verify_jira_receipts.py`.
+
+**Fixed in this validation** (each with a regression test):
+
+| Bug | Fix | Test |
+|---|---|---|
+| Live Execution requested each worker's screen before the worker had saved one, giving 8 "404 Not Found" console errors per run. | `frontend/execution.js` requests only recorded frames. | Studio browser run: 0 errors. |
+| A rules-only run's cost report said pricing "unknown" with "Estimated from public list prices." | It now says `none`, with "no AI cost". | `test_phase7_ai_coordination.py::test_l_…` |
+| Coverage counted parametrized tests (`test_link[…]`) and prefix names (`test_data_*`) as not executed: 5/12 instead of 8/12. | `backend/coverage.py` now matches cases with the report's `excel.name_matches`. | `test_phase4_…::test_parametrized_and_pattern_…` |
+| A folder path that does not exist was sent on as the website `https:///…`. | `/api/check` and the Studio now say the folder was not found. | `tests/test_check_source_folder.py` |
+
+**Remaining limitations and blockers:**
+
+- **No live validation yet.** Web live sites, REST, Android (native, hybrid, Chrome), iOS (native, hybrid), live Jira and Confluence are all unvalidated. Each needs the plan in [docs/LIVE_VALIDATION_PLANS.md](docs/LIVE_VALIDATION_PLANS.md) and the owner's approval.
+- **No Confluence space** is connected.
+- **Provider keys:** no AI provider key is in `.env`; the earlier OpenAI project had exhausted credits.
+- **Release blockers** in [docs/SCALABLE_EXECUTION.md](docs/SCALABLE_EXECUTION.md) still apply.
+
+### Validating on the Mac
+
+1. **Check out the branch.** In `~/pilot-scalable`, keeping `~/pilot` and `final` as they are:
+   ```bash
+   git fetch origin
+   git switch dev/scalable-execution
+   git pull --ff-only
+   ```
+2. **Install and test:**
+   ```bash
+   python3 -m venv .venv
+   .venv/bin/pip install -r requirements-dev.txt
+   .venv/bin/python -m playwright install chromium
+   ```
+   Then run `.venv/bin/python -m pytest -q -n 4` with `.env` moved aside.
+3. **Start the development Studio** on port 8001 with its own data, leaving port 8000 untouched:
+   ```bash
+   RUNS_DIR=~/qpilot-dev/runs BASELINE_DIR=~/qpilot-dev/baseline WORKSPACE_DIR=~/qpilot-dev/ws UI_PORT=8001 .venv/bin/python -m backend.server
+   ```
+   Approvals, privacy and requirements stores live in this checkout's own `runs/` and `artifacts/` folders, separate from `~/pilot`.
+4. **Settle 184 vs 186.** Against the stable installation, which only reads a temporary copy:
+   ```bash
+   python3 scripts/verify_jira_receipts.py EX-80540a9859 --root ~/pilot
+   ```
+5. **Mobile prerequisites** (only for the approved mobile plans):
+   - Android SDK with `adb` and an AVD;
+   - Appium 2 with the `uiautomator2` driver at `127.0.0.1:4723`; check `GET /api/android/environment` until it shows `ok: true`;
+   - Xcode with an iOS Simulator runtime and the `xcuitest` driver;
+   - see [docs/IOS_SETUP.md](docs/IOS_SETUP.md).
+6. **Keys:**
+   - AI provider and `JIRA_READ_API_TOKEN` go in the Studio's settings or `.env`, never in chat or the repository;
+   - set `LLM_BUDGET_USD` before any AI run.
+
 ## Current verification • 30 November 2026
 
 The configured Jira Cloud project contains 13 requirements and 30 approved cases. Execution `EX-80540a9859` replayed validated Chromium automation for 27 eligible cases and recorded 184 passing assertions and zero failures. Twelve requirements had complete approved-case coverage. The three authentication-control cases remain held for an authorized environment with a defined policy. The current workspace has no connected Confluence space. [Requirement execution scope and limitations](docs/REQUIREMENTS_INTELLIGENCE.md#verified-execution-scope-on-30-november-2026)
