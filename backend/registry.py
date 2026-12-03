@@ -323,7 +323,8 @@ def case_links(c: dict, idx: dict) -> list[tuple[str, str]]:
     if c.get("journey"):  # a journey USES these features: when it passes, every step of it was verified (evidence for
         # them); when it fails, it fails as the workflow it is - never every feature it went through (their own tests)
         for kind in {"login": ["login"], "shop": ["search", "add_to_cart"], "product": ["items", "add_to_cart", "option"],
-                     "orders": ["order_link"], "form": ["form"], "cart": ["quantity"]}.get(c["journey"], []):
+                     "orders": ["order_link"], "form": ["form"], "cart": ["quantity"],
+                     "order": ["items", "add_to_cart", "option", "quantity", "order_link"]}.get(c["journey"], []):
             for slug in slugs:
                 fid = idx.get(("kind", slug, kind))
                 if fid:

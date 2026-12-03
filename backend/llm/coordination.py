@@ -61,6 +61,31 @@ def _connect() -> sqlite3.Connection:
     return db
 
 
+def credential_budget() -> float | None:
+    """QPILOT_AI_CREDENTIAL_BUDGET_USD: the most ONE key may spend across every run of this installation (estimated
+    from list prices and reported usage). None = no cap beyond each run's own budget."""
+    try:
+        value = float(os.environ.get("QPILOT_AI_CREDENTIAL_BUDGET_USD") or 0)
+    except ValueError:
+        return None
+    return value if value > 0 else None
+
+
+def credential_usage(credential: str) -> dict:
+    """What one key has used across all runs of this installation (estimated cost, requests)."""
+    db = _connect()
+    try:
+        row = db.execute("SELECT COUNT(*), COALESCE(SUM(CASE WHEN state = 'done' THEN COALESCE(cost, est_cost) END), 0),"
+                         " SUM(state = 'active') FROM ai_requests WHERE credential = ?", (credential,)).fetchone()
+    finally:
+        db.close()
+    cap = credential_budget()
+    out = {"requests": row[0], "estimated_cost_usd": round(row[1] or 0, 6), "in_flight": row[2] or 0}
+    if cap:
+        out.update(cap_usd=cap, remaining_usd=round(max(0.0, cap - (row[1] or 0)), 6))
+    return out
+
+
 def credential_id(provider: str, key: str) -> str:
     """Opaque and stable: the same key gives the same id; the id gives nothing back about the key."""
     if not key:
@@ -110,6 +135,21 @@ def reserve(*, provider: str, model: str, credential: str, execution: str, est_i
                         raise AdmissionRefused(
                             f"AI budget of ${budget_usd:g} for this run cannot take another request (used or reserved "
                             f"${spent:.4f}, this one ~${est_cost:.4f})")
+                cap = credential_budget()
+                if cap:  # the KEY's total across every run of this installation (e.g. a prepaid $5 balance)
+                    if est_cost is None:
+                        db.execute("COMMIT")
+                        raise AdmissionRefused(
+                            f"{provider} {model or ''}: its price is unknown, so it cannot be admitted under the key's "
+                            f"total cap of ${cap:g} (QPILOT_AI_CREDENTIAL_BUDGET_USD)")
+                    used = db.execute(
+                        "SELECT COALESCE(SUM(CASE WHEN state = 'active' THEN est_cost ELSE COALESCE(cost, est_cost) END), 0)"
+                        " FROM ai_requests WHERE credential = ? AND state IN ('active', 'done')", (credential,)).fetchone()[0]
+                    if used + est_cost > cap + 1e-12:
+                        db.execute("COMMIT")
+                        raise AdmissionRefused(
+                            f"the AI key's total cap of ${cap:g} across all runs cannot take another request (used or "
+                            f"reserved ${used:.4f}, this one ~${est_cost:.4f}) - QPILOT_AI_CREDENTIAL_BUDGET_USD")
                 active = db.execute("SELECT COUNT(*) FROM ai_requests WHERE credential = ? AND state = 'active'",
                                     (credential,)).fetchone()[0]
                 if active < max(1, max_in_flight):

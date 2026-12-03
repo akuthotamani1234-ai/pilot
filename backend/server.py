@@ -312,6 +312,9 @@ class RunRequest(BaseModel):
     allow_actions: str | None = None  # staging only: also delete, logout, password, pay (comma-separated)
     test_payment: bool = False       # staging + allow pay: the payment provider is in its test mode
     payment_sandbox: str | None = None  # staging + test payment: the provider whose sandbox it pays in
+    test_coupon: str | None = Field(None, max_length=64)  # a coupon code the owner made for testing (order journey)
+    tax_rate: str | None = Field(None, pattern=r"^(0(\.\d{1,6})?|1(\.0+)?)?$")  # declared tax rate, e.g. 0.08
+    tax_on_shipping: bool = False    # the declared tax rule also taxes the shipping charge
     reuse_tests: bool = False        # run the tests of the last run again (regression) instead of writing new ones
     reuse_from_run: str | None = None  # prefer that run's generated_tests + test_cases.json
     record_video: bool = False       # save a video of the test browsers (runs/<run>/videos)
@@ -3588,6 +3591,12 @@ def _validate(req: RunRequest, source: str) -> None:
         raise HTTPException(400, f"'Also allow' only knows delete, logout, password and pay (not {', '.join(bad)}).")
     if (req.allow_actions or req.test_payment) and req.environment != "staging":
         raise HTTPException(400, "'Also allow' and test payments only apply to a staging run (the owner's test copy).")
+    if req.payment_sandbox:
+        from backend.payment_sandbox import provider as sandbox_provider
+        if not sandbox_provider(req.payment_sandbox):
+            raise HTTPException(400, f"Unknown payment sandbox '{req.payment_sandbox[:40]}'.")
+        if not req.test_payment:
+            raise HTTPException(400, "A payment sandbox needs 'The payment provider is in its test mode' (staging).")
     from backend.safety import looks_like_test_host
     if req.environment == "staging" and not req.writes_confirmed and not looks_like_test_host(urlparse(url).hostname):
         raise HTTPException(400, f"{urlparse(url).hostname} does not look like a test copy (no staging / test / qa / "
@@ -3781,6 +3790,12 @@ def _launch_run(req: RunRequest, caller: str | None):
         env["ALLOW_ACTIONS"] = (req.allow_actions or "").replace(" ", "").lower() if req.environment == "staging" else ""
         env["TEST_PAYMENT"] = "1" if req.environment == "staging" and req.test_payment else "0"
         env["QA_PAYMENT_SANDBOX"] = (req.payment_sandbox or "") if env["TEST_PAYMENT"] == "1" else ""
+        if req.test_coupon is not None:  # (not given: the installation's .env value, if any)
+            env["TEST_COUPON"] = req.test_coupon.strip()
+        if req.tax_rate is not None:
+            env["TEST_TAX_RATE"] = req.tax_rate.strip()
+        if req.tax_on_shipping:
+            env["TEST_TAX_ON_SHIPPING"] = "1"
         env["RECORD_VIDEO"] = "true" if req.record_video else "false"  # (the tick in the chat decides)
         if req.my_tests is not None:  # (the chat's box: what is in it becomes this website's own tests - main.py)
             env["QA_MY_TESTS_SET"], env["QA_MY_TESTS"] = "1", req.my_tests[:12000]

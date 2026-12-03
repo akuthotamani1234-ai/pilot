@@ -46,7 +46,8 @@ LOGOUT = re.compile(r"log ?out|sign ?out|log ?off", re.I)
 PASSWORD = re.compile(r"change (my )?(password|email)|reset password", re.I)
 # (\btrash: a button that only shows a trash-can icon - 'bi trash', 'fa trash alt' - deletes)
 DELETE = re.compile(r"delete|remove|\btrash|unsubscribe|deactivate|close (my )?account|"
-                    r"cancel (my )?(account|subscription|order|booking)", re.I)
+                    r"cancel (my |this |the )?(account|subscription|order|booking)|"
+                    r"request (a )?(return|refund)|return (this |my |the )?(items?|order)\b|start (a )?return", re.I)
 WRITE = re.compile(r"\bsend\b|\bpost\b|publish|\bshare\b|\binvite\b|\bsave\b|submit|\bupdate\b|apply changes|\bapprove|"
                    r"\breject|\bassign|\bupload\b|\bimport\b|\bsubscribe\b", re.I)
 CLASSES = (("pay", PAY), ("logout", LOGOUT), ("password", PASSWORD), ("delete", DELETE), ("write", WRITE))

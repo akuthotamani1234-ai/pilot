@@ -591,7 +591,12 @@ def _sandbox_env() -> dict:
     from ..actions import allowed
     from ..payment_sandbox import provider
     p = provider(settings.payment_sandbox) if allowed("pay") else None
-    return {"QA_SANDBOX_HOSTS": ",".join(p["hosts"]) if p else "", "QA_SANDBOX_CARDS": ",".join(p["cards"]) if p else ""}
+    return {"QA_SANDBOX_HOSTS": ",".join(p["hosts"]) if p else "", "QA_SANDBOX_CARDS": ",".join(p["cards"]) if p else "",
+            # which test card succeeds / is declined (the order journey proves a declined payment places no order)
+            "QA_SANDBOX_CARD_KINDS": json.dumps(p["cards"]) if p else "{}",
+            # the owner's test coupon and declared tax rule for this run (the order journey checks them; never guessed)
+            "QA_TEST_COUPON": settings.test_coupon, "QA_TAX_RATE": settings.tax_rate,
+            "QA_TAX_ON_SHIPPING": "1" if settings.tax_on_shipping else "0"}
 
 
 def _rerun_healed(state: QAState, run_dir: Path, test_dir: Path, shot_dir: Path) -> QAState:

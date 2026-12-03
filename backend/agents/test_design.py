@@ -1213,6 +1213,46 @@ def builtin_journeys(pages: list[dict], limit: int = LARGE) -> list[dict]:
              "change_cart": settings.environment in ("test", "staging")},
             guest=not prod.get("auth"), test_data=word))
 
+    # 2b) the checkout and order journey (backend/order_journey.py): the same product, then cart -> checkout ->
+    # (only when this run may place test orders: staging + pay + test payments) sandbox payment -> confirmation ->
+    # order history -> details -> tracking / invoice -> cancel / return. Never on production.
+    if prod and lst and cart and len(out) < limit and settings.environment in ("test", "staging"):
+        from ..actions import allowed
+        from ..order_journey import ORDER_FILE
+        orders = next((p for p in pages if p.get("page_type") == "orders"), None)
+        placing = allowed("pay")
+        word = features(lst)["word"] if features(lst)["search"] else ""
+        j = _journey(
+            len(out) + 1, "order",
+            "Checkout and order journey: product -> cart (quantity, totals) -> checkout (shipping, address, summary)"
+            + (" -> sandbox payment -> order placed -> order history -> order details -> status" if placing
+               else " -> stop at the order button (placing a test order is not authorized for this run)"),
+            [f"Open {_page_name(lst)}", "Open a product: read its name and price", "Choose its options, add it",
+             "The cart lists it with the same price; one more: the line total and subtotal follow",
+             "Apply the run's test coupon (when one is given): a discount is shown",
+             "Press Checkout: choose a shipping method, fill the address with test values",
+             "The order summary adds up: subtotal - discount + shipping + tax = total"]
+            + (["A DECLINED sandbox test card places no order and says so",
+                "The succeeding sandbox test card places the order: its confirmation shows an order number",
+                "The order history lists that order with the same total",
+                "Its details show the same product, quantity and amounts; order / payment status agree with the history",
+                "Tracking and invoice pages (when offered) name the order; the invoice total is the same",
+                "Cancel or return that order (when offered): its status changes and the refund equals its total"]
+               if placing else ["Stop at the order button - it is shown, it is not pressed"]),
+            "Every value read on one page is found again, unchanged, on the next: product, quantity, unit price, "
+            "subtotal, discount, shipping, tax, total, order number, payment and order status. A value that differs "
+            "fails the journey; a step the website does not offer is reported as not tested, never as passed.",
+            [lst, prod] + ([cart_page] if cart_page else []) + ([orders] if orders else []),
+            {"url": lst["url"], "search": features(lst)["search"] if word else "", "word": word,
+             "hints": list(dict.fromkeys(x for x in [(lst.get("itemLinks") or {}).get("selector")]
+                                         + list(lst.get("site_cards") or []) if x)),
+             "add": features(prod)["add"], "add_text": features(prod)["add_text"], "cart": cart["selector"],
+             "cart_url": (cart_page or {}).get("url") or "", "orders_url": (orders or {}).get("url") or "",
+             "guest": not (orders or prod).get("auth"), "placing": placing},
+            guest=not (orders or prod).get("auth"), test_data=word)
+        j["files"] = [ORDER_FILE]
+        out.append(j)
+
     # 3) orders + tracking BEFORE short Shop-on cases (Phase 1: orders.tracking stayed untested under LARGE).
     for p in pages:
         f = next((x for x in page_features(p) if x["kind"] == "order_link"), None)

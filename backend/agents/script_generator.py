@@ -2964,6 +2964,11 @@ def _with_said(code: str) -> str:
             break
     lines = code.split("\n")
     extra = [AWAIT_HELPER] if "_await_status(" in code and "def _await_status" not in code else []
+    # the structured workflow context (backend/workflow_context.py): values read on one page, compared on later ones
+    if re.search(r"\b(WorkflowContext|parse_money|amounts|order_id|statuses|same_money)\(", code) and \
+            "class WorkflowContext" not in code:
+        from ..workflow_context import SOURCE as CONTEXT_SOURCE
+        extra.append(CONTEXT_SOURCE)
     return "\n".join(lines[:last] + [SAID_HELPER] + extra + lines[last:])
 
 
@@ -3398,7 +3403,16 @@ def _generate(state: QAState, pages: dict, cases: list[dict], save, rejected: li
             save("test_cleanup.py", code, "template")
 
     # 2) built-in real user journeys (log in, shop, fill forms, click through the menu): test_journeys.py
-    journeys = [c for c in cases if c.get("kind") == "journey"]
+    journeys = [c for c in cases if c.get("kind") == "journey" and c.get("journey") != "order"]
+    order_cases = [c for c in cases if c.get("kind") == "journey" and c.get("journey") == "order"]
+    if order_cases:  # the checkout / order journey: its own file (conftest ORDER_FILES opens the checkout for it)
+        from ..order_journey import ORDER_FILE, order_journey_script
+        code = order_journey_script(order_cases)
+        err = validate_script(code)
+        if err:
+            rejected.append({"page": "site", "error": f"{ORDER_FILE}: {err}"})
+        else:
+            save(ORDER_FILE, code, "template")
     if journeys:
         code = journeys_script(journeys)
         err = validate_script(code)

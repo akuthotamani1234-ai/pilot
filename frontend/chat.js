@@ -1091,6 +1091,18 @@
           </div>
           <label class="tick"><input type="checkbox" id="advPay">
             <span>The payment provider is in its <b>test mode</b> (needed for "pay")</span></label>
+          <div class="fields">
+            <label>Payment sandbox <select id="advSandbox">
+              <option value="">none (no test order is placed)</option><option value="stripe">Stripe test mode</option>
+              <option value="braintree">Braintree sandbox</option><option value="adyen">Adyen test</option>
+              <option value="razorpay">Razorpay test mode</option><option value="paypal">PayPal sandbox</option>
+              <option value="cod">Cash on delivery / invoice (no card)</option></select></label>
+            <label>Test coupon (optional) <input id="advCoupon" type="text" maxlength="64" spellcheck="false" placeholder="a code made for testing"></label>
+            <label>Tax rate (optional) <input id="advTaxRate" type="text" spellcheck="false" placeholder="e.g. 0.08"></label>
+          </div>
+          <p class="small muted">With "pay", test mode and a sandbox, the order journey places ONE test order with the
+            sandbox's official test cards, then checks it in the order history, its details, tracking and invoice, and
+            cancels or returns that order only. Without them it stops at the order button.</p>
         </div>
         <div class="fields">
           <label>Login page URL <input id="advLoginUrl" type="text" spellcheck="false" placeholder="only if it isn't linked from the start page"></label>
@@ -1430,6 +1442,8 @@
                    writes_confirmed: val("advEnv") === "staging" && $("advWrites").checked,
                    allow_actions: val("advEnv") === "staging" ? val("advAllow") : "",
                    test_payment: val("advEnv") === "staging" && $("advPay").checked,
+                   payment_sandbox: val("advEnv") === "staging" && $("advPay").checked ? (val("advSandbox") || null) : null,
+                   test_coupon: val("advCoupon") || null, tax_rate: val("advTaxRate") || null,
                    page_timeout_s: Math.min(300, Math.max(0, +val("advTimeout") || 0)),
                    login_url: val("advLoginUrl"), login_success_text: val("advSuccess"),
                    login_user_selector: val("advUserSel"), login_password_selector: val("advPassSel"),

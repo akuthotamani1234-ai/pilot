@@ -64,6 +64,14 @@ STRICT RULES:
 - Wait for results with expect(...) (it auto-waits); `page.wait_for_timeout` at most 2000 ms.
 - Never import os, subprocess, sys, shutil, socket; never read/write files; no time.sleep.
 {checkout_rule}
+- Values that must stay the same across pages (a product's price and quantity, subtotal, discount, shipping, tax,
+  total, an order number, an order / payment status): use the helpers already defined in the file (do NOT define
+  them): `ctx = WorkflowContext()`; `ctx.capture('total', amounts(text).get('total'), 'the checkout')` (text = what the
+  page shows: page.locator('main').inner_text()); later `ok, msg = ctx.compare('total', parse_money(row_text,
+  last=True), 'the order history')` then `assert ok, msg`; the arithmetic of a summary: `ok, msg, _ =
+  ctx.arithmetic(amounts(text), 'the checkout')` then `assert ok, msg`; `order_id(text)` reads the order number a
+  confirmation shows; `statuses(text)` reads {{'order': ..., 'payment': ...}}. Read every amount from the page - never
+  type an expected amount, order number or status yourself.
 - A status that changes LATER, by the application itself (an order's status after fulfilment, a payment confirmed by a
   webhook, an approval done by a back office): check it with the helper `_await_status(page, <locator>, "<status>",
   timeout_s=120)` - it is already defined, do NOT define it; it reloads the page for a bounded time and reports

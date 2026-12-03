@@ -168,6 +168,11 @@ class Settings:
     test_payment: bool = os.getenv("TEST_PAYMENT", "0").lower() in ("1", "true", "yes")
     # the payment provider whose sandbox / test mode this run pays in (backend/payment_sandbox.py); '' = none
     payment_sandbox: str = os.getenv("QA_PAYMENT_SANDBOX", "").strip().lower()
+    # the order journey (backend/order_journey.py): a coupon code the owner made for testing, and the declared tax
+    # rule (a rate such as 0.08, and whether shipping is taxed). Empty = not checked (said in the report)
+    test_coupon: str = os.getenv("TEST_COUPON", "").strip()
+    tax_rate: str = os.getenv("TEST_TAX_RATE", "").strip()
+    tax_on_shipping: bool = os.getenv("TEST_TAX_ON_SHIPPING", "0").lower() in ("1", "true", "yes")
     # staging on a host that does not look like a test copy: data is only changed after this second confirmation
     confirm_writes: bool = os.getenv("CONFIRM_WRITES", "0").lower() in ("1", "true", "yes")
     # Human review between test design and the scripts: auto = on staging, on = always, off = never

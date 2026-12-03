@@ -996,6 +996,7 @@ if not HEADLESS and not getattr(Locator, "_qa_captions", False):
 # planned click as approved (an empty form sent to check it is refused, on a test environment; removing the cart line
 # it added itself) - code the AI wrote can't: in its files the guard is strict.
 AI_FILES = {"test_flows_ai.py"}
+ORDER_FILES = {"test_order_journey.py"}  # the engine's own checkout / order journey (backend/order_journey.py)
 PROTECTED_RX = re.compile(os.environ.get("QA_PROTECTED_RX") or
                           r"delete|remove|\btrash|log ?out|sign ?out|\bpay\b(?![\s_-]*grades?\b)|payment|\bbuy\b|"
                           r"purchase|check ?out|place (your )?order", re.I)
@@ -1039,9 +1040,60 @@ ORDER_SUBMIT = re.compile(r"^\s*(?:finish|complete|confirm|submit|place|pay|buy)
 
 
 def _checkout_open() -> str:
-    """'' = checkout is protected here; 'form' / 'demo' / 'sandbox' = this test may use the checkout (CHECKOUT_FLOW)."""
-    return CHECKOUT_FLOW if CHECKOUT_FLOW in ("form", "demo", "sandbox") and getattr(Locator, "_qa_strict", False) \
-        else ""
+    """'' = checkout is protected here; 'form' / 'demo' / 'sandbox' = this test may use the checkout (CHECKOUT_FLOW):
+    the owner's / Jira tests (AI_FILES) and the engine's own order journey (ORDER_FILES)."""
+    return CHECKOUT_FLOW if CHECKOUT_FLOW in ("form", "demo", "sandbox") and (
+        getattr(Locator, "_qa_strict", False) or getattr(Locator, "_qa_checkout", False)) else ""
+
+
+# The orders THIS test placed (the order journey registers the number its confirmation showed). Only for one of them,
+# and only when this run may place test orders (demo / sandbox), 'Cancel order' / 'Request return' may be pressed -
+# every other cancel / return / delete stays protected.
+OWN_ORDER_CTL = re.compile(r"\s*(cancel( this| my| the)? order|request (a )?return|return (this |my |the )?(items?|order)|"
+                           r"start (a )?return)\s*", re.I)
+
+
+def _qa_own_order(order_id: str) -> None:
+    current = globals().get("_CURRENT")
+    item = current.get("item") if current else None
+    if item is not None and order_id:
+        item.__dict__.setdefault("_qa_own_orders", set()).add(str(order_id))
+
+
+pytest.qa_own_order = _qa_own_order
+
+
+def _qa_order_settings() -> dict:
+    """What the order journey may do in this run (it reads no environment itself): the checkout mode, the declared
+    sandbox's official test cards (only in demo / sandbox mode), the owner's test coupon and declared tax rule."""
+    paying = CHECKOUT_FLOW in ("demo", "sandbox")
+    try:
+        kinds = json.loads(os.environ.get("QA_SANDBOX_CARD_KINDS") or "{}") if paying else {}
+    except ValueError:
+        kinds = {}
+    user = os.environ.get("TEST_USERNAME") or ""
+    return {"mode": CHECKOUT_FLOW, "cards": sorted(SANDBOX_CARDS) if paying else [], "card_kinds": kinds,
+            "coupon": os.environ.get("QA_TEST_COUPON") or "", "tax_rate": os.environ.get("QA_TAX_RATE") or "",
+            "tax_on_shipping": os.environ.get("QA_TAX_ON_SHIPPING") == "1", "user": user if "@" in user else ""}
+
+
+pytest.qa_order_settings = _qa_order_settings
+
+
+def _own_order_action(loc, names: list, landed: str) -> bool:
+    if _checkout_open() not in ("demo", "sandbox") or not OWN_ORDER_CTL.fullmatch(names[0] or ""):
+        return False
+    current = globals().get("_CURRENT")
+    item = current.get("item") if current else None
+    own = getattr(item, "_qa_own_orders", set()) if item is not None else set()
+    if not own:
+        return False
+    try:
+        shown = loc.page.locator("body").inner_text(timeout=3000)
+    except Exception:
+        return False
+    # the page is THAT order's page: its address or its own text names one of this test's orders
+    return any(o in (landed or "") or re.search(r"(?<![\w-])" + re.escape(o) + r"(?![\w-])", shown) for o in own)
 
 
 # The page as it is now: its controls (how a person and a locator name them) and its short visible texts (badges,
@@ -1246,6 +1298,8 @@ def _refuse_protected(loc) -> None:
                     "it is finished only on a demo shop you confirm for the run (no real payment)")
     if names and globals().get("_cart_line_remove", lambda *_: False)(loc, names, landed):
         return  # (taking an item out of the test's own cart: as reversible as adding it)
+    if names and globals().get("_own_order_action", lambda *_: False)(loc, names, landed):
+        return  # (cancelling / returning the test order this test placed itself, on a demo / sandbox run)
     if names and getattr(Locator, "_qa_logout", False):
         label = next((n for n in names[:3] if n), "")
         urls = [urlparse(urljoin(landed, u)) for u in (names[3], names[8]) if u]
@@ -1954,6 +2008,7 @@ def page(_shared, request):
     Locator._qa_test_name = request.node.name
     Locator._qa_guard = True  # protected clicks are refused in every generated test ...
     Locator._qa_strict = Path(str(request.node.fspath)).name in AI_FILES  # ... and AI code can't approve any
+    Locator._qa_checkout = Path(str(request.node.fspath)).name in ORDER_FILES  # (the order journey: CHECKOUT_FLOW)
     request.node._qa_jira_actions = jira_case
     if BASE_URL and request.node._qa_jira_actions:
         p.goto(BASE_URL, wait_until="domcontentloaded")
