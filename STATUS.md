@@ -15,6 +15,82 @@ Phases 1-8 of the scalable-execution programme are on `dev/scalable-execution` (
 Every phase passed the full suite. Verification here is local and simulated: no paid AI, device, live Jira or live
 site was used. [Architecture, validation, release blockers and the live validation plan](docs/SCALABLE_EXECUTION.md)
 
+## E-commerce order lifecycle and AI credit readiness (cloud, local fixtures) • 3 December 2026
+
+**Where it ran.** A Linux cloud checkout of `dev/scalable-execution`. **macOS and Windows were not verified.** No paid AI request, live website, live Jira or Confluence, push, merge or deploy was made. `final` is unchanged at `1912223`.
+
+**Shop test failures (6 failed + 22 errors) were environmental.** Playwright could not find its browser (`Executable doesn't exist`). With the browser path set, the same tests gave 123 passed and 0 failed. No product defect was involved.
+
+**Added** (details in [docs/ECOMMERCE_CAPABILITY_AUDIT.md](docs/ECOMMERCE_CAPABILITY_AUDIT.md)):
+
+- **`backend/workflow_context.py`:** structured cross-page context:
+  - Decimal money in common formats;
+  - labelled amounts, order number and statuses;
+  - every compare and arithmetic check recorded.
+- **`backend/order_journey.py`:** a generic order journey:
+  - list → product → cart → coupon → checkout (one or several steps) → sandbox payment, declined then successful;
+  - confirmation → history → details → tracking → invoice → cancel or return of its own order → refund.
+  - It is generated from discovery with no site-specific code. It places an order only with staging, `ALLOW_ACTIONS=pay`, `TEST_PAYMENT=1` and a declared sandbox; otherwise it stops at the order button.
+- **Safety:**
+  - return and refund controls are protected actions;
+  - cancel and return are allowed only on the order the test itself placed, and only in demo or sandbox mode.
+- **Settings:** `TEST_COUPON`, `TEST_TAX_RATE` and `TEST_TAX_ON_SHIPPING`. In the Studio, staging advanced settings now hold the payment sandbox, test coupon and tax rate.
+- **AI budget:** `QPILOT_AI_CREDENTIAL_BUDGET_USD` caps one key's total spend across every run (per installation).
+- **Proposals awaiting approval, not implemented:** [docs/ORCHESTRATION_DESIGN.md](docs/ORCHESTRATION_DESIGN.md).
+
+**Evidence.** The three kinds are kept separate. Never combine them.
+
+| Kind | What | Result |
+|---|---|---|
+| Real browser, local fixture (no AI) | `main.py` on `tests/order_shop.py`, full lifecycle with sandbox cards | cancel path and return path passed; no order placed when not authorized |
+| Real browser, planted defects | cart total, tax, order ID, history, status, refund, total, refund after return | 8 of 8 defects caught (each run failed with the exact wrong value) |
+| Mocked / stubbed | AI provider errors and credit exhaustion, per-key cap, shared ledger, strategy routing | focused suites: 244 passed |
+| Real browser, strategies (no AI) | hybrid and requirement-based runs on OrderShop | hybrid: the order journey **passed** (one order, cancelled, refund 146.90 = total). Requirement-based: no order journey by design, and its approved case was **Blocked: no AI** (correct without a provider) |
+| Local simulation (no network) | key cap across separate processes (a Studio restart) on one ledger file, cap $3.00 | $2.90 spent; a new process was refused $0.20, admitted $0.10, then refused everything: it stopped at exactly $3.00 |
+| Paid AI or live site | none | NOT RUN |
+
+**A defect introduced and fixed.** The first full regression run gave 2,983 passed, **3 failed** and 48 skipped.
+- **What failed:** `test_classic_shop::test_a_clean_shop_gives_no_false_failures` and two `test_accuracy.py` tests. On the existing DemoStore and ClassicShop fixtures, the new order journey read a cart line's price as −1 or 141.
+- **Cause:** a number written just before a price (a quantity, an item number) took the price's `$` as its own trailing currency sign.
+- **Fix:** `$`, `£`, `¥` and `₹` followed by a digit now belong to the next amount, while a trailing `€` or currency code still belongs to the number before it. Cart lines also read the "Price" column when there is one.
+- **Proof:** regression cases were added to `tests/test_order_journey.py`, and the 3 tests pass again (6 of 6 in those files).
+
+**Regression.**
+- Full suite from a clean worktree of the final code (no `.env` or `.private`, 4 workers): **2,991 passed, 0 failed, 0 errors, 48 skipped** (42 min). The skips are environmental: opt-in live tests, real Android devices, Redis / Postgres / MinIO not running, the `mcp` package, Windows-only tests (DPAPI, npm), and local evidence that is not in the repository.
+- ruff: clean.
+- `node --check`: all Studio scripts pass.
+- Dashboard: both `tsc` projects pass and `vite build` succeeds.
+- Studio smoke test on port 8001 with its own runs folder: the new fields render, with 0 console errors.
+
+**Known limitations found in this validation.**
+- **Existing per-product "Add to cart" check** (not changed here): it does not choose a **required** option such as a size. On OrderShop, whose size list is `required`, the hybrid run reported 8 false "Nothing changed after clicking 'Add to cart'" failures. The order journey and the product journey choose options and passed. This would also give false failures on real shops with required variants. Proposed fix: make that check choose options first, as the product journey does.
+- **Timing of the planted-defect matrix:** it ran before the price-parser fix. After the fix, the same scenarios ran as automated tests in the full regression (clean lifecycle, return, not authorized, the parametrized defects, multi-step checkout) and passed.
+- **Requirement-based order flows** need an AI to write the test from the approved case. That path was tested with fake AI responses only, never with a real model.
+- **The AI cost cap uses estimated list prices,** not your provider's bill. It is per installation (the ledger lives in `RUNS_DIR`). A reservation whose worker crashed expires and stops counting.
+
+**Controlled $5 OpenAI session** (not yet run; needs your approval):
+
+1. **Provider:** in Settings or `.env`, set the provider to `openai` and the model to `gpt-4o-mini`. Enter the key only in the Studio settings, never in chat.
+2. **Cap on the key:** `QPILOT_AI_CREDENTIAL_BUDGET_USD=3.00`. This hard-stops all three runs together at $3.00 and keeps $2.00 in reserve on the account.
+3. **Per-run ceiling:** set `LLM_BUDGET_USD` before each run and restart the Studio, because it is read when the Studio starts.
+
+   | Strategy | Studio choice | `LLM_BUDGET_USD` |
+   |---|---|---|
+   | Autonomous | Quick profile | `0.50` |
+   | Requirement-based | Jira execution, approved cases only | `1.00` |
+   | Hybrid | Jira execution, hybrid | `1.50` |
+
+4. **Target:** staging only, on a site you are authorized to test. Leave the payment sandbox at "none" unless it is a real sandbox you control.
+5. **Afterwards:** check each run's cost report (`runs/<run>/cost.json`, live calls in `llm_usage.jsonl`) and the report's cost section. Provider prices are estimates from public list prices, so check the OpenAI usage page too.
+
+**Windows (not verified here):** double-click `ui.bat`, or in PowerShell:
+```powershell
+py -3.13 -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+.venv\Scripts\python.exe -m playwright install chromium
+$env:RUNS_DIR="$HOME\qpilot-dev\runs"; $env:UI_PORT="8001"; .venv\Scripts\python.exe -m backend.server
+```
+
 ## Post-implementation validation (cloud) • 3 December 2026
 
 **Where it ran.** This validation ran in a Linux cloud checkout of `dev/scalable-execution`, not on the owner's Mac. The Mac checkout, the stable Studio on port 8000, Appium, ADB, the Android emulator and Xcode were not reachable from it. `final` is unchanged at `1912223`. No paid AI request, external live application test, Jira or Confluence call, merge or deploy was made.
