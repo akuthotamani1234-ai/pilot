@@ -22,7 +22,7 @@ site was used. [Architecture, validation, release blockers and the live validati
 **Verified:**
 
 - **Full regression** (pytest, 4 workers, `.env` aside): 2,947 passed, 0 failed, 48 skipped. This ran on the tree with the first three fixes below.
-- **Push gate:** the commit carrying this section was pushed only after a fresh full regression on that exact commit passed.
+- **Push gate:** the commit carrying this section was pushed only after a fresh full regression on that exact commit, in a clean checkout with no local `.env` or `.private`, passed.
 - **Static checks:**
   - ruff: clean;
   - `node --check`: all 13 Studio scripts pass;
@@ -54,6 +54,8 @@ site was used. [Architecture, validation, release blockers and the live validati
 | A rules-only run's cost report said pricing "unknown" with "Estimated from public list prices." | It now says `none`, with "no AI cost". | `test_phase7_ai_coordination.py::test_l_…` |
 | Coverage counted parametrized tests (`test_link[…]`) and prefix names (`test_data_*`) as not executed: 5/12 instead of 8/12. | `backend/coverage.py` now matches cases with the report's `excel.name_matches`. | `test_phase4_…::test_parametrized_and_pattern_…` |
 | A folder path that does not exist was sent on as the website `https:///…`. | `/api/check` and the Studio now say the folder was not found. | `tests/test_check_source_folder.py` |
+
+**Test-isolation fix.** On a fresh clone, `test_strategy_type_matrix.py::test_simultaneous_api_launches_…` failed. It read the machine's own `.private/privacy.json` (it passed only where an old local cloud policy existed). The test now uses an isolated policy, and the full suite is run from a clean checkout of the commit.
 
 **Remaining limitations and blockers:**
 

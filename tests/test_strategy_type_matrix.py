@@ -88,8 +88,11 @@ def test_simultaneous_api_launches_keep_distinct_jobs_and_reports(monkeypatch, t
     from concurrent.futures import ThreadPoolExecutor
     from types import SimpleNamespace
 
-    from backend import api_testing, requirements_api, server
+    from backend import api_testing, privacy, requirements_api, server
 
+    # (the target says "cloud": the studio's policy must say so too - isolated, never this machine's own policy file)
+    monkeypatch.setattr(privacy, "POLICY_PATH", tmp_path / "privacy.json")
+    privacy.save_policy(privacy.PrivacyPolicy(mode="cloud", cloud_consent=True))
     monkeypatch.setattr(server, "jobs", {})
     monkeypatch.setattr(server, "RUNS", tmp_path)
     monkeypatch.setattr(requirements_api.time, "strftime", lambda *args: "same_second")
