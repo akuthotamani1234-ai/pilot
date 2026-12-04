@@ -29,3 +29,19 @@ def test_pg_tenancy_reads_isolation_drill_rows():
     assert visible["backend"] == "postgres"
     assert visible["gate_g_complete"] is False
     assert any(r["run_id"] == "drill-run-a" for r in visible["runs"])
+
+
+def test_a_long_source_cut_at_a_quote_never_ends_its_sql_literal(monkeypatch):
+    """The source is the run's address (typed by a person): cut to 300 characters BEFORE its quotes are doubled, so a
+    cut can never leave a lone quote that closes the literal and lets the rest be read as SQL."""
+    from types import SimpleNamespace
+
+    from backend import pg_tenancy
+    sent = []
+    monkeypatch.setattr(pg_tenancy, "apply_migrations_psql", lambda **k: {})
+    monkeypatch.setattr(pg_tenancy, "run_psql", lambda sql, **k: sent.append(sql) or SimpleNamespace(
+        returncode=0, stdout="t1\n", stderr=""))
+    source = "a" * 299 + "', 'x'); DROP TABLE principals; --"
+    pg_tenancy.index_run_pg("r1", "t1", source=source, dsn="postgresql://fixture.test/db")
+    value = sent[0].split("VALUES (", 1)[1].split(", ")[2]
+    assert value == "'" + "a" * 299 + "'''" and "DROP TABLE" not in sent[0]

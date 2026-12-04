@@ -53,3 +53,10 @@ def test_watch_and_fast_modes_normalize_legacy_browser_flag():
                                     show_browser=not visible, llm_provider="none")
         server._validate(request, request.source)
         assert request.show_browser is visible
+
+
+@pytest.mark.parametrize("source", ["--recheck=x", "-h", "--scope=site"])
+def test_a_source_that_looks_like_an_option_is_refused_before_it_reaches_the_worker_command(source):
+    request = server.RunRequest(source=source, authorized=True, llm_provider="none")
+    with pytest.raises(server.HTTPException, match="cannot start with '-'"):
+        server._validate(request, request.source)

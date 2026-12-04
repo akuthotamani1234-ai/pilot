@@ -3553,6 +3553,8 @@ def _validate(req: RunRequest, source: str) -> None:
         req.show_browser = req.execution_mode == "watch"
     if not req.authorized:
         raise HTTPException(400, "Please confirm that you own this website or have written permission to test it.")
+    if source.startswith("-"):  # (it is handed to main.py as an argument: never read as one of its options)
+        raise HTTPException(400, "Enter a website URL, GitHub link or project folder (it cannot start with '-').")
     if req.environment not in ("test", "staging", "production"):
         raise HTTPException(400, "Environment must be test, staging or production.")
     if req.environment == "production" and not req.production_confirmed:
