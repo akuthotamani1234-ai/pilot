@@ -133,7 +133,17 @@ flowchart LR
 - **The run's budget is admitted by reservation**, in the same transaction, so simultaneous workers cannot together
   exceed it.
 - **Release** records measured or estimated usage, status, retries and rate-limit events.
-- **Expired reservations** of a crashed worker give their slot back.
+- **Expired reservations** of a crashed worker give their slot back, but **their estimate stays charged** to the run's
+  budget and the key's cap (3 Dec 2026). The worker may have crashed after the provider answered and billed, so the
+  conservative upper estimate (input plus every reserved output token) is kept. If the worker was only slow and
+  releases later, the usage the provider reported replaces the estimate. `usage()` reports it as
+  `expired_estimate_usd` (`test_phase7_ai_coordination.py::test_d2_…`).
+- **Accounting scope = the coordinator file.** It lives at `RUNS_DIR/.ai_coordination.sqlite` (or
+  `QPILOT_AI_COORD_DB`). Pointing `RUNS_DIR` at another folder starts a **new, empty ledger**: the key's cumulative
+  spend (`QPILOT_AI_CREDENTIAL_BUDGET_USD`) counts from zero there. To keep one cap across several installations or
+  data folders on the same computer, set `QPILOT_AI_COORD_DB` to the same local file in each (not a network share:
+  SQLite locking is not reliable there). It survives restarts (it is a file), and it is never
+  the provider's invoice.
 - **Readiness probes** go through it too.
 - **Pricing** is known, local or unknown. An unknown price is said not to be estimated.
 - **Cost report.** `cost.json` shows the usage basis and the coordinator's view, and states it is not the provider's

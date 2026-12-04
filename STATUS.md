@@ -15,6 +15,73 @@ Phases 1-8 of the scalable-execution programme are on `dev/scalable-execution` (
 Every phase passed the full suite. Verification here is local and simulated: no paid AI, device, live Jira or live
 site was used. [Architecture, validation, release blockers and the live validation plan](docs/SCALABLE_EXECUTION.md)
 
+## Remaining e-commerce gaps, cleanup and security (cloud, local fixtures) • 3 December 2026, second pass
+
+**Where it ran.** A Linux cloud checkout of `dev/scalable-execution`. **macOS and Windows were not verified.** No paid AI request, live website, live Jira or Confluence call, real payment, merge or deploy was made. `final` is unchanged at `1912223`.
+
+**Added** (details in [docs/ECOMMERCE_CAPABILITY_AUDIT.md](docs/ECOMMERCE_CAPABILITY_AUDIT.md)):
+
+- **Required product options.** Every "Add to cart" chooses a valid, available value first: selects, radios, swatches, checkboxes. It never picks a disabled or "out of stock" option, and never types into a free-text custom field. Each outcome is reported for what it is:
+
+  | Outcome | Meaning |
+  |---|---|
+  | Skipped: prerequisite | an option is required but none is offered |
+  | Passed (note) | the shop's own expected validation message |
+  | Failed | a real defect |
+  | Skipped | the product is unavailable |
+  | Skipped: unsupported | the option control is not supported |
+  | Blocked | the action is protected |
+
+  The 8 false "Nothing changed after clicking 'Add to cart'" failures on OrderShop are gone, because a size is now chosen first.
+- **Shop journeys**, generated from what the crawler found, with no site-specific code. They run only on test / staging environments, and each removes only what it added.
+  - **Empty cart:** run as a visitor. It is generated only when a visitor can see the product list.
+  - **Checkout abandonment:** the cart is kept and no order is created.
+  - **Wishlist:** price, count, no duplicates, move to cart, remove.
+  - **Product discount:** the struck-through price must agree everywhere it is shown, and a stated "-N%" must match it. No unstated pricing rule is assumed.
+  - **Guest checkout:** empty required boxes must be refused. A sandbox order is placed only when authorized.
+  - **Duplicate-order prevention:** opt-in `TEST_DUPLICATE_SUBMIT=1`, together with `TEST_PAYMENT=1`, on a shop you own. It resubmits the same checkout form once in the browser.
+- **AI budget:** the estimate of a crashed worker's expired reservation **stays charged** until its real usage is known. The ledger's scope is the `RUNS_DIR` (or `QPILOT_AI_COORD_DB`) file: same machine and same file only. Costs are estimates from list prices, never your provider's bill.
+- **Security fixes:**
+  - `pg_tenancy` cut a long source *after* escaping it, so a quote could be left open in the SQL. It now cuts the text first, then escapes it.
+  - The server refused no source starting with `-`, which could pass an option to `git`. Such a source is now refused.
+- **Cleanup:** removed two unused functions, `approvals.export_json` and `portfolio_capture.source_is_https`. No dependency was removed: all are used.
+
+**Evidence.** The kinds are kept separate. Never combine them.
+
+| Kind | What | Result |
+|---|---|---|
+| Real browser, local fixture (no AI) | `main.py` on OrderShop, clean | every shop journey passed; 0 failed cases |
+| Real browser, planted defects | 14 new defects (options, wishlist ×4, empty cart, abandonment ×2, validation, discount ×2, duplicate order, add ignored) | **14 of 14 caught.** 3 needed a fix first (see the audit) |
+| Real browser, older fixtures | DemoStore, ClassicShop accuracy suites | 4 false results from the new journeys were found by the full regression and fixed (see the audit) |
+| Mocked / deterministic AI | autonomous, requirement-based and hybrid strategy routing on a recorded OrderShop map | autonomous: every shop journey. Requirement-based: only the approved case. Hybrid: the approved case first, no unapproved case added |
+| Static security | ruff `S` rules, Bandit 1.9.4 (isolated environment) | 1 SQL-literal bug and 1 option injection fixed; the rest classified in the audit |
+| Paid AI, live site, real payment | none | NOT RUN |
+
+**Regression.** Full suite (563 test files), run on this branch's code in 10 resumable shards (`pytest -n 4`) because container restarts twice ended a single full run at 51–56%: **3029 passed, 0 failed, 48 skipped**. The first full run had found 8 failures; they are fixed (table above) and their files were re-run before this pass. Every skip needs something this cloud container does not have: Redis, Postgres or MinIO servers (17); a real Android device or emulator, or opt-in advanced browser/emulator UI runs (11); opt-in live OrangeHRM, `QPILOT_LIVE=1` (7); the optional `mcp` package (5); local immutable evidence, which is not in the source tree (3); Windows only, DPAPI and the npm entrypoint (3); opt-in live public API, `QPILOT_LIVE_API=1` (1); opt-in live Jira, `QPILOT_LIVE_JIRA=1` (1). These are mocked and local-fixture tests only; none is live, paid-AI or real-payment evidence.
+
+**Limitations.**
+- **Real AI** was not used for any strategy. Requirement-based and hybrid AI paths were tested with a deterministic stub only.
+- **Payment cancellation** on the provider's page is not implemented. Neither is wishlist persistence across sessions or devices.
+- **Script-only checkouts:** duplicate-order prevention is tested only where the order is sent by a form.
+- **Protected actions:** on a shop where removing a cart line is protected (no `CONFIRM_WRITES` / `ALLOW_ACTIONS`), the empty cart and abandonment journeys are **Blocked**, never forced.
+- **Payment safety gates** are unchanged.
+
+**Pull and start on a Mac** (not verified here):
+```bash
+cd ~/pilot-scalable && git fetch origin && git switch dev/scalable-execution && git pull --ff-only
+python3.13 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt && .venv/bin/python -m playwright install chromium
+RUNS_DIR=~/qpilot-dev/runs BASELINE_DIR=~/qpilot-dev/baseline WORKSPACE_DIR=~/qpilot-dev/ws UI_PORT=8001 .venv/bin/python -m backend.server
+```
+
+**Pull and start on Windows** (not verified here; PowerShell):
+```powershell
+cd $HOME\pilot-scalable; git fetch origin; git switch dev/scalable-execution; git pull --ff-only
+py -3.13 -m venv .venv; .venv\Scripts\python.exe -m pip install -r requirements-dev.txt; .venv\Scripts\python.exe -m playwright install chromium
+$env:RUNS_DIR="$HOME\qpilot-dev\runs"; $env:UI_PORT="8001"; .venv\Scripts\python.exe -m backend.server
+```
+
+The **$5 OpenAI plan** in the section below still applies unchanged. It is not run and needs your approval.
+
 ## E-commerce order lifecycle and AI credit readiness (cloud, local fixtures) • 3 December 2026
 
 **Where it ran.** A Linux cloud checkout of `dev/scalable-execution`. **macOS and Windows were not verified.** No paid AI request, live website, live Jira or Confluence, push, merge or deploy was made. `final` is unchanged at `1912223`.
@@ -63,10 +130,10 @@ site was used. [Architecture, validation, release blockers and the live validati
 - Studio smoke test on port 8001 with its own runs folder: the new fields render, with 0 console errors.
 
 **Known limitations found in this validation.**
-- **Existing per-product "Add to cart" check** (not changed here): it does not choose a **required** option such as a size. On OrderShop, whose size list is `required`, the hybrid run reported 8 false "Nothing changed after clicking 'Add to cart'" failures. The order journey and the product journey choose options and passed. This would also give false failures on real shops with required variants. Proposed fix: make that check choose options first, as the product journey does.
+- ~~**Existing per-product "Add to cart" check** did not choose a **required** option (8 false failures on OrderShop).~~ **Resolved** in the second pass: every add chooses a valid available option first (see the section above).
 - **Timing of the planted-defect matrix:** it ran before the price-parser fix. After the fix, the same scenarios ran as automated tests in the full regression (clean lifecycle, return, not authorized, the parametrized defects, multi-step checkout) and passed.
 - **Requirement-based order flows** need an AI to write the test from the approved case. That path was tested with fake AI responses only, never with a real model.
-- **The AI cost cap uses estimated list prices,** not your provider's bill. It is per installation (the ledger lives in `RUNS_DIR`). A reservation whose worker crashed expires and stops counting.
+- **The AI cost cap uses estimated list prices,** not your provider's bill. It is per installation (the ledger lives in `RUNS_DIR`). A reservation whose worker crashed expires, gives its slot back and **stays charged** at its upper estimate (second pass).
 
 **Controlled $5 OpenAI session** (not yet run; needs your approval):
 

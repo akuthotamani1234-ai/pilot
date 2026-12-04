@@ -230,6 +230,18 @@ cart, wishlist, orders …) and tests every feature it found: a test per feature
 option → cart → the cart lists it; orders → details) and site-wide checks. Pay / order / delete / save / log out are
 never clicked: they are listed as **Blocked**.
 
+Before every "Add to cart" (and "Add to wishlist") it chooses a valid, available value for each option the item needs
+(size, colour, swatches, required boxes and short custom text). A sold-out item, a control it cannot fill (e.g. a file
+upload) or a required control it does not recognise is reported as **skipped with that reason**, never as a defect; a
+website that asks for an option that *was* chosen, or a cart line that shows another size, fails the test.
+
+**Shop journeys** (only on `test` / `staging`, generated from discovery, no AI needed): the checkout and order
+lifecycle, an empty cart (as a visitor), leaving the checkout (cart kept, no order created), the wishlist (save, no
+duplicates, count, price, move to cart, remove), a product on sale (the struck price, a stated "-20 %", the same price
+in the cart and checkout) and a guest checkout. Each one removes what it added. Test orders are placed only on staging
+with `ALLOW_ACTIONS=pay`, `TEST_PAYMENT=1` and a payment sandbox you control; otherwise the journeys stop at the order
+button. Verified so far on the local test shop `tests/order_shop.py` only ([audit](docs/ECOMMERCE_CAPABILITY_AUDIT.md)).
+
 ### Environments
 - `test` (default) and `production` never send anything: forms are filled and submitted through a write guard that
   stops the request in the browser, so a form is judged by what it would send.
@@ -371,6 +383,10 @@ Every AI call is logged with its tokens (`runs/<run>/llm_usage.jsonl`); `cost.js
 - Prices are estimates from public list prices, per 1M tokens. Set your own with `LLM_PRICE_INPUT_PER_M` /
   `LLM_PRICE_OUTPUT_PER_M`.
 - Example: on Nov 2, 2026 a run on a small public shop with OpenAI `gpt-4o-mini` cost $0.0062 (9 AI calls).
+- **Limits:** `LLM_BUDGET_USD` per run, and `QPILOT_AI_CREDENTIAL_BUDGET_USD` for one key's total across all runs
+  of this installation. Both are enforced before each call, across parallel runs. A call whose worker crashed stays
+  charged at its upper estimate. The ledger is `RUNS_DIR/.ai_coordination.sqlite`: a different `RUNS_DIR` starts a new
+  ledger from $0. These are Qpilot's estimates, never your provider's bill: check the provider's usage page too.
 
 ## 8. Safety rules
 - Only test sites you own or may test (confirmed before every test). Only the website's own host is opened
@@ -383,6 +399,9 @@ Every AI call is logged with its tokens (`runs/<run>/llm_usage.jsonl`); `cost.js
 - The web UI only answers on this PC (127.0.0.1 / localhost), and every change needs a header that other websites
   can't send, so another website can't start, stop or delete tests.
 - Testing GitHub code runs that code on your PC, so only use repos you trust.
+- Test orders: only with a payment sandbox you control (its official test cards; any other card-like number is
+  refused). A test may cancel or return only the order it placed itself. `TEST_DUPLICATE_SUBMIT=1` re-sends an order
+  form on purpose: use it on your own test shop only.
 - Big public sites (Amazon, etc.) block bots. Use your own, staging or practice sites.
 
 ## 9. Deploy to another PC

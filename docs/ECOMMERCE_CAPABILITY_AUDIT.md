@@ -48,16 +48,16 @@ Everything listed below is **generic engine code**. Each website-specific result
 | Sorting | VERIFIED (LOCAL) | `script_generator._sort_rule`, `_in_order` | ClassicShop planted sort bug is caught | |
 | Pagination | VERIFIED (LOCAL) | `features.py` 'pagination' | DemoStore | |
 | Infinite scroll | PARTIAL | `discovery.py` scroll-to-load | DemoStore `/deals` | Discovered; no dedicated assertion. |
-| Availability and stock | PARTIAL | `script_generator.ERROR` ('out of stock' fails an add) | | No stock-count check. |
+| Availability and stock | PARTIAL | `script_generator.ERROR` ('out of stock' fails an add); `_choose_options` skips disabled / sold-out values | `test_product_options.py` (every size sold out → "unavailable product", not a defect) | No stock-count check. |
 
 ### Product details
 
 | Functionality | Status | Source | Tests / evidence | Limits |
 |---|---|---|---|---|
 | Name and price consistency (list → page → cart) | VERIFIED (LOCAL) | `_journey_test('product')`, `order_journey` | ClassicShop, OrderShop | |
-| Variants (size, colour) | VERIFIED (LOCAL) | `_choose_options`, `features.OPTION_HINT` | OrderShop size, ClassicShop option | Picks a valid value. A combination matrix is not tested. |
+| Required options before Add to Cart (size, colour, swatches, required boxes, custom text, quantity) | VERIFIED (LOCAL) | `script_generator` `_choose_options`, `_options_ready`, `_add_refused`, `_variant_shown` (used by the per-product check, the feature check, the product, order and shop journeys) | `test_product_options.py` (13, real Chromium); OrderShop: the 8 former false failures pass; planted `variant`, `size_ignored`, `add_ignored` are caught | Picks the first available value. A combination matrix is not tested. Outcomes kept apart: unavailable product, unsupported control, missing prerequisite (skipped, with the reason) vs. defect (failed). |
 | Quantity | VERIFIED (LOCAL) | `site_feature_cases` (2 and −1), `_one_more` | ClassicShop, OrderShop | |
-| Discount display on the product | NOT IMPLEMENTED | | | Only cart and checkout discounts are checked. |
+| Product discount (struck price, stated %, same price in cart and checkout) | VERIFIED (LOCAL) | `order_journey._discount_journey`, `_price_now` | OrderShop Summit Tent 200.00 → 160.00 "-20%"; planted `sale_price`, `sale_badge` are caught | Skipped as not applicable when no price is struck through. Only a rate the website states is checked (to 0.6 %); no pricing rule is assumed. |
 | Images | VERIFIED (LOCAL) | `site_script` ("pictures load") | All fixtures | |
 | Reviews, ratings, related products | PARTIAL | Generic tabs and links only | | No review-specific assertions. |
 
@@ -66,7 +66,7 @@ Everything listed below is **generic engine code**. Each website-specific result
 | Functionality | Status | Source | Tests / evidence | Limits |
 |---|---|---|---|---|
 | Add to wishlist | VERIFIED (LOCAL) | `features.py` 'wishlist', `site_feature_cases` | DemoStore planted wishlist bug is caught | |
-| Remove, duplicates, move to cart, persistence | NOT IMPLEMENTED | | | Remaining work (W-1). |
+| Remove, duplicates, move to cart, count, price | VERIFIED (LOCAL) | `order_journey._wishlist_journey`; conftest `_wishlist_line_remove` (Remove allowed only on a wishlist page, only in the shop-journey file) | OrderShop; planted `wish_dup`, `wish_price`, `wish_remove`, `wish_move` are caught | Uses a product not already in the wishlist and removes only its own line. Persistence across sessions / devices is not tested. |
 
 ### Cart
 
@@ -76,7 +76,7 @@ Everything listed below is **generic engine code**. Each website-specific result
 | Line total = quantity × unit price | VERIFIED (LOCAL) | `order_journey`, `_total_follows` | ClassicShop planted cart-total bug; OrderShop `cart_total` bug | |
 | Subtotal = sum of lines | VERIFIED (LOCAL) | `order_journey` | OrderShop | |
 | Coupon and discount | VERIFIED (LOCAL) | `order_journey` (owner-given `TEST_COUPON` only) | OrderShop SAVE10 | Without a test coupon it is reported as not tested, never guessed. |
-| Empty cart | PARTIAL | | | No dedicated empty-cart assertion. |
+| Empty cart (message, total, badge, checkout, removing the last line) | VERIFIED (LOCAL) | `order_journey._empty_cart_journey` (as a visitor: a fresh cart) | OrderShop; planted `empty_badge` is caught | A cart that needs an account is skipped: the test account's cart is never emptied. |
 | Multiple products | VERIFIED (LOCAL) | `order_journey` sums every line | OrderShop (discovery left a second item) | |
 
 ### Checkout
@@ -87,8 +87,8 @@ Everything listed below is **generic engine code**. Each website-specific result
 | Shipping methods and charges | VERIFIED (LOCAL) | `order_journey._shipping_choice` (charge must appear in the summary) | OrderShop | |
 | Order summary arithmetic (subtotal − discount + shipping + tax = total) | VERIFIED (LOCAL) | `WorkflowContext.arithmetic` (Decimal, to the cent) | OrderShop `total` bug is caught | |
 | Tax rate | VERIFIED (LOCAL) when a rate is declared | `order_journey` (`TEST_TAX_RATE`, optionally `TEST_TAX_ON_SHIPPING`) | OrderShop `tax` bug is caught | Without a declared rate only the arithmetic is checked, and the report says so. |
-| Guest checkout | PARTIAL | `order_journey` notes when checkout asks for a login | | |
-| Checkout cancellation (leaving it) | NOT IMPLEMENTED | | | |
+| Guest checkout (offered, required-field validation, shipping / billing, test order, confirmation) | VERIFIED (LOCAL) | `order_journey._guest_journey` | OrderShop; planted `no_validation` is caught | The guest test order stays placed (a visitor has no page to cancel it). Without authorization it stops at the order button. |
+| Checkout abandonment (leave, come back, cart kept, no order) | VERIFIED (LOCAL) | `order_journey._abandon_journey` | OrderShop; planted `abandon_cart`, `abandon_order` are caught | "No order created" needs a reachable order history; otherwise the report says it was not checked. |
 
 ### Payment
 
@@ -97,7 +97,8 @@ Everything listed below is **generic engine code**. Each website-specific result
 | Sandbox success | VERIFIED (LOCAL) | `payment_sandbox.py`, `order_journey._sandbox_card` | OrderShop (Stripe test card) | Only official test instruments. Any other card-like number is refused in every mode (conftest). |
 | Sandbox failure (declined card places no order) | VERIFIED (LOCAL) | `order_journey` | OrderShop: one `/order` request is declined, then exactly one order is placed | |
 | Live payment pages | Protected | conftest `_payment_target`, `SANDBOX_HOSTS` | `test_payment_sandbox.py` | |
-| Payment cancellation, duplicate-payment prevention | NOT IMPLEMENTED | | | Remaining work (W-3). |
+| Duplicate order prevention (one checkout = one order; the same order form sent again) | VERIFIED (LOCAL) | `order_journey._order_journey` (new orders in the history must be exactly the one placed); opt-in `TEST_DUPLICATE_SUBMIT` re-sends the order form once from the browser | OrderShop; planted `double_order` is caught | The re-send is off by default and only acts in demo / sandbox mode: for your own test shop only. A form-less (script-only) checkout is reported as not tested. |
+| Payment cancellation (cancelling on the provider's page) | NOT IMPLEMENTED | | | Remaining work. |
 
 ### Order management
 
@@ -136,10 +137,10 @@ Everything listed below is **generic engine code**. Each website-specific result
 
 | Strategy | Multi-step business workflows | Evidence |
 |---|---|---|
-| Autonomous (rules) | **Yes.** The order journey is generated from discovery alone on test and staging. It places a test order only when authorized. | OrderShop runs, real browser, no AI. |
+| Autonomous (rules) | **Yes.** The order journey and the shop journeys (empty cart, abandonment, wishlist, discount, guest checkout) are generated from discovery alone on test and staging. Test orders are placed only when authorized. | OrderShop runs, real browser, no AI. `test_shop_journey_strategies.py` (every journey generated; none on production). |
 | Autonomous (AI) | The AI designs long journeys (`test_design.txt`). Its prompt forbids completing a purchase; the deterministic order journey covers that. | Mocked only. |
-| Requirement-based | The AI writes each approved case (`my_test_cases`, `script_generator._llm_flows`). Checkout may be finished in demo or sandbox mode. **New:** the AI is given `WorkflowContext` / `amounts` / `order_id` / `statuses` to carry and compare values across pages. The built-in order journey is not added (by design). | Existing tests with stub AI, `test_payment_sandbox.py`. Real browser on OrderShop without AI: the approved case was **Blocked: no AI**, with no order placed. Real AI on an order flow: **not run**. Recorded earlier: SauceDemo QPL cases (27 Nov). |
-| Hybrid | Approved cases first, never cut (`requirement_tests.hybrid_suite`), then the exploratory suite, which includes the order journey. | `test_phase2_approved_case_preservation.py`. Real browser on OrderShop (no AI): the order journey **passed** (one order, cancelled, refund = total). The approved case was Blocked: no AI. |
+| Requirement-based | The AI writes each approved case (`my_test_cases`, `script_generator._llm_flows`). Checkout may be finished in demo or sandbox mode. **New:** the AI is given `WorkflowContext` / `amounts` / `order_id` / `statuses` to carry and compare values across pages. The built-in order and shop journeys are not added (by design): only the approved cases run. | `test_shop_journey_strategies.py`: a deterministic stub AI; requirement-only gives exactly the approved case, its steps and assertion kept, no shop journey. | Existing tests with stub AI, `test_payment_sandbox.py`. Real browser on OrderShop without AI: the approved case was **Blocked: no AI**, with no order placed. Real AI on an order flow: **not run**. Recorded earlier: SauceDemo QPL cases (27 Nov). |
+| Hybrid | Approved cases first, never cut (`requirement_tests.hybrid_suite`), then the exploratory suite, which includes the order and shop journeys (never marked as approved). `test_shop_journey_strategies.py` (stub AI). | `test_phase2_approved_case_preservation.py`. Real browser on OrderShop (no AI): the order journey **passed** (one order, cancelled, refund = total). The approved case was Blocked: no AI. |
 
 ## Real-browser runs on OrderShop (rules only, no AI)
 
@@ -197,13 +198,45 @@ The fixture's request log shows two `/order` posts (the declined one, then the s
 7. **AI-written tests** get the workflow-context helpers injected (`_with_said`), plus a prompt rule on how to use them.
 8. **`tests/order_shop.py`**, **`tests/test_order_journey.py`**, **`tests/test_ai_credential_budget.py`**.
 
+## Shop journeys and required options (3 December 2026, second pass)
+
+Real Chromium, the whole tester (`main.py`, rules only, no AI) on `tests/order_shop.py`, settings as above.
+
+| Variant | Expected | Result | What was reported |
+|---|---|---|---|
+| Clean | every journey passes, no false failure | **Passed**: order, empty cart, abandonment, wishlist, discount, guest; 0 failed cases in the run (the 8 former "Nothing changed after clicking 'Add to cart'" failures are gone: a valid size is chosen first) | one account order (cancelled) and one guest order |
+| `variant` | fail | **Failed** (product, order) | "Size S was chosen, the cart line shows L" |
+| `size_ignored` | fail | **Failed** (product, order, empty cart, abandon, guest, per-product checks) | "Size: S was chosen, yet the website says 'Please choose a size.'" |
+| `add_ignored` | fail | **Failed** (every journey that adds) | "The cart does not list 'Canvas Backpack' after adding it" |
+| `wish_dup` | fail | **Failed** (wishlist) | "Saving 'Trail Water Bottle' twice lists it 2 times in the wishlist" |
+| `wish_price` | fail | **Failed** (wishlist) | "The wishlist shows 'Trail Water Bottle' for 13.50, the product list showed 12.50" |
+| `wish_remove` | fail | **Failed** (wishlist) | "After 'Remove' the wishlist still lists 'Trail Water Bottle'" |
+| `wish_move` | fail | **Failed** (wishlist), after a fix | "After moving 'Camping Lantern' from the wishlist the cart does not list it". First run: **missed**, because the product was already in the cart. The journey now prefers a product in neither list and also checks the cart's item count goes up by one ("Moving 'Trail Water Bottle' to the cart changed its item count 5 -> 5" when the product was already there). |
+| `empty_badge` | fail | **Failed** (empty cart) | "The cart badge still shows 1 for an empty cart" |
+| `abandon_cart` | fail | **Failed** (abandon) | "After leaving the checkout the cart no longer lists 'Canvas Backpack'" |
+| `abandon_order` | fail | **Failed** (abandon, order) | "Leaving the checkout created order(s) ['OS-7007', 'OS-7006'] although no order was placed" |
+| `no_validation` | fail | **Failed** (guest), after a fixture fix | "A guest order was placed with the required boxes EMPTY". First run: the fixture still marked Country and the card boxes `required`, so the browser refused the form. |
+| `sale_price` | fail | **Failed** (discount) | "unit_price: the cart line shows 200.00, the product list (current price) showed 160.00" |
+| `sale_badge` | fail | **Failed** (discount) | "'Summit Tent' says -25%, but 200.00 -> 160.00 is 20.0% off" |
+| `double_order` + `TEST_DUPLICATE_SUBMIT=1` | fail | **Failed** (order), after a fixture fix | "Submitting the same checkout again placed another order: the history now shows ['OS-7002', 'OS-7001'] (duplicate order)". First run: the fixture's planted bug needed a non-empty cart, so it never placed the duplicate. |
+
+14 of 14 new planted defects are caught; 3 needed a fix first (one journey weakness, two fixture gaps), stated above. The same scenarios run as automated tests (`tests/test_order_journey.py::test_every_shop_journey_passes…`, `::test_each_planted_shop_defect_fails_its_journey`). Required-option handling also has 13 focused real-browser tests (`tests/test_product_options.py`).
+
+**Found by the full regression and fixed (false results on the older fixtures, none on OrderShop).**
+
+| Where | What went wrong | Fix |
+|---|---|---|
+| OrderShop, full suite | Wishlist **Skipped** on every run: earlier tests had put every product in the cart, and the journey avoided cart products | it now prefers a product in neither list, falls back to one only in the cart, and checks the move by the cart's item count |
+| DemoStore (product list needs an account) | Empty cart and guest checkout **Failed** (a visitor is sent to sign in, the search box never appears) | visitor journeys are generated only when the crawler saw the product list as a visitor; at run time a visitor journey that is sent to sign in is **Skipped: not testable as a visitor** |
+| ClassicShop | Empty cart **Failed**: "has no Remove control" - the link reads "🗑 Remove" | controls are matched by their words after a leading icon, or by `aria-label` / `title`. The click is then correctly **Blocked** as a protected (delete) action unless `CONFIRM_WRITES` / `ALLOW_ACTIONS` allow it |
+| DemoStore | Wishlist **Failed**: "does not list 'Green Pear 2'" - its wishlist is a plain list of names with no buttons | a plain list's own items are read when no row has controls. The DemoStore fixture now saves a product once (it appended it again on every click; its truth file never treated that as a planted bug). Its wishlist has no Remove control either: that is now a note ("removing was not tested"), and an empty cart whose line has no Remove control is **Skipped**, never Failed - a Remove that exists and does not work still fails (`wish_remove`) |
+
+**Cleanup behaviour.** Each journey removes only the cart / wishlist lines it created (a line already there before is left alone). Two orders are left on a run that may place orders: the guest order (a visitor cannot cancel it) and, with a duplicate-order defect, the extra order (the journey fails before cancelling).
+
 ## Remaining work (not done)
 
-- **W-1 Wishlist lifecycle:** remove, duplicate, move to cart, persistence.
-- **W-2 Guest vs. account checkout as two journeys.** Leaving checkout (cancellation).
-- **W-3 Payment cancellation and duplicate-submit prevention:** clicking "Place order" twice must give one order.
-- **W-4 Discount display on product pages.** Empty-cart assertion.
-- **W-6 Required options in the per-product "Add to cart" check.** The existing check (not changed here) does not choose a required size or colour first. On OrderShop it gave 8 false "Nothing changed" failures in the hybrid run. The product and order journeys choose options and are not affected.
+- **Done in the second pass (3 Dec 2026):** W-1 wishlist (except persistence across sessions), W-2 guest checkout and checkout abandonment, W-3 duplicate-order prevention, W-4 product discount and empty cart, W-6 required options. See the section above.
+- **Still open:** payment cancellation on the provider's page; wishlist persistence across sessions / devices; a variant combination matrix; stock counts; a form-less (script-only) checkout for the duplicate-order check.
 - **Fixed during validation:** the price parser read a number written before a price (`Item 141 $12.00`, `- 1 $18.50`) as the price. This caused 3 false failures on DemoStore and ClassicShop in the first full regression. It now has regression tests.
 - **W-5 Orchestration proposals P1–P4** (`docs/ORCHESTRATION_DESIGN.md`). These need your approval.
 - **Live validation on public sites.** Each needs separate approval: SauceDemo, Demoblaze, nopCommerce, OrangeHRM.

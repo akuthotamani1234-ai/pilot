@@ -169,3 +169,20 @@ As in plan 8, plus a WKWebView context (`isInspectable` / a debug build). At lea
 | Mandatory assertions | Not applicable at import stage. Draft cases cite the source page section. |
 | Estimated AI | Analysis ≈ $0.01–0.03 per page. |
 | Acceptance | Re-sync of an unchanged page creates no new version. A changed page marks dependent cases "needs revalidation". |
+
+## 12. Shop journeys on a shop you own (staging)
+
+Verified so far **only on the local fixture** `tests/order_shop.py` (real Chromium, rules only, no AI). Not run on any external website.
+
+| Item | Plan |
+|---|---|
+| Target | A **staging copy of a shop you own**, with a payment sandbox you control (e.g. Stripe test mode). Not a public demo, not production. |
+| Credentials | One test account, entered in the Studio. Its cart, wishlist and orders are changed. |
+| Settings | Environment `staging`; `ALLOW_ACTIONS=pay`, `TEST_PAYMENT=1` and the sandbox only if test orders may be placed; `TEST_COUPON` / `TEST_TAX_RATE` only if you made / know them. |
+| Journeys generated | Order lifecycle, empty cart (as a visitor), checkout abandonment, wishlist (only when a wishlist button and page are found), product discount (skipped as not applicable when no price is struck through), guest checkout. Product options (size, colour, required boxes) are chosen before every add. |
+| Orders placed | With placing authorized: the order journey's order (cancelled afterwards when the shop offers cancellation) and **one guest order that stays placed** (a visitor has no page to cancel it). Without authorization: none; both stop at the order button. |
+| Duplicate submission | `TEST_DUPLICATE_SUBMIT=1` re-sends the placed order's form once and expects no second order. **Never on a website you do not control**: on a shop with the defect it places a second real order. Off by default. |
+| Safety | No real card, only the sandbox's official test cards. Each journey removes the cart / wishlist lines it added. Workers as usual: cart journeys run one after another (`cart` xdist group). |
+| Mandatory assertions | Option chosen and kept in the cart line; empty cart message, total 0, badge 0, no checkout; cart kept and no order after leaving the checkout; wishlist identity, price, count, no duplicate, move, remove; sale price equal on list, page, cart and checkout, stated % matches; empty guest checkout refused; one checkout = one order. |
+| Estimated AI | $0 (rules only). |
+| Acceptance | Every journey Passed, Failed with evidence, or Skipped with a stated reason (not applicable / unavailable product / unsupported control / missing prerequisite). Your sandbox dashboard shows only the expected test payments. |
