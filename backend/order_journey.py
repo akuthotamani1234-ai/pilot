@@ -86,7 +86,10 @@ def _control(page, rx, scope=None):
             el = loc.nth(n)
             try:
                 said = (el.inner_text() if sel != 'input[type=submit]' else el.get_attribute('value')) or ''
-                if el.is_visible() and rx.search(said.strip()):
+                said = _re.sub(r'^[^\w×✕]+', '', said.strip())  # (an icon before the words: '🗑 Remove')
+                if not said:
+                    said = (el.get_attribute('aria-label') or el.get_attribute('title') or '').strip()
+                if el.is_visible() and rx.search(said):
                     return el
             except Exception:
                 continue
@@ -207,6 +210,16 @@ def _row_status(text):
     return m.group(1).title() if m else None
 
 
+FORM_SNAP_JS = """b => { const f = b.form || b.closest('form'); if (!f) return null;
+  return {action: f.action, method: (f.getAttribute('method') || 'get').toLowerCase(),
+          fields: [...new FormData(f, b.name ? b : undefined)].filter(([k, v]) => typeof v === 'string')}; }"""
+RESUBMIT_JS = """s => { const f = document.createElement('form'); f.action = s.action; f.method = s.method;
+  for (const [k, v] of s.fields) { const i = document.createElement('input'); i.type = 'hidden'; i.name = k;
+    i.value = v; f.appendChild(i); }
+  document.body.appendChild(f); f.submit(); }"""
+_PLACED = {}  # the order form as it was sent (fields, address) - for the opt-in duplicate-submission check
+
+
 def _place(page, card, ship_label, what):
     """Fill the checkout with this card, keep the chosen shipping method, press the order button."""
     place, form = _checkout_form(page)
@@ -214,6 +227,10 @@ def _place(page, card, ship_label, what):
         _shipping_choice(page, form)
         place, form = _checkout_form(page)
     _fill_checkout(page, form, card)
+    try:
+        _PLACED['form'] = place.evaluate(FORM_SNAP_JS)
+    except Exception:
+        _PLACED['form'] = None
     said = _messages(page)
     _leaving(page)
     place.click(timeout=10000)
@@ -224,6 +241,8 @@ def _place(page, card, ship_label, what):
 
 def _order_journey(page, console_errors, J):
     ctx = WorkflowContext()
+    placing = CHECKOUT_MODE in ('demo', 'sandbox')
+    history0 = _history_ids(page, J.get('orders_url')) if placing else None  # (to count the orders placed)
     page.goto(J['url'])
     _settle(page)
     errors_before = len(console_errors)
@@ -239,7 +258,9 @@ def _order_journey(page, console_errors, J):
     assert names, 'The product list shows no items'
     pick = next((n for n, x in enumerate(names) if J.get('word') and J['word'].lower() in x.lower()), 0)
     picked = names[pick]
-    ctx.capture('unit_price', parse_money(found['cards'][pick]), 'the product list')
+    listed_now, _listed_was = _price_now(page.locator(f'[data-qa-item="{pick}"]').first)  # (never a struck old price)
+    ctx.capture('unit_price', listed_now if listed_now is not None else parse_money(found['cards'][pick]),
+                'the product list')
     page.locator(f'[data-qa-item="{pick}"]').first.click(timeout=10000)
     _settle(page)
     shown = _product_name(page, picked)
@@ -252,10 +273,12 @@ def _order_journey(page, console_errors, J):
     if chosen:
         ctx.capture('variant', ', '.join(chosen), 'the product page')
     _step_ok(f"product '{shown}' at {ctx.get('unit_price')}" + (f" ({', '.join(chosen)})" if chosen else ''))
+    _options_ready(page, J['add'], f"'{shown}'")
     said = _messages(page)
     page.locator(J['add']).first.click(timeout=5000)
     page.wait_for_timeout(800)
     _settle(page)
+    _add_refused(page, said, f"Adding '{shown}' to the cart")
     _judge(page, said, f"Adding '{shown}' to the cart", J.get('guest'))
     # 2) the cart: its line, quantity + 1, the line total and the subtotal follow
     _leaving(page)
@@ -270,6 +293,9 @@ def _order_journey(page, console_errors, J):
     unit = _line_unit(row)
     ok, msg = ctx.compare('unit_price', unit, 'the cart line')
     assert _ctx_step(ok, msg), msg
+    if chosen:  # the variant it was added with: a cart line showing ANOTHER value of that option is wrong
+        same, why = _variant_shown(row.inner_text(), chosen)
+        assert _ctx_step(same, why or f"the cart line keeps {', '.join(chosen)}"), why
     if _one_more(row):
         page.wait_for_timeout(800)
         _settle(page)
@@ -394,6 +420,7 @@ def _order_journey(page, console_errors, J):
     card = _sandbox_card('ok') if has_card else None
     assert card or not has_card, 'The checkout asks for a card, but no sandbox test card is authorized for this run'
     _place(page, card, ship_label, 'ok')
+    sent = _PLACED.get('form')
     text = _text(page)
     assert DONE_RX.search(text), 'After placing the test order no confirmation is shown: ' + text[:300]
     oid = order_id(text)
@@ -427,6 +454,27 @@ def _order_journey(page, console_errors, J):
     assert not _logged_out(page), 'The order history asks to sign in again'
     rows = _rows_with(page, oid)
     assert rows.count(), f"The order history does not list order {oid}"
+    if history0 is not None:
+        new = _new_orders(history0, _history_ids(page, page.url) or [])
+        assert new.count(oid) <= 1, f'The order history lists order {oid} {new.count(oid)} times'
+        assert new == [oid], f'One checkout should place ONE order; the order history shows new order(s) {new}'
+        _step_ok(f'exactly one new order ({oid}) appeared in the order history')
+        if SETTINGS.get('duplicate_submit') and sent:
+            # (the owner allowed it for this run: the SAME order form - every value as it was sent - submitted once
+            # more from the browser, as a double click or a resubmit after 'Back' would)
+            _leaving(page)
+            page.evaluate(RESUBMIT_JS, sent)
+            page.wait_for_timeout(1000)
+            _settle(page)
+            again = _new_orders(history0, _history_ids(page, J.get('orders_url') or page.url) or [])
+            for extra in again:
+                pytest.qa_own_order(extra)
+            assert again == [oid], (f'Submitting the same checkout again placed another order: the history now shows '
+                                    f'{again} (duplicate order)')
+            _step_ok('submitting the same checkout again placed no second order')
+        elif SETTINGS.get('duplicate_submit'):
+            _note('the order is not sent by a form: duplicate submission was not tested')
+        rows = _rows_with(page, oid)
     row_text = rows.first.inner_text()
     row_total = parse_money(row_text, last=True)
     ok, msg = ctx.compare('total', row_total, 'the order history')
@@ -505,16 +553,527 @@ def _order_journey(page, console_errors, J):
     print('[qa-context] ' + ctx.as_json())
     _no_new_errors(console_errors, errors_before, 'The order journey')
     return ctx
+
+
+# ------------------------------------------------------------------ shared steps of the other shop journeys
+STRUCK = ('del, s, strike, [class*=was i], [class*=old-price i], [class*=original i], [class*=regular-price i], '
+          '[class*=compare i], [class*=strike i], [style*=line-through]')
+NOW_PRICE_JS = """(e, struck) => { let n = e; for (let k = 0; k < 4 && n.parentElement; k++) {
+    if (/\\d/.test(n.innerText || '') && n.querySelector('*') && /[$€£¥₹]|\\d[.,]\\d\\d/.test(n.innerText)) break;
+    n = n.parentElement; }
+  const c = n.cloneNode(true); const was = [...c.querySelectorAll(struck)].map(x => x.innerText);
+  c.querySelectorAll(struck).forEach(x => x.remove());
+  return [c.innerText || c.textContent || '', was.join(' | ')]; }"""
+OFF_RX = _re.compile(r'(?:-\s*|save\s+|)(\d{1,2}(?:[.,]\d)?)\s*%\s*(?:off)?', _re.I)
+EMPTY_RX = _re.compile(r'(cart|basket|bag|trolley) is (currently )?empty|no (items|products) in (your|the) (cart|basket|bag)|'
+                       r'nothing in (your|the) (cart|basket|bag)|empty (cart|basket|bag)|wish ?list is empty', _re.I)
+REMOVE_CTL = _re.compile(r'^\s*(remove|delete|×|✕|x)(\s+(item|from (my )?(cart|basket|bag|wish ?list|favou?rites)))?\s*$', _re.I)
+MOVE_CTL = _re.compile(r'^\s*(move|add) to (cart|basket|bag)\s*$', _re.I)
+WISH_LINK = _re.compile(r'^\s*(my )?(wish ?list|favou?rites|saved items)\b', _re.I)
+ID_LINK = _re.compile(r'^#?\s*(?=[A-Z0-9-]*\d)[A-Z0-9][A-Z0-9-]{2,30}$', _re.I)
+
+
+def _price_now(loc):
+    """(current price, struck 'was' price) of a product card / page: an old price struck through is never the price."""
+    try:
+        now, was = loc.evaluate(NOW_PRICE_JS, STRUCK)
+    except Exception:
+        return None, None
+    return parse_money(now), parse_money(was)
+
+
+def _count_in(loc):
+    """The number a badge / menu link shows ('Cart (3)', 'Wishlist 2'): None when it shows none."""
+    try:
+        m = _re.search(r'\d+', loc.inner_text() or '')
+    except Exception:
+        return None
+    return int(m.group(0)) if m else None
+
+
+def _open_product(page, J, prefer=None, avoid=''):
+    """Open a product from the list (the one whose card matches `prefer`, else the search word's, else the first -
+    never one whose name is in `avoid`, e.g. already in the wishlist): (its name, its current price, its struck price)."""
+    page.goto(J['url'])
+    _settle(page)
+    if J.get('guest') and _logged_out(page):  # (a visitor's journey on a shop whose product list needs an account)
+        pytest.skip('not testable as a visitor: the product list needs an account')
+    if J.get('search') and prefer is None and not avoid:
+        box = page.locator(J['search']).first
+        box.fill(J['word'])
+        _submit_search(page, box)
+        page.wait_for_timeout(800)
+        _settle(page)
+    found = _listed(page, hints=J.get('hints'))
+    names = found.get('names') or []
+    assert names, 'The product list shows no items'
+    pick = 0
+    if prefer is not None:
+        pick = prefer
+    elif avoid:  # (one text, or several in order of preference: the first one that leaves a product wins)
+        free = []
+        for text in ([avoid] if isinstance(avoid, str) else avoid):
+            free = [n for n, x in enumerate(names) if x.strip() and x.strip().lower()[:40] not in text.lower()]
+            if free:
+                break
+        if not free:
+            pytest.skip('not testable here: every listed product is already in the wishlist')
+        pick = free[0]
+    elif J.get('word'):
+        pick = next((n for n, x in enumerate(names) if J['word'].lower() in x.lower()), 0)
+    item = page.locator(f'[data-qa-item="{pick}"]').first
+    now, was = _price_now(item)
+    if now is None:
+        now = parse_money(found['cards'][pick])
+    item.click(timeout=10000)
+    _settle(page)
+    shown = _product_name(page, names[pick])
+    assert _same_name(names[pick], shown), f"'{names[pick]}' was clicked, its page shows '{shown}'"
+    return shown, now, was
+
+
+def _add_current(page, J, shown):
+    """Choose its options (size, colour ...) and add it; a refused add fails with the website's words."""
+    chosen = _choose_options(page, J['add'])
+    _options_ready(page, J['add'], f"'{shown}'")
+    said = _messages(page)
+    page.locator(J['add']).first.click(timeout=5000)
+    page.wait_for_timeout(800)
+    _settle(page)
+    _add_refused(page, said, f"Adding '{shown}' to the cart")
+    _judge(page, said, f"Adding '{shown}' to the cart", J.get('guest'))
+    return chosen
+
+
+def _open_cart(page, J):
+    _leaving(page)
+    if J.get('cart_url'):
+        page.goto(J['cart_url'])
+    else:
+        page.locator(J['cart']).first.click(timeout=10000)
+    _arrived(page)
+    _settle(page)
+
+
+def _remove_line(page, J, name):
+    """Take the line of `name` out of the cart again (the line this journey added)."""
+    row = _cart_row(page, name[:40])
+    if row is None:
+        return False
+    ctl = _control(page, REMOVE_CTL, row)
+    if ctl is None:
+        return False
+    _leaving(page)
+    ctl.click(timeout=5000)
+    page.wait_for_timeout(800)
+    _settle(page)
+    return True
+
+
+def _history_ids(page, url):
+    """The order numbers an order history lists (each link whose words are an order number), in page order."""
+    if not url:
+        return None
+    page.goto(url)
+    _settle(page)
+    if _logged_out(page):
+        return None
+    ids = []
+    for a in page.locator('main a, table a, [role=row] a, li a').all()[:400]:
+        try:
+            t = (a.inner_text() or '').strip().lstrip('#').strip()
+            if ID_LINK.fullmatch(t) and not _re.fullmatch(r'(19|20)\d{2}', t):
+                ids.append(t)
+        except Exception:
+            continue
+    return ids
+
+
+def _new_orders(before, after):
+    """The order numbers that appeared (a number listed twice counts twice)."""
+    left = list(before)
+    out = []
+    for x in after:
+        if x in left:
+            left.remove(x)
+        else:
+            out.append(x)
+    return out
+
+
+# ------------------------------------------------------------------ empty cart
+def _empty_cart_journey(page, console_errors, J):
+    """Add one product, remove that line again: the cart then says it is empty, shows no total (or 0), its badge 0,
+    and offers no way to check out an empty cart. As a visitor (pytest.mark.guest): a fresh cart nobody else uses -
+    the test account's cart is never emptied."""
+    errors_before = len(console_errors)
+    _open_cart(page, J)
+    if _logged_out(page):
+        pytest.skip("not testable as a visitor: the cart needs an account (the test account's cart is never emptied)")
+    if page.locator(ROW).filter(has=page.locator(QTY_BOX)).count() and not EMPTY_RX.search(_text(page)):
+        pytest.skip("not testable here: the cart already holds items this test did not add - emptying it would "
+                    'remove them')
+    _empty_cart_steps(page, J)
+    _no_new_errors(console_errors, errors_before, 'The empty cart journey')
+
+
+def _empty_cart_steps(page, J):
+    shown, _now, _was = _open_product(page, J)
+    _add_current(page, J, shown)
+    _open_cart(page, J)
+    row = _cart_row(page, shown[:40])
+    assert row is not None, f"The cart does not list '{shown}' after adding it"
+    badge = page.locator(J['cart']).first
+    if _count_in(badge) is not None:
+        assert _count_in(badge) >= 1, f"The cart badge shows {_count_in(badge)} with '{shown}' in the cart"
+    if not _remove_line(page, J, shown):  # (an unsupported control, not a defect)
+        pytest.skip(f"not testable here: the cart line of '{shown}' offers no Remove control")
+    text = _text(page)
+    assert _cart_row(page, shown[:40]) is None, f"After removing it, the cart still lists '{shown}'"
+    assert EMPTY_RX.search(text), "After removing its last line the cart does not say it is empty: " + text[:200]
+    _step_ok('the cart says it is empty after its last line was removed')
+    total = amounts(text).get('total') or amounts(text).get('subtotal')
+    assert total is None or total == 0, f"The empty cart still shows a total of {total}"
+    n = _count_in(page.locator(J['cart']).first)
+    assert n in (None, 0), f"The cart badge still shows {n} for an empty cart"
+    if n is not None:
+        _step_ok('the cart badge shows 0')
+    go = _control(page, CHECKOUT_CTL)
+    if go is not None and go.is_enabled():
+        _leaving(page)
+        go.click(timeout=10000)
+        _arrived(page)
+        _settle(page)
+        place, _form = _checkout_form(page)
+        assert place is None, 'An EMPTY cart can be checked out: the checkout shows its order button'
+        _step_ok('checkout is not offered for an empty cart (it does not open the order form)')
+    else:
+        _step_ok('the empty cart offers no checkout')
+
+
+# ------------------------------------------------------------------ leaving the checkout
+def _abandon_journey(page, console_errors, J):
+    """Add a product, open the checkout, leave it for another page, come back to the cart: the cart still holds the
+    line (same quantity) and NO order was created by leaving."""
+    errors_before = len(console_errors)
+    before = _history_ids(page, J.get('orders_url'))
+    _open_cart(page, J)
+    in_cart = _text(page).lower()  # (a line that was there before is not removed afterwards: it is not this test's)
+    shown, _now, _was = _open_product(page, J)
+    _add_current(page, J, shown)
+    _open_cart(page, J)
+    row = _cart_row(page, shown[:40])
+    assert row is not None, f"The cart does not list '{shown}' after adding it"
+    qty = _line_qty(row)
+    go = _control(page, CHECKOUT_CTL)
+    if go is None:
+        pytest.skip('not applicable: the cart offers no checkout control')
+    _leaving(page)
+    go.click(timeout=10000)
+    _arrived(page)
+    _settle(page)
+    if _logged_out(page):
+        pytest.skip('not testable as this user: the checkout asks to sign in')
+    place, form = _checkout_form(page)
+    _fill_checkout(page, form if place is not None else page.locator('body'), None)  # (typed, never sent)
+    _step_ok('the checkout was opened and its boxes were filled (not sent)')
+    page.goto(J['url'])  # leave it like a person who changed their mind
+    _settle(page)
+    _open_cart(page, J)
+    row = _cart_row(page, shown[:40])
+    assert row is not None, f"After leaving the checkout the cart no longer lists '{shown}'"
+    if qty is not None and _line_qty(row) is not None:
+        assert _line_qty(row) == qty, f"After leaving the checkout the quantity of '{shown}' is {_line_qty(row):g}, it was {qty:g}"
+    _step_ok(f"after leaving the checkout the cart still holds '{shown}'")
+    if before is not None:
+        new = _new_orders(before, _history_ids(page, J.get('orders_url')) or [])
+        assert not new, f"Leaving the checkout created order(s) {new} although no order was placed"
+        _step_ok('no order was created by leaving the checkout (the order history is unchanged)')
+    else:
+        _note('no order history is reachable for this user: that leaving created no order was not checked')
+    if shown.lower()[:40] not in in_cart:
+        _open_cart(page, J)
+        _remove_line(page, J, shown)  # (the cart as it was)
+    _no_new_errors(console_errors, errors_before, 'The checkout abandonment journey')
+
+
+# ------------------------------------------------------------------ wishlist
+def _wish_rows(page, name):
+    """The wishlist lines of `name`: rows with their own controls - or, on a plain list with none (names only), its
+    innermost list items / table rows that name it."""
+    rows = page.locator('tr, li, [role=row], [class*=item i], [class*=product i]').filter(has_text=name[:40])
+    with_ctl = rows.filter(has=page.locator('button, a, input[type=submit]'))
+    if with_ctl.count():
+        return with_ctl
+    return page.locator('main li, main tr, ul li, ol li, table tr').filter(has_text=name[:40]).filter(
+        has_not=page.locator('li, tr'))
+
+
+def _open_wishlist(page, J):
+    _leaving(page)
+    if J.get('wishlist_url'):
+        page.goto(J['wishlist_url'])
+    else:
+        link = _control(page, WISH_LINK)
+        assert link is not None, 'No wishlist page or link was found'
+        link.click(timeout=10000)
+    _settle(page)
+
+
+def _wishlist_journey(page, console_errors, J):
+    """Save a product to the wishlist: it is listed with the same name and price and the count goes up; saving it again
+    does not list it twice; 'Move to cart' puts it in the cart at the same price; 'Remove' takes it out again."""
+    errors_before = len(console_errors)
+    _open_wishlist(page, J)
+    count0 = _count_in(page.locator(J['wish_link']).first) if J.get('wish_link') else None
+    listed = _text(page)  # (a product already saved is never used: the test only adds and removes its own line;
+    _open_cart(page, J)   # one already in the cart is used only when no other is left)
+    in_cart = _text(page)
+    shown, now, _was = _open_product(page, J, avoid=(listed + '\n' + in_cart, listed))
+    had = shown.lower()[:40] in in_cart.lower()
+    product_url = page.url
+
+    def save():
+        _choose_options(page, J['add'])
+        _options_ready(page, J['wish'], f"'{shown}'")
+        said = _messages(page)
+        page.locator(J['wish']).first.click(timeout=5000)
+        page.wait_for_timeout(800)
+        _settle(page)
+        _judge(page, said, f"Saving '{shown}' to the wishlist", J.get('guest'))
+    save()
+    _open_wishlist(page, J)
+    rows = _wish_rows(page, shown)
+    assert rows.count() >= 1, f"The wishlist does not list '{shown}' after saving it"
+    _step_ok(f"the wishlist lists '{shown}'")
+    price = _line_unit(rows.first)
+    if price is not None and now is not None:
+        assert same_money(price, now), f"The wishlist shows '{shown}' for {price}, the product list showed {now}"
+        _step_ok(f'its wishlist price is the product price ({now})')
+    if count0 is not None:
+        n = _count_in(page.locator(J['wish_link']).first)
+        assert n == count0 + 1, f"The wishlist count went {count0} -> {n} after saving one item"
+        _step_ok(f'the wishlist count went {count0} -> {n}')
+    # saving it again: still one line (or one line with its quantity) - never the same item twice
+    page.goto(product_url)
+    _settle(page)
+    save()
+    _open_wishlist(page, J)
+    twice = _wish_rows(page, shown).count()
+    assert twice == 1, f"Saving '{shown}' twice lists it {twice} times in the wishlist"
+    _step_ok('saving it again does not list it twice')
+    # move to cart
+    row = _wish_rows(page, shown).first
+    move = _control(page, MOVE_CTL, row)
+    if move is not None:
+        moving = 'move' in (move.inner_text() or '').lower()
+        _open_cart(page, J)
+        items0 = _count_in(page.locator(J['cart']).first)  # (the cart's item count before moving)
+        _open_wishlist(page, J)
+        move = _control(page, MOVE_CTL, _wish_rows(page, shown).first)
+        _leaving(page)
+        move.click(timeout=5000)
+        page.wait_for_timeout(800)
+        _settle(page)
+        if moving:
+            _open_wishlist(page, J)
+            assert _wish_rows(page, shown).count() == 0, f"After 'Move to cart' the wishlist still lists '{shown}'"
+        _open_cart(page, J)
+        line = _cart_row(page, shown[:40])
+        assert line is not None, f"After moving '{shown}' from the wishlist the cart does not list it"
+        items1 = _count_in(page.locator(J['cart']).first)
+        if items0 is not None and items1 is not None:
+            assert items1 == items0 + 1, f"Moving '{shown}' to the cart changed its item count {items0} -> {items1}"
+            _step_ok(f'the cart item count went {items0} -> {items1}')
+        elif had:
+            _note(f"'{shown}' was already in the cart and the cart shows no item count: that the move added it was not "
+                  'verified')
+        unit = _line_unit(line)
+        if unit is not None and now is not None:
+            assert same_money(unit, now), f"Moved from the wishlist, '{shown}' costs {unit} in the cart, {now} before"
+        _step_ok(f"'{shown}' moved from the wishlist to the cart at the same price")
+        if not had:
+            _remove_line(page, J, shown)  # (the cart as it was)
+        if moving:  # (saved again, so that 'Remove' can be tested too)
+            page.goto(product_url)
+            _settle(page)
+            save()
+    else:
+        _note('the wishlist line offers no Move to cart: moving was not tested')
+    # remove
+    _open_wishlist(page, J)
+    row = _wish_rows(page, shown).first
+    ctl = _control(page, REMOVE_CTL, row)
+    if ctl is None:  # (an unsupported control, not a defect: the website offers no removal on the line)
+        _note(f"the wishlist line offers no Remove control: removing was not tested and '{shown}' was left saved")
+    else:
+        _leaving(page)
+        ctl.click(timeout=5000)
+        page.wait_for_timeout(800)
+        _settle(page)
+        _open_wishlist(page, J)
+        assert _wish_rows(page, shown).count() == 0, f"After 'Remove' the wishlist still lists '{shown}'"
+        _step_ok(f"'Remove' took '{shown}' out of the wishlist")
+        if count0 is not None:
+            n = _count_in(page.locator(J['wish_link']).first)
+            assert n == count0, f"After removing it the wishlist count is {n}, it was {count0} before"
+    _no_new_errors(console_errors, errors_before, 'The wishlist journey')
+
+
+# ------------------------------------------------------------------ product discounts
+def _discount_journey(page, console_errors, J):
+    """A product on sale (an old price struck through): the list, its page, the cart and the checkout all charge the
+    SAME current price; a percentage the website states ('-20%') matches the two prices (to the cent, rounding allowed).
+    No pricing rule the website does not state is assumed."""
+    errors_before = len(console_errors)
+    page.goto(J['url'])
+    _settle(page)
+    found = _listed(page, hints=J.get('hints'))
+    names = found.get('names') or []
+    sale = None
+    for n in range(min(len(names), 60)):
+        now, was = _price_now(page.locator(f'[data-qa-item="{n}"]').first)
+        if now is not None and was is not None and was > now:
+            sale = n, now, was
+            break
+    if sale is None:
+        pytest.skip('not applicable: no product on the list shows a discounted (struck-through) price')
+    pick, now, was = sale
+    _open_cart(page, J)
+    in_cart = _text(page).lower()  # (a line that was there before is not removed afterwards: it is not this test's)
+    shown, now_card, _w = _open_product(page, J, prefer=pick)
+    ctx = WorkflowContext()
+    ctx.capture('unit_price', now, 'the product list (current price)')
+    ctx.capture('was_price', was, 'the product list (struck price)')
+    main = page.locator('main').first if page.locator('main').count() else page.locator('body')
+    struck = main.locator(STRUCK)
+    p_now, p_was = _price_now(struck.first) if struck.count() else _price_now(main)
+    if p_now is not None:
+        ok, msg = ctx.compare('unit_price', p_now, 'the product page')
+        assert _ctx_step(ok, msg), msg
+    if p_was is not None:
+        ok, msg = ctx.compare('was_price', p_was, 'the product page (struck price)')
+        assert _ctx_step(ok, msg), msg
+    m = OFF_RX.search(main.inner_text())
+    if m:
+        stated = _D(m.group(1).replace(',', '.'))
+        actual = ((was - now) / was * 100)
+        assert abs(actual - stated) <= _D('0.6'), (
+            f"'{shown}' says -{stated}%, but {was} -> {now} is {actual.quantize(_D('0.1'))}% off")
+        _step_ok(f'the stated discount of {stated}% matches {was} -> {now}')
+    else:
+        _note('the website states no discount rate: only that the same current price is charged was checked')
+    _add_current(page, J, shown)
+    _open_cart(page, J)
+    row = _cart_row(page, shown[:40])
+    assert row is not None, f"The cart does not list '{shown}' after adding it"
+    ok, msg = ctx.compare('unit_price', _line_unit(row), 'the cart line')
+    assert _ctx_step(ok, msg), msg
+    go = _control(page, CHECKOUT_CTL)
+    if go is not None:
+        _leaving(page)
+        go.click(timeout=10000)
+        _arrived(page)
+        _settle(page)
+        item = _cart_row(page, shown[:40])
+        if item is not None and not _logged_out(page):
+            line = parse_money(item.inner_text(), last=True)
+            q = _line_qty(item) or 1
+            if line is not None:
+                assert same_money(line, now * _D(str(int(q)))), (
+                    f"The checkout charges {line} for {int(q)} x '{shown}', the sale price is {now}")
+                _step_ok(f'the checkout charges the sale price ({now})')
+        page.goto(J['url'])
+        _settle(page)
+        _open_cart(page, J)
+    if shown.lower()[:40] not in in_cart:
+        _remove_line(page, J, shown)  # (the cart as it was)
+    _no_new_errors(console_errors, errors_before, 'The product discount journey')
+
+
+# ------------------------------------------------------------------ guest checkout
+def _guest_journey(page, console_errors, J):
+    """A visitor (a fresh session, never signed in): the checkout is offered to guests, its required boxes refuse an
+    empty order, and - when this run may place test orders - a guest order is placed with a sandbox card and confirmed."""
+    gp = page  # (the test runs as a visitor: pytest.mark.guest - a fresh browser session, never signed in)
+    shown, _now, _was = _open_product(gp, {**J, 'guest': True})
+    _add_current(gp, {**J, 'guest': True}, shown)
+    _open_cart(gp, J)
+    assert _cart_row(gp, shown[:40]) is not None, f"A visitor's cart does not list '{shown}' after adding it"
+    go = _control(gp, CHECKOUT_CTL)
+    if go is None:
+        pytest.skip('not applicable: the cart offers no checkout control')
+    _leaving(gp)
+    go.click(timeout=10000)
+    _arrived(gp)
+    _settle(gp)
+    for _step in range(5):
+        place, form = _checkout_form(gp)
+        if place is not None or _logged_out(gp):
+            break
+        nxt = _control(gp, NEXT_CTL)
+        if nxt is None:
+            break
+        _fill_checkout(gp, gp.locator('body'), None)
+        _leaving(gp)
+        nxt.click(timeout=10000)
+        _arrived(gp)
+        _settle(gp)
+    if _logged_out(gp) and place is None:
+        pytest.skip('not applicable: guest checkout is not offered - the checkout asks a visitor to sign in')
+    assert place is not None, 'The guest checkout shows no order button'
+    required = form.locator('input[required], select[required], textarea[required], [aria-required=true]').count()
+    _step_ok(f'a visitor reaches the checkout ({required} required box(es))')
+    if CHECKOUT_MODE not in ('demo', 'sandbox'):
+        expect(place).to_be_visible()
+        _note('placing a test order was not authorized for this run: the guest checkout was checked up to the '
+              'order button')
+        return
+    said = _messages(gp)
+    _leaving(gp)
+    place.click(timeout=10000)  # an EMPTY checkout must be refused (by the browser or by the website)
+    gp.wait_for_timeout(1000)
+    _settle(gp)
+    text = _text(gp)
+    assert not (DONE_RX.search(text) and order_id(text)), 'A guest order was placed with the required boxes EMPTY'
+    refused = gp.evaluate("() => [...document.querySelectorAll('input, select, textarea')].some(e => e.willValidate && !e.checkValidity())") \
+        or bool(_new_messages(gp, said, 1000))
+    assert refused, 'Pressing the order button with empty required boxes gave no validation at all'
+    _step_ok('an empty guest checkout is refused (required boxes)')
+    card = _sandbox_card('ok')
+    place, form = _checkout_form(gp)
+    _shipping_choice(gp, form)
+    place, form = _checkout_form(gp)
+    _fill_checkout(gp, form, card)
+    _leaving(gp)
+    place.click(timeout=10000)
+    gp.wait_for_timeout(1000)
+    _settle(gp)
+    text = _text(gp)
+    assert DONE_RX.search(text), 'The guest order was not confirmed: ' + text[:300]
+    oid = order_id(text)
+    assert oid, 'The guest order confirmation shows no order number'
+    pytest.qa_own_order(oid)
+    _step_ok(f'the guest test order was placed and confirmed: order number {oid}')
+    _note(f'guest order {oid} stays as placed: a visitor has no order page to cancel it from')
 '''
+
+
+# the shop journeys written to ORDER_FILE (one session each, values carried across pages) -> their driver
+SHOP_JOURNEYS = {"order": "_order_journey", "empty_cart": "_empty_cart_journey", "abandon": "_abandon_journey",
+                 "wishlist": "_wishlist_journey", "discount": "_discount_journey", "guest": "_guest_journey"}
 
 
 def order_journey_test(c: dict) -> list[str]:
     from .agents.script_generator import CART_GROUP, _ident
     j = c["spec"]
-    return [CART_GROUP, f"def test_{_ident(c['id'])}(page, console_errors):",
+    driver = SHOP_JOURNEYS[c.get("journey") or "order"]
+    visitor = c.get("journey") in ("guest", "empty_cart")
+    return [CART_GROUP] + (["@pytest.mark.guest  # as a visitor: a fresh session, never signed in"] if visitor else []) + [
+            f"def test_{_ident(c['id'])}(page, console_errors):",
             f'    """{c["title"].replace(chr(34), chr(39)).replace(chr(92), "/")}"""',
             f"    J = {pformat(j, width=100, sort_dicts=False)}".replace("\n", "\n        "),
-            "    _order_journey(page, console_errors, J)", "", ""]
+            f"    {driver}(page, console_errors, J)", "", ""]
 
 
 def order_journey_script(cases: list[dict]) -> str:

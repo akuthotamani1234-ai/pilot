@@ -312,6 +312,7 @@ class RunRequest(BaseModel):
     allow_actions: str | None = None  # staging only: also delete, logout, password, pay (comma-separated)
     test_payment: bool = False       # staging + allow pay: the payment provider is in its test mode
     payment_sandbox: str | None = None  # staging + test payment: the provider whose sandbox it pays in
+    duplicate_submit: bool = False  # order journey: replay the placed order once, expect no second order (own test shop)
     test_coupon: str | None = Field(None, max_length=64)  # a coupon code the owner made for testing (order journey)
     tax_rate: str | None = Field(None, pattern=r"^(0(\.\d{1,6})?|1(\.0+)?)?$")  # declared tax rate, e.g. 0.08
     tax_on_shipping: bool = False    # the declared tax rule also taxes the shipping charge
@@ -3796,6 +3797,7 @@ def _launch_run(req: RunRequest, caller: str | None):
             env["TEST_TAX_RATE"] = req.tax_rate.strip()
         if req.tax_on_shipping:
             env["TEST_TAX_ON_SHIPPING"] = "1"
+        env["TEST_DUPLICATE_SUBMIT"] = "1" if env["TEST_PAYMENT"] == "1" and req.duplicate_submit else "0"
         env["RECORD_VIDEO"] = "true" if req.record_video else "false"  # (the tick in the chat decides)
         if req.my_tests is not None:  # (the chat's box: what is in it becomes this website's own tests - main.py)
             env["QA_MY_TESTS_SET"], env["QA_MY_TESTS"] = "1", req.my_tests[:12000]

@@ -1074,7 +1074,9 @@ def _qa_order_settings() -> dict:
     user = os.environ.get("TEST_USERNAME") or ""
     return {"mode": CHECKOUT_FLOW, "cards": sorted(SANDBOX_CARDS) if paying else [], "card_kinds": kinds,
             "coupon": os.environ.get("QA_TEST_COUPON") or "", "tax_rate": os.environ.get("QA_TAX_RATE") or "",
-            "tax_on_shipping": os.environ.get("QA_TAX_ON_SHIPPING") == "1", "user": user if "@" in user else ""}
+            "tax_on_shipping": os.environ.get("QA_TAX_ON_SHIPPING") == "1", "user": user if "@" in user else "",
+            # (replays the placed order once: only where test orders may be placed)
+            "duplicate_submit": paying and os.environ.get("QA_DUPLICATE_SUBMIT") == "1"}
 
 
 pytest.qa_order_settings = _qa_order_settings
@@ -1138,6 +1140,22 @@ def _cart_line_remove(loc, names: list, landed: str) -> bool:
         return loc.page.get_by_role("button", name=re.compile(r"add to (cart|basket|bag|trolley)", re.I)).count() > 0
     except Exception:
         return False
+
+
+WISHLIST_PAGE = re.compile(r"wish[ _-]?list|favou?rites|saved[ _-]?items", re.I)
+
+
+def _wishlist_line_remove(loc, names: list, landed: str) -> bool:
+    """A bare 'Remove' (or 'Remove from wishlist') on the wishlist page, in the order-journey file: the wishlist journey
+    takes out the item it saved itself (as reversible as saving it). Anywhere else 'Remove' stays protected."""
+    if not getattr(Locator, "_qa_checkout", False) or not re.fullmatch(
+            r"\s*remove(\s+from\s+(my\s+)?(wish ?list|favou?rites))?\s*", names[0] or "", re.I):
+        return False
+    try:
+        title = loc.page.title()
+    except Exception:
+        title = ""
+    return bool(WISHLIST_PAGE.search(urlparse(landed or "").path) or WISHLIST_PAGE.search(title or ""))
 
 
 def _payment_target_any(raw: str) -> bool:
@@ -1298,6 +1316,8 @@ def _refuse_protected(loc) -> None:
                     "it is finished only on a demo shop you confirm for the run (no real payment)")
     if names and globals().get("_cart_line_remove", lambda *_: False)(loc, names, landed):
         return  # (taking an item out of the test's own cart: as reversible as adding it)
+    if names and globals().get("_wishlist_line_remove", lambda *_: False)(loc, names, landed):
+        return  # (taking the item this journey saved out of the wishlist again)
     if names and globals().get("_own_order_action", lambda *_: False)(loc, names, landed):
         return  # (cancelling / returning the test order this test placed itself, on a demo / sandbox run)
     if names and getattr(Locator, "_qa_logout", False):

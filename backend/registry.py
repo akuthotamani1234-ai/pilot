@@ -324,7 +324,10 @@ def case_links(c: dict, idx: dict) -> list[tuple[str, str]]:
         # them); when it fails, it fails as the workflow it is - never every feature it went through (their own tests)
         for kind in {"login": ["login"], "shop": ["search", "add_to_cart"], "product": ["items", "add_to_cart", "option"],
                      "orders": ["order_link"], "form": ["form"], "cart": ["quantity"],
-                     "order": ["items", "add_to_cart", "option", "quantity", "order_link"]}.get(c["journey"], []):
+                     "order": ["items", "add_to_cart", "option", "quantity", "order_link"],
+                     "empty_cart": ["items", "add_to_cart", "quantity"], "abandon": ["items", "add_to_cart"],
+                     "wishlist": ["items", "wishlist", "add_to_cart"], "discount": ["items", "add_to_cart"],
+                     "guest": ["items", "add_to_cart", "option"]}.get(c["journey"], []):
             for slug in slugs:
                 fid = idx.get(("kind", slug, kind))
                 if fid:

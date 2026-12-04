@@ -1,0 +1,3078 @@
+[
+{
+"url": "http://shop.test",
+"depth": 0,
+"slug": "home",
+"auth": false,
+"found_by": "start",
+"status": 200,
+"load_time_ms": 587,
+"final_url": "http://shop.test/",
+"title": "Welcome - OrderShop",
+"lazy": false,
+"links": [
+{
+"href": "http://shop.test",
+"text": "Home",
+"visible": true,
+"external": false,
+"chrome": true
+},
+{
+"href": "http://shop.test/shop",
+"text": "Shop",
+"visible": true,
+"external": false,
+"chrome": true
+},
+{
+"href": "http://shop.test/cart",
+"text": "Cart (0)",
+"visible": true,
+"external": false,
+"chrome": true
+},
+{
+"href": "http://shop.test/wishlist",
+"text": "Wishlist (0)",
+"visible": true,
+"external": false,
+"chrome": true
+},
+{
+"href": "http://shop.test/signin",
+"text": "Sign in",
+"visible": true,
+"external": false,
+"chrome": true
+}
+],
+"buttons": [],
+"inputs": [],
+"forms": [],
+"headings": [
+"Welcome"
+],
+"itemNames": [],
+"draggables": [],
+"droppables": [],
+"hovers": [],
+"iframes": [],
+"itemLinks": {},
+"productNames": [],
+"imageCount": 0,
+"brokenImages": [],
+"imageAlts": [],
+"unsupported": [],
+"shadowRoots": 0,
+"tables": [],
+"totals": [],
+"skeleton": "758414f429",
+"frames": [],
+"mobile_only": [],
+"layout": [],
+"visual": "visual/home.json",
+"console_errors": [],
+"failed_requests": [],
+"seen_tried": [],
+"form_fills": [],
+"sections": [],
+"features": [],
+"page_type": "content"
+},
+{
+"url": "http://shop.test/signin",
+"depth": 1,
+"slug": "signin",
+"auth": false,
+"found_by": "link",
+"status": 200,
+"load_time_ms": 553,
+"final_url": "http://shop.test/signin",
+"title": "Sign in - OrderShop",
+"lazy": false,
+"links": [
+{
+"href": "http://shop.test",
+"text": "Home",
+"visible": true,
+"external": false,
+"chrome": true
+},
+{
+"href": "http://shop.test/shop",
+"text": "Shop",
+"visible": true,
+"external": false,
+"chrome": true
+},
+{
+"href": "http://shop.test/cart",
+"text": "Cart (0)",
+"visible": true,
+"external": false,
+"chrome": true
+},
+{
+"href": "http://shop.test/wishlist",
+"text": "Wishlist (0)",
+"visible": true,
+"external": false,
+"chrome": true
+},
+{
+"href": "http://shop.test/signin",
+"text": "Sign in",
+"visible": true,
+"external": false,
+"chrome": true
+}
+],
+"buttons": [
+{
+"text": "Sign in",
+"accname": "Sign in",
+"role": "button",
+"selector": "button:has-text(\"Sign in\")",
+"type": "submit",
+"tag": "button",
+"href": "",
+"form_action": "/signin",
+"onclick": "",
+"named": true,
+"in_form": true,
+"disabled": false,
+"inert": false,
+"form_method": "post",
+"opener": false,
+"custom": false,
+"kind": "",
+"html": "<button type=\"submit\">",
+"count": 1,
+"first_seen": true
+}
+],
+"inputs": [
+{
+"tag": "input",
+"type": "email",
+"name": "email",
+"id": "email",
+"selector": "#email",
+"label": "Email",
+"accname": "Email",
+"role": "textbox",
+"required": false,
+"placeholder": "",
+"autocomplete": "",
+"min": null,
+"max": null,
+"minlength": null,
+"maxlength": null,
+"pattern": null,
+"html": "<input id=\"email\" name=\"email\" type=\"email\">",
+"readonly": false,
+"disabled": false,
+"opener": false,
+"suggests": false,
+"checked": false,
+"chrome": false,
+"in_table": false,
+"region": "",
+"options": null
+},
+{
+"tag": "input",
+"type": "password",
+"name": "password",
+"id": "password",
+"selector": "#password",
+"label": "Password",
+"accname": "Password",
+"role": "textbox",
+"required": false,
+"placeholder": "",
+"autocomplete": "",
+"min": null,
+"max": null,
+"minlength": null,
+"maxlength": null,
+"pattern": null,
+"html": "<input id=\"password\" name=\"password\" type=\"password\">",
+"readonly": false,
+"disabled": false,
+"opener": false,
+"suggests": false,
+"checked": false,
+"chrome": false,
+"in_table": false,
+"region": "",
+"options": null
+}
+],
+"forms": [
+{
+"index": 0,
+"selector": "form:has-text(\"EmailPasswordSign in\")",
+"open_tag": "<form method=\"post\" action=\"/signin\">",
+"synthetic": false,
+"action": "/signin",
+"method": "post",
+"hidden": [],
+"fields": [
+{
+"name": "email",
+"id": "email",
+"type": "email",
+"tag": "input",
+"selector": "#email",
+"required": false,
+"label": "Email",
+"accname": "Email",
+"role": "textbox",
+"local_selector": "[id=\"email\"]",
+"global": false,
+"min": null,
+"max": null,
+"step": null,
+"readonly": false,
+"disabled": false,
+"placeholder": "",
+"autocomplete": "",
+"html": "<input id=\"email\" name=\"email\" type=\"email\">",
+"chrome": false,
+"in_table": false
+},
+{
+"name": "password",
+"id": "password",
+"type": "password",
+"tag": "input",
+"selector": "#password",
+"required": false,
+"label": "Password",
+"accname": "Password",
+"role": "textbox",
+"local_selector": "[id=\"password\"]",
+"global": false,
+"min": null,
+"max": null,
+"step": null,
+"readonly": false,
+"disabled": false,
+"placeholder": "",
+"autocomplete": "",
+"html": "<input id=\"password\" name=\"password\" type=\"password\">",
+"chrome": false,
+"in_table": false
+}
+],
+"search_fields": [],
+"submit": {
+"text": "Sign in",
+"selector": "button:has-text(\"Sign in\")",
+"formaction": ""
+}
+}
+],
+"headings": [
+"Sign in"
+],
+"itemNames": [],
+"draggables": [],
+"droppables": [],
+"hovers": [],
+"iframes": [],
+"itemLinks": {},
+"productNames": [],
+"imageCount": 0,
+"brokenImages": [],
+"imageAlts": [],
+"unsupported": [],
+"shadowRoots": 0,
+"tables": [],
+"totals": [],
+"skeleton": "da4ead0088",
+"frames": [],
+"mobile_only": [],
+"layout": [],
+"component_reads": {},
+"repeated_fields": [],
+"visual": "visual/signin.json",
+"console_errors": [],
+"failed_requests": [],
+"seen_tried": [],
+"form_fills": [],
+"sections": [],
+"features": [],
+"page_type": "login"
+},
+{
+"url": "http://shop.test/shop",
+"depth": 0,
+"slug": "shop",
+"auth": true,
+"found_by": "link",
+"status": 200,
+"load_time_ms": 548,
+"final_url": "http://shop.test/shop",
+"title": "Shop - OrderShop",
+"lazy": false,
+"links": [
+{
+"href": "http://shop.test",
+"text": "Home",
+"visible": true,
+"external": false,
+"chrome": true
+},
+{
+"href": "http://shop.test/shop",
+"text": "Shop",
+"visible": true,
+"external": false,
+"chrome": true
+},
+{
+"href": "http://shop.test/cart",
+"text": "Cart (0)",
+"visible": true,
+"external": false,
+"chrome": true
+},
+{
+"href": "http://shop.test/wishlist",
+"text": "Wishlist (0)",
+"visible": true,
+"external": false,
+"chrome": true
+},
+{
+"href": "http://shop.test/orders",
+"text": "My orders",
+"visible": true,
+"external": false,
+"chrome": true
+},
+{
+"href": "http://shop.test/logout",
+"text": "Log out",
+"visible": true,
+"external": false,
+"chrome": true
+},
+{
+"href": "http://shop.test/product/101",
+"text": "Canvas Backpack",
+"visible": true,
+"external": false
+},
+{
+"href": "http://shop.test/product/102",
+"text": "Trail Water Bottle",
+"visible": true,
+"external": false
+},
+{
+"href": "http://shop.test/product/103",
+"text": "Wool Hiking Socks",
+"visible": true,
+"external": false
+},
+{
+"href": "http://shop.test/product/104",
+"text": "Camping Lantern",
+"visible": true,
+"external": false
+},
+{
+"href": "http://shop.test/product/105",
+"text": "Rain Jacket",
+"visible": true,
+"external": false
+},
+{
+"href": "http://shop.test/product/106",
+"text": "Summit Tent",
+"visible": true,
+"external": false
+}
+],
+"buttons": [
+{
+"text": "Search",
+"accname": "Search",
+"role": "button",
+"selector": "button:has-text(\"Search\")",
+"type": "submit",
+"tag": "button",
+"href": "",
+"form_action": "/shop",
+"onclick": "",
+"named": true,
+"in_form": true,
+"disabled": false,
+"inert": false,
+"form_method": "get",
+"opener": false,
+"custom": false,
+"kind": "",
+"html": "<button type=\"submit\">",
+"count": 1,
+"first_seen": true
+}
+],
+"inputs": [
+{
+"tag": "input",
+"type": "search",
+"name": "q",
+"id": "q",
+"selector": "#q",
+"label": "Search products",
+"accname": "Search products",
+"role": "searchbox",
+"required": false,
+"placeholder": "",
+"autocomplete": "",
+"min": null,
+"max": null,
+"minlength": null,
+"maxlength": null,
+"pattern": null,
+"html": "<input id=\"q\" name=\"q\" type=\"search\" value=\"\">",
+"readonly": false,
+"disabled": false,
+"opener": false,
+"suggests": false,
+"checked": false,
+"chrome": false,
+"in_table": false,
+"region": "",
+"options": null
+}
+],
+"forms": [
+{
+"index": 0,
+"selector": "form:has-text(\"Search products Search\")",
+"open_tag": "<form action=\"/shop\" role=\"search\">",
+"synthetic": false,
+"action": "/shop",
+"method": "get",
+"hidden": [],
+"fields": [
+{
+"name": "q",
+"id": "q",
+"type": "search",
+"tag": "input",
+"selector": "#q",
+"required": false,
+"label": "Search products",
+"accname": "Search products",
+"role": "searchbox",
+"local_selector": "[id=\"q\"]",
+"global": true,
+"min": null,
+"max": null,
+"step": null,
+"readonly": false,
+"disabled": false,
+"placeholder": "",
+"autocomplete": "",
+"html": "<input id=\"q\" name=\"q\" type=\"search\" value=\"\">",
+"chrome": false,
+"in_table": false
+}
+],
+"search_fields": [],
+"submit": {
+"text": "Search",
+"selector": "button:has-text(\"Search\")",
+"formaction": ""
+}
+}
+],
+"headings": [
+"Shop"
+],
+"itemNames": [
+"Canvas Backpack",
+"Trail Water Bottle",
+"Wool Hiking Socks",
+"Camping Lantern",
+"Rain Jacket",
+"Summit Tent"
+],
+"draggables": [],
+"droppables": [],
+"hovers": [],
+"iframes": [],
+"itemLinks": {
+"selector": "main > div.card a.name",
+"links": [
+{
+"href": "http://shop.test/product/101",
+"text": "Canvas Backpack"
+},
+{
+"href": "http://shop.test/product/102",
+"text": "Trail Water Bottle"
+},
+{
+"href": "http://shop.test/product/103",
+"text": "Wool Hiking Socks"
+},
+{
+"href": "http://shop.test/product/104",
+"text": "Camping Lantern"
+},
+{
+"href": "http://shop.test/product/105",
+"text": "Rain Jacket"
+},
+{
+"href": "http://shop.test/product/106",
+"text": "Summit Tent"
+}
+],
+"count": 6,
+"client_navigation": false,
+"cards": [
+"Canvas Backpack\n\n$49.90",
+"Trail Water Bottle\n\n$12.50",
+"Wool Hiking Socks\n\n$8.75",
+"Camping Lantern\n\n$23.40",
+"Rain Jacket\n\n$89.00",
+"Summit Tent\n\n$200.00 $160.00 -20%"
+],
+"odd": []
+},
+"productNames": [],
+"imageCount": 0,
+"brokenImages": [],
+"imageAlts": [],
+"unsupported": [],
+"shadowRoots": 0,
+"tables": [],
+"totals": [],
+"skeleton": "26ce1b8663",
+"frames": [],
+"mobile_only": [],
+"layout": [],
+"component_reads": {},
+"repeated_fields": [],
+"visual": "visual/shop.json",
+"console_errors": [],
+"failed_requests": [],
+"seen_tried": [],
+"form_fills": [],
+"sections": [],
+"features": [
+"search",
+"items",
+"protected"
+],
+"page_type": "listing"
+},
+{
+"url": "http://shop.test",
+"depth": 1,
+"slug": "home_x",
+"auth": true,
+"found_by": "link",
+"status": 200,
+"load_time_ms": 545,
+"final_url": "http://shop.test/",
+"title": "Welcome - OrderShop",
+"lazy": false,
+"links": [
+{
+"href": "http://shop.test",
+"text": "Home",
+"visible": true,
+"external": false,
+"chrome": true
+},
+{
+"href": "http://shop.test/shop",
+"text": "Shop",
+"visible": true,
+"external": false,
+"chrome": true
+},
+{
+"href": "http://shop.test/cart",
+"text": "Cart (0)",
+"visible": true,
+"external": false,
+"chrome": true
+},
+{
+"href": "http://shop.test/wishlist",
+"text": "Wishlist (0)",
+"visible": true,
+"external": false,
+"chrome": true
+},
+{
+"href": "http://shop.test/orders",
+"text": "My orders",
+"visible": true,
+"external": false,
+"chrome": true
+},
+{
+"href": "http://shop.test/logout",
+"text": "Log out",
+"visible": true,
+"external": false,
+"chrome": true
+}
+],
+"buttons": [],
+"inputs": [],
+"forms": [],
+"headings": [
+"Welcome"
+],
+"itemNames": [],
+"draggables": [],
+"droppables": [],
+"hovers": [],
+"iframes": [],
+"itemLinks": {},
+"productNames": [],
+"imageCount": 0,
+"brokenImages": [],
+"imageAlts": [],
+"unsupported": [],
+"shadowRoots": 0,
+"tables": [],
+"totals": [],
+"skeleton": "758414f429",
+"frames": [],
+"mobile_only": [],
+"layout": [],
+"visual": "visual/home_x.json",
+"console_errors": [],
+"failed_requests": [],
+"seen_tried": [],
+"form_fills": [],
+"sections": [],
+"features": [
+"protected"
+],
+"page_type": "content"
+},
+{
+"url": "http://shop.test/cart",
+"depth": 1,
+"slug": "cart",
+"auth": true,
+"found_by": "link",
+"status": 200,
+"load_time_ms": 545,
+"final_url": "http://shop.test/cart",
+"title": "Your cart - OrderShop",
+"lazy": false,
+"links": [
+{
+"href": "http://shop.test",
+"text": "Home",
+"visible": true,
+"external": false,
+"chrome": true
+},
+{
+"href": "http://shop.test/shop",
+"text": "Shop",
+"visible": true,
+"external": false,
+"chrome": true
+},
+{
+"href": "http://shop.test/cart",
+"text": "Cart (0)",
+"visible": true,
+"external": false,
+"chrome": true
+},
+{
+"href": "http://shop.test/wishlist",
+"text": "Wishlist (0)",
+"visible": true,
+"external": false,
+"chrome": true
+},
+{
+"href": "http://shop.test/orders",
+"text": "My orders",
+"visible": true,
+"external": false,
+"chrome": true
+},
+{
+"href": "http://shop.test/logout",
+"text": "Log out",
+"visible": true,
+"external": false,
+"chrome": true
+}
+],
+"buttons": [],
+"inputs": [],
+"forms": [],
+"headings": [
+"Your cart"
+],
+"itemNames": [],
+"draggables": [],
+"droppables": [],
+"hovers": [],
+"iframes": [],
+"itemLinks": {},
+"productNames": [],
+"imageCount": 0,
+"brokenImages": [],
+"imageAlts": [],
+"unsupported": [],
+"shadowRoots": 0,
+"tables": [],
+"totals": [],
+"skeleton": "0e2862e507",
+"frames": [],
+"mobile_only": [],
+"layout": [],
+"component_reads": {},
+"repeated_fields": [],
+"visual": "visual/cart.json",
+"console_errors": [],
+"failed_requests": [],
+"seen_tried": [],
+"form_fills": [],
+"sections": [],
+"features": [
+"protected"
+],
+"page_type": "cart"
+},
+{
+"url": "http://shop.test/wishlist",
+"depth": 1,
+"slug": "wishlist",
+"auth": true,
+"found_by": "link",
+"status": 200,
+"load_time_ms": 550,
+"final_url": "http://shop.test/wishlist",
+"title": "Your wishlist - OrderShop",
+"lazy": false,
+"links": [
+{
+"href": "http://shop.test",
+"text": "Home",
+"visible": true,
+"external": false,
+"chrome": true
+},
+{
+"href": "http://shop.test/shop",
+"text": "Shop",
+"visible": true,
+"external": false,
+"chrome": true
+},
+{
+"href": "http://shop.test/cart",
+"text": "Cart (0)",
+"visible": true,
+"external": false,
+"chrome": true
+},
+{
+"href": "http://shop.test/wishlist",
+"text": "Wishlist (0)",
+"visible": true,
+"external": false,
+"chrome": true
+},
+{
+"href": "http://shop.test/orders",
+"text": "My orders",
+"visible": true,
+"external": false,
+"chrome": true
+},
+{
+"href": "http://shop.test/logout",
+"text": "Log out",
+"visible": true,
+"external": false,
+"chrome": true
+}
+],
+"buttons": [],
+"inputs": [],
+"forms": [],
+"headings": [
+"Your wishlist"
+],
+"itemNames": [],
+"draggables": [],
+"droppables": [],
+"hovers": [],
+"iframes": [],
+"itemLinks": {},
+"productNames": [],
+"imageCount": 0,
+"brokenImages": [],
+"imageAlts": [],
+"unsupported": [],
+"shadowRoots": 0,
+"tables": [],
+"totals": [],
+"skeleton": "0e2862e507",
+"frames": [],
+"mobile_only": [],
+"layout": [],
+"component_reads": {},
+"repeated_fields": [],
+"visual": "visual/wishlist.json",
+"console_errors": [],
+"failed_requests": [],
+"seen_tried": [],
+"form_fills": [],
+"sections": [],
+"features": [
+"protected"
+],
+"page_type": "wishlist"
+},
+{
+"url": "http://shop.test/orders",
+"depth": 1,
+"slug": "orders",
+"auth": true,
+"found_by": "link",
+"status": 200,
+"load_time_ms": 554,
+"final_url": "http://shop.test/orders",
+"title": "My orders - OrderShop",
+"lazy": false,
+"links": [
+{
+"href": "http://shop.test",
+"text": "Home",
+"visible": true,
+"external": false,
+"chrome": true
+},
+{
+"href": "http://shop.test/shop",
+"text": "Shop",
+"visible": true,
+"external": false,
+"chrome": true
+},
+{
+"href": "http://shop.test/cart",
+"text": "Cart (0)",
+"visible": true,
+"external": false,
+"chrome": true
+},
+{
+"href": "http://shop.test/wishlist",
+"text": "Wishlist (0)",
+"visible": true,
+"external": false,
+"chrome": true
+},
+{
+"href": "http://shop.test/orders",
+"text": "My orders",
+"visible": true,
+"external": false,
+"chrome": true
+},
+{
+"href": "http://shop.test/logout",
+"text": "Log out",
+"visible": true,
+"external": false,
+"chrome": true
+}
+],
+"buttons": [],
+"inputs": [],
+"forms": [],
+"headings": [
+"My orders"
+],
+"itemNames": [],
+"draggables": [],
+"droppables": [],
+"hovers": [],
+"iframes": [],
+"itemLinks": {},
+"productNames": [],
+"imageCount": 0,
+"brokenImages": [],
+"imageAlts": [],
+"unsupported": [],
+"shadowRoots": 0,
+"tables": [],
+"totals": [],
+"skeleton": "0e2862e507",
+"frames": [],
+"mobile_only": [],
+"layout": [],
+"component_reads": {},
+"repeated_fields": [],
+"visual": "visual/orders.json",
+"console_errors": [],
+"failed_requests": [],
+"seen_tried": [],
+"form_fills": [],
+"sections": [],
+"features": [
+"protected"
+],
+"page_type": "orders"
+},
+{
+"url": "http://shop.test/product/101",
+"depth": 1,
+"slug": "product_101",
+"auth": true,
+"found_by": "link",
+"status": 200,
+"load_time_ms": 558,
+"final_url": "http://shop.test/product/101",
+"title": "Canvas Backpack - OrderShop",
+"lazy": false,
+"links": [
+{
+"href": "http://shop.test",
+"text": "Home",
+"visible": true,
+"external": false,
+"chrome": true
+},
+{
+"href": "http://shop.test/shop",
+"text": "Shop",
+"visible": true,
+"external": false,
+"chrome": true
+},
+{
+"href": "http://shop.test/cart",
+"text": "Cart (0)",
+"visible": true,
+"external": false,
+"chrome": true
+},
+{
+"href": "http://shop.test/wishlist",
+"text": "Wishlist (0)",
+"visible": true,
+"external": false,
+"chrome": true
+},
+{
+"href": "http://shop.test/orders",
+"text": "My orders",
+"visible": true,
+"external": false,
+"chrome": true
+},
+{
+"href": "http://shop.test/logout",
+"text": "Log out",
+"visible": true,
+"external": false,
+"chrome": true
+}
+],
+"buttons": [
+{
+"text": "Add to cart",
+"accname": "Add to cart",
+"role": "button",
+"selector": "#add",
+"type": "submit",
+"tag": "button",
+"href": "",
+"form_action": "/cart/add",
+"onclick": "",
+"named": true,
+"in_form": true,
+"disabled": false,
+"inert": false,
+"form_method": "post",
+"opener": false,
+"custom": false,
+"kind": "",
+"html": "<button type=\"submit\" id=\"add\">",
+"count": 1,
+"first_seen": true
+},
+{
+"text": "Add to wishlist",
+"accname": "Add to wishlist",
+"role": "button",
+"selector": "#wish",
+"type": "submit",
+"tag": "button",
+"href": "",
+"form_action": "/wishlist/add",
+"onclick": "",
+"named": true,
+"in_form": true,
+"disabled": false,
+"inert": false,
+"form_method": "post",
+"opener": false,
+"custom": false,
+"kind": "",
+"html": "<button type=\"submit\" formaction=\"/wishlist/add\" id=\"wish\">",
+"count": 1,
+"first_seen": true
+}
+],
+"inputs": [
+{
+"tag": "select",
+"type": "select-one",
+"name": "size",
+"id": "size",
+"selector": "#size",
+"label": "Size",
+"accname": "Size",
+"role": "combobox",
+"required": true,
+"placeholder": "",
+"autocomplete": "",
+"min": null,
+"max": null,
+"minlength": null,
+"maxlength": null,
+"pattern": null,
+"html": "<select id=\"size\" name=\"size\" required=\"\">",
+"readonly": false,
+"disabled": false,
+"opener": false,
+"suggests": false,
+"checked": false,
+"chrome": false,
+"in_table": false,
+"region": "",
+"options": [
+{
+"value": "S",
+"text": "S"
+},
+{
+"value": "M",
+"text": "M"
+},
+{
+"value": "L",
+"text": "L"
+}
+]
+},
+{
+"tag": "input",
+"type": "number",
+"name": "qty",
+"id": "qty",
+"selector": "#qty",
+"label": "Quantity",
+"accname": "Quantity",
+"role": "spinbutton",
+"required": false,
+"placeholder": "",
+"autocomplete": "",
+"min": "1",
+"max": null,
+"minlength": null,
+"maxlength": null,
+"pattern": null,
+"html": "<input id=\"qty\" name=\"qty\" type=\"number\" value=\"1\" min=\"1\">",
+"readonly": false,
+"disabled": false,
+"opener": false,
+"suggests": false,
+"checked": false,
+"chrome": false,
+"in_table": false,
+"region": "",
+"options": null
+}
+],
+"forms": [
+{
+"index": 0,
+"selector": "#\\[object\\ HTMLInputElement\\]",
+"open_tag": "<form method=\"post\" action=\"/cart/add\">",
+"synthetic": false,
+"action": "/cart/add",
+"method": "post",
+"hidden": [
+[
+"id",
+"101"
+]
+],
+"fields": [
+{
+"name": "size",
+"id": "size",
+"type": "select-one",
+"tag": "select",
+"selector": "#size",
+"required": true,
+"label": "Size",
+"accname": "Size",
+"role": "combobox",
+"local_selector": "[id=\"size\"]",
+"global": false,
+"min": null,
+"max": null,
+"step": null,
+"readonly": null,
+"disabled": false,
+"placeholder": "",
+"autocomplete": "",
+"html": "<select id=\"size\" name=\"size\" required=\"\">",
+"chrome": false,
+"in_table": false
+},
+{
+"name": "qty",
+"id": "qty",
+"type": "number",
+"tag": "input",
+"selector": "#qty",
+"required": false,
+"label": "Quantity",
+"accname": "Quantity",
+"role": "spinbutton",
+"local_selector": "[id=\"qty\"]",
+"global": false,
+"min": "1",
+"max": null,
+"step": null,
+"readonly": false,
+"disabled": false,
+"placeholder": "",
+"autocomplete": "",
+"html": "<input id=\"qty\" name=\"qty\" type=\"number\" value=\"1\" min=\"1\">",
+"chrome": false,
+"in_table": false
+}
+],
+"search_fields": [],
+"submit": {
+"text": "Add to cart",
+"selector": "#add",
+"formaction": ""
+}
+}
+],
+"headings": [
+"Canvas Backpack"
+],
+"itemNames": [],
+"draggables": [],
+"droppables": [],
+"hovers": [],
+"iframes": [],
+"itemLinks": {},
+"productNames": [],
+"imageCount": 0,
+"brokenImages": [],
+"imageAlts": [],
+"unsupported": [],
+"shadowRoots": 0,
+"tables": [],
+"totals": [],
+"skeleton": "19e7a0f053",
+"frames": [],
+"component_reads": {},
+"repeated_fields": [],
+"console_errors": [],
+"failed_requests": [],
+"seen_tried": [],
+"form_fills": [
+{
+"form": "#\\[object\\ HTMLInputElement\\]",
+"name": "Add to cart",
+"error": "form container '#\\\\[object\\\\ HTMLInputElement\\\\]' is not on the page"
+}
+],
+"sections": [],
+"features": [
+"option",
+"add_to_cart",
+"wishlist",
+"protected"
+],
+"page_type": "product"
+},
+{
+"url": "http://shop.test/shop?q=canvas",
+"depth": 1,
+"slug": "shop_q_canvas",
+"auth": true,
+"found_by": "search",
+"status": 200,
+"load_time_ms": 574,
+"final_url": "http://shop.test/shop?q=canvas",
+"title": "Shop - OrderShop",
+"lazy": false,
+"links": [
+{
+"href": "http://shop.test",
+"text": "Home",
+"visible": true,
+"external": false,
+"chrome": true
+},
+{
+"href": "http://shop.test/shop",
+"text": "Shop",
+"visible": true,
+"external": false,
+"chrome": true
+},
+{
+"href": "http://shop.test/cart",
+"text": "Cart (0)",
+"visible": true,
+"external": false,
+"chrome": true
+},
+{
+"href": "http://shop.test/wishlist",
+"text": "Wishlist (0)",
+"visible": true,
+"external": false,
+"chrome": true
+},
+{
+"href": "http://shop.test/orders",
+"text": "My orders",
+"visible": true,
+"external": false,
+"chrome": true
+},
+{
+"href": "http://shop.test/logout",
+"text": "Log out",
+"visible": true,
+"external": false,
+"chrome": true
+},
+{
+"href": "http://shop.test/product/101",
+"text": "Canvas Backpack",
+"visible": true,
+"external": false
+}
+],
+"buttons": [
+{
+"text": "Search",
+"accname": "Search",
+"role": "button",
+"selector": "button:has-text(\"Search\")",
+"type": "submit",
+"tag": "button",
+"href": "",
+"form_action": "/shop",
+"onclick": "",
+"named": true,
+"in_form": true,
+"disabled": false,
+"inert": false,
+"form_method": "get",
+"opener": false,
+"custom": false,
+"kind": "",
+"html": "<button type=\"submit\">",
+"count": 1,
+"first_seen": false
+}
+],
+"inputs": [
+{
+"tag": "input",
+"type": "search",
+"name": "q",
+"id": "q",
+"selector": "#q",
+"label": "Search products",
+"accname": "Search products",
+"role": "searchbox",
+"required": false,
+"placeholder": "",
+"autocomplete": "",
+"min": null,
+"max": null,
+"minlength": null,
+"maxlength": null,
+"pattern": null,
+"html": "<input id=\"q\" name=\"q\" type=\"search\" value=\"canvas\">",
+"readonly": false,
+"disabled": false,
+"opener": false,
+"suggests": false,
+"checked": false,
+"chrome": false,
+"in_table": false,
+"region": "",
+"options": null
+}
+],
+"forms": [
+{
+"index": 0,
+"selector": "form:has-text(\"Search products Search\")",
+"open_tag": "<form action=\"/shop\" role=\"search\">",
+"synthetic": false,
+"action": "/shop",
+"method": "get",
+"hidden": [],
+"fields": [
+{
+"name": "q",
+"id": "q",
+"type": "search",
+"tag": "input",
+"selector": "#q",
+"required": false,
+"label": "Search products",
+"accname": "Search products",
+"role": "searchbox",
+"local_selector": "[id=\"q\"]",
+"global": true,
+"min": null,
+"max": null,
+"step": null,
+"readonly": false,
+"disabled": false,
+"placeholder": "",
+"autocomplete": "",
+"html": "<input id=\"q\" name=\"q\" type=\"search\" value=\"canvas\">",
+"chrome": false,
+"in_table": false
+}
+],
+"search_fields": [],
+"submit": {
+"text": "Search",
+"selector": "button:has-text(\"Search\")",
+"formaction": ""
+}
+}
+],
+"headings": [
+"Shop"
+],
+"itemNames": [],
+"draggables": [],
+"droppables": [],
+"hovers": [],
+"iframes": [],
+"itemLinks": {},
+"productNames": [],
+"imageCount": 0,
+"brokenImages": [],
+"imageAlts": [],
+"unsupported": [],
+"shadowRoots": 0,
+"tables": [],
+"totals": [],
+"skeleton": "07c057e307",
+"frames": [],
+"mobile_only": [],
+"layout": [],
+"component_reads": {},
+"repeated_fields": [],
+"visual": "visual/shop_q_canvas.json",
+"console_errors": [],
+"failed_requests": [],
+"seen_tried": [],
+"form_fills": [],
+"sections": [],
+"features": [
+"search",
+"protected"
+],
+"page_type": "content"
+},
+{
+"url": "http://shop.test/product/102",
+"depth": 1,
+"slug": "product_102",
+"auth": true,
+"found_by": "link",
+"status": 200,
+"load_time_ms": 578,
+"final_url": "http://shop.test/product/102",
+"title": "Trail Water Bottle - OrderShop",
+"lazy": false,
+"links": [
+{
+"href": "http://shop.test",
+"text": "Home",
+"visible": true,
+"external": false,
+"chrome": true
+},
+{
+"href": "http://shop.test/shop",
+"text": "Shop",
+"visible": true,
+"external": false,
+"chrome": true
+},
+{
+"href": "http://shop.test/cart",
+"text": "Cart (0)",
+"visible": true,
+"external": false,
+"chrome": true
+},
+{
+"href": "http://shop.test/wishlist",
+"text": "Wishlist (0)",
+"visible": true,
+"external": false,
+"chrome": true
+},
+{
+"href": "http://shop.test/orders",
+"text": "My orders",
+"visible": true,
+"external": false,
+"chrome": true
+},
+{
+"href": "http://shop.test/logout",
+"text": "Log out",
+"visible": true,
+"external": false,
+"chrome": true
+}
+],
+"buttons": [
+{
+"text": "Add to cart",
+"accname": "Add to cart",
+"role": "button",
+"selector": "#add",
+"type": "submit",
+"tag": "button",
+"href": "",
+"form_action": "/cart/add",
+"onclick": "",
+"named": true,
+"in_form": true,
+"disabled": false,
+"inert": false,
+"form_method": "post",
+"opener": false,
+"custom": false,
+"kind": "",
+"html": "<button type=\"submit\" id=\"add\">",
+"count": 1,
+"first_seen": false
+},
+{
+"text": "Add to wishlist",
+"accname": "Add to wishlist",
+"role": "button",
+"selector": "#wish",
+"type": "submit",
+"tag": "button",
+"href": "",
+"form_action": "/wishlist/add",
+"onclick": "",
+"named": true,
+"in_form": true,
+"disabled": false,
+"inert": false,
+"form_method": "post",
+"opener": false,
+"custom": false,
+"kind": "",
+"html": "<button type=\"submit\" formaction=\"/wishlist/add\" id=\"wish\">",
+"count": 1,
+"first_seen": false
+}
+],
+"inputs": [
+{
+"tag": "input",
+"type": "number",
+"name": "qty",
+"id": "qty",
+"selector": "#qty",
+"label": "Quantity",
+"accname": "Quantity",
+"role": "spinbutton",
+"required": false,
+"placeholder": "",
+"autocomplete": "",
+"min": "1",
+"max": null,
+"minlength": null,
+"maxlength": null,
+"pattern": null,
+"html": "<input id=\"qty\" name=\"qty\" type=\"number\" value=\"1\" min=\"1\">",
+"readonly": false,
+"disabled": false,
+"opener": false,
+"suggests": false,
+"checked": false,
+"chrome": false,
+"in_table": false,
+"region": "",
+"options": null
+}
+],
+"forms": [
+{
+"index": 0,
+"selector": "#\\[object\\ HTMLInputElement\\]",
+"open_tag": "<form method=\"post\" action=\"/cart/add\">",
+"synthetic": false,
+"action": "/cart/add",
+"method": "post",
+"hidden": [
+[
+"id",
+"102"
+]
+],
+"fields": [
+{
+"name": "qty",
+"id": "qty",
+"type": "number",
+"tag": "input",
+"selector": "#qty",
+"required": false,
+"label": "Quantity",
+"accname": "Quantity",
+"role": "spinbutton",
+"local_selector": "[id=\"qty\"]",
+"global": false,
+"min": "1",
+"max": null,
+"step": null,
+"readonly": false,
+"disabled": false,
+"placeholder": "",
+"autocomplete": "",
+"html": "<input id=\"qty\" name=\"qty\" type=\"number\" value=\"1\" min=\"1\">",
+"chrome": false,
+"in_table": false
+}
+],
+"search_fields": [],
+"submit": {
+"text": "Add to cart",
+"selector": "#add",
+"formaction": ""
+}
+}
+],
+"headings": [
+"Trail Water Bottle"
+],
+"itemNames": [],
+"draggables": [],
+"droppables": [],
+"hovers": [],
+"iframes": [],
+"itemLinks": {},
+"productNames": [],
+"imageCount": 0,
+"brokenImages": [],
+"imageAlts": [],
+"unsupported": [],
+"shadowRoots": 0,
+"tables": [],
+"totals": [],
+"skeleton": "db900a8e5c",
+"frames": [],
+"component_reads": {},
+"repeated_fields": [],
+"console_errors": [],
+"failed_requests": [],
+"seen_tried": [],
+"form_fills": [
+{
+"form": "#\\[object\\ HTMLInputElement\\]",
+"name": "Add to cart",
+"error": "form container '#\\\\[object\\\\ HTMLInputElement\\\\]' is not on the page"
+}
+],
+"sections": [],
+"features": [
+"add_to_cart",
+"wishlist",
+"protected"
+],
+"page_type": "product"
+},
+{
+"url": "http://shop.test/product/103",
+"depth": 1,
+"slug": "product_103",
+"auth": true,
+"found_by": "link",
+"status": 200,
+"load_time_ms": 561,
+"final_url": "http://shop.test/product/103",
+"title": "Wool Hiking Socks - OrderShop",
+"lazy": false,
+"links": [
+{
+"href": "http://shop.test",
+"text": "Home",
+"visible": true,
+"external": false,
+"chrome": true
+},
+{
+"href": "http://shop.test/shop",
+"text": "Shop",
+"visible": true,
+"external": false,
+"chrome": true
+},
+{
+"href": "http://shop.test/cart",
+"text": "Cart (0)",
+"visible": true,
+"external": false,
+"chrome": true
+},
+{
+"href": "http://shop.test/wishlist",
+"text": "Wishlist (0)",
+"visible": true,
+"external": false,
+"chrome": true
+},
+{
+"href": "http://shop.test/orders",
+"text": "My orders",
+"visible": true,
+"external": false,
+"chrome": true
+},
+{
+"href": "http://shop.test/logout",
+"text": "Log out",
+"visible": true,
+"external": false,
+"chrome": true
+}
+],
+"buttons": [
+{
+"text": "Add to cart",
+"accname": "Add to cart",
+"role": "button",
+"selector": "#add",
+"type": "submit",
+"tag": "button",
+"href": "",
+"form_action": "/cart/add",
+"onclick": "",
+"named": true,
+"in_form": true,
+"disabled": false,
+"inert": false,
+"form_method": "post",
+"opener": false,
+"custom": false,
+"kind": "",
+"html": "<button type=\"submit\" id=\"add\">",
+"count": 1,
+"first_seen": false
+},
+{
+"text": "Add to wishlist",
+"accname": "Add to wishlist",
+"role": "button",
+"selector": "#wish",
+"type": "submit",
+"tag": "button",
+"href": "",
+"form_action": "/wishlist/add",
+"onclick": "",
+"named": true,
+"in_form": true,
+"disabled": false,
+"inert": false,
+"form_method": "post",
+"opener": false,
+"custom": false,
+"kind": "",
+"html": "<button type=\"submit\" formaction=\"/wishlist/add\" id=\"wish\">",
+"count": 1,
+"first_seen": false
+}
+],
+"inputs": [
+{
+"tag": "select",
+"type": "select-one",
+"name": "size",
+"id": "size",
+"selector": "#size",
+"label": "Size",
+"accname": "Size",
+"role": "combobox",
+"required": true,
+"placeholder": "",
+"autocomplete": "",
+"min": null,
+"max": null,
+"minlength": null,
+"maxlength": null,
+"pattern": null,
+"html": "<select id=\"size\" name=\"size\" required=\"\">",
+"readonly": false,
+"disabled": false,
+"opener": false,
+"suggests": false,
+"checked": false,
+"chrome": false,
+"in_table": false,
+"region": "",
+"options": [
+{
+"value": "S",
+"text": "S"
+},
+{
+"value": "M",
+"text": "M"
+},
+{
+"value": "L",
+"text": "L"
+}
+]
+},
+{
+"tag": "input",
+"type": "number",
+"name": "qty",
+"id": "qty",
+"selector": "#qty",
+"label": "Quantity",
+"accname": "Quantity",
+"role": "spinbutton",
+"required": false,
+"placeholder": "",
+"autocomplete": "",
+"min": "1",
+"max": null,
+"minlength": null,
+"maxlength": null,
+"pattern": null,
+"html": "<input id=\"qty\" name=\"qty\" type=\"number\" value=\"1\" min=\"1\">",
+"readonly": false,
+"disabled": false,
+"opener": false,
+"suggests": false,
+"checked": false,
+"chrome": false,
+"in_table": false,
+"region": "",
+"options": null
+}
+],
+"forms": [
+{
+"index": 0,
+"selector": "#\\[object\\ HTMLInputElement\\]",
+"open_tag": "<form method=\"post\" action=\"/cart/add\">",
+"synthetic": false,
+"action": "/cart/add",
+"method": "post",
+"hidden": [
+[
+"id",
+"103"
+]
+],
+"fields": [
+{
+"name": "size",
+"id": "size",
+"type": "select-one",
+"tag": "select",
+"selector": "#size",
+"required": true,
+"label": "Size",
+"accname": "Size",
+"role": "combobox",
+"local_selector": "[id=\"size\"]",
+"global": false,
+"min": null,
+"max": null,
+"step": null,
+"readonly": null,
+"disabled": false,
+"placeholder": "",
+"autocomplete": "",
+"html": "<select id=\"size\" name=\"size\" required=\"\">",
+"chrome": false,
+"in_table": false
+},
+{
+"name": "qty",
+"id": "qty",
+"type": "number",
+"tag": "input",
+"selector": "#qty",
+"required": false,
+"label": "Quantity",
+"accname": "Quantity",
+"role": "spinbutton",
+"local_selector": "[id=\"qty\"]",
+"global": false,
+"min": "1",
+"max": null,
+"step": null,
+"readonly": false,
+"disabled": false,
+"placeholder": "",
+"autocomplete": "",
+"html": "<input id=\"qty\" name=\"qty\" type=\"number\" value=\"1\" min=\"1\">",
+"chrome": false,
+"in_table": false
+}
+],
+"search_fields": [],
+"submit": {
+"text": "Add to cart",
+"selector": "#add",
+"formaction": ""
+}
+}
+],
+"headings": [
+"Wool Hiking Socks"
+],
+"itemNames": [],
+"draggables": [],
+"droppables": [],
+"hovers": [],
+"iframes": [],
+"itemLinks": {},
+"productNames": [],
+"imageCount": 0,
+"brokenImages": [],
+"imageAlts": [],
+"unsupported": [],
+"shadowRoots": 0,
+"tables": [],
+"totals": [],
+"skeleton": "19e7a0f053",
+"frames": [],
+"component_reads": {},
+"repeated_fields": [],
+"console_errors": [],
+"failed_requests": [],
+"seen_tried": [],
+"form_fills": [],
+"sections": [],
+"features": [
+"option",
+"add_to_cart",
+"wishlist",
+"protected"
+],
+"page_type": "product"
+},
+{
+"url": "http://shop.test/shop",
+"depth": 1,
+"slug": "shop_x",
+"auth": false,
+"found_by": "link",
+"status": 200,
+"load_time_ms": 548,
+"final_url": "http://shop.test/shop",
+"title": "Shop - OrderShop",
+"lazy": false,
+"links": [
+{
+"href": "http://shop.test",
+"text": "Home",
+"visible": true,
+"external": false,
+"chrome": true
+},
+{
+"href": "http://shop.test/shop",
+"text": "Shop",
+"visible": true,
+"external": false,
+"chrome": true
+},
+{
+"href": "http://shop.test/cart",
+"text": "Cart (0)",
+"visible": true,
+"external": false,
+"chrome": true
+},
+{
+"href": "http://shop.test/wishlist",
+"text": "Wishlist (0)",
+"visible": true,
+"external": false,
+"chrome": true
+},
+{
+"href": "http://shop.test/signin",
+"text": "Sign in",
+"visible": true,
+"external": false,
+"chrome": true
+},
+{
+"href": "http://shop.test/product/101",
+"text": "Canvas Backpack",
+"visible": true,
+"external": false
+},
+{
+"href": "http://shop.test/product/102",
+"text": "Trail Water Bottle",
+"visible": true,
+"external": false
+},
+{
+"href": "http://shop.test/product/103",
+"text": "Wool Hiking Socks",
+"visible": true,
+"external": false
+},
+{
+"href": "http://shop.test/product/104",
+"text": "Camping Lantern",
+"visible": true,
+"external": false
+},
+{
+"href": "http://shop.test/product/105",
+"text": "Rain Jacket",
+"visible": true,
+"external": false
+},
+{
+"href": "http://shop.test/product/106",
+"text": "Summit Tent",
+"visible": true,
+"external": false
+}
+],
+"buttons": [
+{
+"text": "Search",
+"accname": "Search",
+"role": "button",
+"selector": "button:has-text(\"Search\")",
+"type": "submit",
+"tag": "button",
+"href": "",
+"form_action": "/shop",
+"onclick": "",
+"named": true,
+"in_form": true,
+"disabled": false,
+"inert": false,
+"form_method": "get",
+"opener": false,
+"custom": false,
+"kind": "",
+"html": "<button type=\"submit\">",
+"count": 1,
+"first_seen": false
+}
+],
+"inputs": [
+{
+"tag": "input",
+"type": "search",
+"name": "q",
+"id": "q",
+"selector": "#q",
+"label": "Search products",
+"accname": "Search products",
+"role": "searchbox",
+"required": false,
+"placeholder": "",
+"autocomplete": "",
+"min": null,
+"max": null,
+"minlength": null,
+"maxlength": null,
+"pattern": null,
+"html": "<input id=\"q\" name=\"q\" type=\"search\" value=\"\">",
+"readonly": false,
+"disabled": false,
+"opener": false,
+"suggests": false,
+"checked": false,
+"chrome": false,
+"in_table": false,
+"region": "",
+"options": null
+}
+],
+"forms": [
+{
+"index": 0,
+"selector": "form:has-text(\"Search products Search\")",
+"open_tag": "<form action=\"/shop\" role=\"search\">",
+"synthetic": false,
+"action": "/shop",
+"method": "get",
+"hidden": [],
+"fields": [
+{
+"name": "q",
+"id": "q",
+"type": "search",
+"tag": "input",
+"selector": "#q",
+"required": false,
+"label": "Search products",
+"accname": "Search products",
+"role": "searchbox",
+"local_selector": "[id=\"q\"]",
+"global": true,
+"min": null,
+"max": null,
+"step": null,
+"readonly": false,
+"disabled": false,
+"placeholder": "",
+"autocomplete": "",
+"html": "<input id=\"q\" name=\"q\" type=\"search\" value=\"\">",
+"chrome": false,
+"in_table": false
+}
+],
+"search_fields": [],
+"submit": {
+"text": "Search",
+"selector": "button:has-text(\"Search\")",
+"formaction": ""
+}
+}
+],
+"headings": [
+"Shop"
+],
+"itemNames": [
+"Canvas Backpack",
+"Trail Water Bottle",
+"Wool Hiking Socks",
+"Camping Lantern",
+"Rain Jacket",
+"Summit Tent"
+],
+"draggables": [],
+"droppables": [],
+"hovers": [],
+"iframes": [],
+"itemLinks": {
+"selector": "main > div.card a.name",
+"links": [
+{
+"href": "http://shop.test/product/101",
+"text": "Canvas Backpack"
+},
+{
+"href": "http://shop.test/product/102",
+"text": "Trail Water Bottle"
+},
+{
+"href": "http://shop.test/product/103",
+"text": "Wool Hiking Socks"
+},
+{
+"href": "http://shop.test/product/104",
+"text": "Camping Lantern"
+},
+{
+"href": "http://shop.test/product/105",
+"text": "Rain Jacket"
+},
+{
+"href": "http://shop.test/product/106",
+"text": "Summit Tent"
+}
+],
+"count": 6,
+"client_navigation": false,
+"cards": [
+"Canvas Backpack\n\n$49.90",
+"Trail Water Bottle\n\n$12.50",
+"Wool Hiking Socks\n\n$8.75",
+"Camping Lantern\n\n$23.40",
+"Rain Jacket\n\n$89.00",
+"Summit Tent\n\n$200.00 $160.00 -20%"
+],
+"odd": []
+},
+"productNames": [],
+"imageCount": 0,
+"brokenImages": [],
+"imageAlts": [],
+"unsupported": [],
+"shadowRoots": 0,
+"tables": [],
+"totals": [],
+"skeleton": "26ce1b8663",
+"frames": [],
+"mobile_only": [],
+"layout": [],
+"component_reads": {},
+"repeated_fields": [],
+"visual": "visual/shop_x.json",
+"console_errors": [],
+"failed_requests": [],
+"seen_tried": [],
+"form_fills": [],
+"sections": [],
+"features": [
+"search",
+"items"
+],
+"page_type": "listing"
+},
+{
+"url": "http://shop.test/cart",
+"depth": 1,
+"slug": "cart_x",
+"auth": false,
+"found_by": "link",
+"status": 200,
+"load_time_ms": 550,
+"final_url": "http://shop.test/cart",
+"title": "Your cart - OrderShop",
+"lazy": false,
+"links": [
+{
+"href": "http://shop.test",
+"text": "Home",
+"visible": true,
+"external": false,
+"chrome": true
+},
+{
+"href": "http://shop.test/shop",
+"text": "Shop",
+"visible": true,
+"external": false,
+"chrome": true
+},
+{
+"href": "http://shop.test/cart",
+"text": "Cart (0)",
+"visible": true,
+"external": false,
+"chrome": true
+},
+{
+"href": "http://shop.test/wishlist",
+"text": "Wishlist (0)",
+"visible": true,
+"external": false,
+"chrome": true
+},
+{
+"href": "http://shop.test/signin",
+"text": "Sign in",
+"visible": true,
+"external": false,
+"chrome": true
+}
+],
+"buttons": [],
+"inputs": [],
+"forms": [],
+"headings": [
+"Your cart"
+],
+"itemNames": [],
+"draggables": [],
+"droppables": [],
+"hovers": [],
+"iframes": [],
+"itemLinks": {},
+"productNames": [],
+"imageCount": 0,
+"brokenImages": [],
+"imageAlts": [],
+"unsupported": [],
+"shadowRoots": 0,
+"tables": [],
+"totals": [],
+"skeleton": "0e2862e507",
+"frames": [],
+"mobile_only": [],
+"layout": [],
+"component_reads": {},
+"repeated_fields": [],
+"visual": "visual/cart_x.json",
+"console_errors": [],
+"failed_requests": [],
+"seen_tried": [],
+"form_fills": [],
+"sections": [],
+"features": [],
+"page_type": "cart"
+},
+{
+"url": "http://shop.test/wishlist",
+"depth": 1,
+"slug": "wishlist_x",
+"auth": false,
+"found_by": "link",
+"status": 200,
+"load_time_ms": 548,
+"final_url": "http://shop.test/wishlist",
+"title": "Your wishlist - OrderShop",
+"lazy": false,
+"links": [
+{
+"href": "http://shop.test",
+"text": "Home",
+"visible": true,
+"external": false,
+"chrome": true
+},
+{
+"href": "http://shop.test/shop",
+"text": "Shop",
+"visible": true,
+"external": false,
+"chrome": true
+},
+{
+"href": "http://shop.test/cart",
+"text": "Cart (0)",
+"visible": true,
+"external": false,
+"chrome": true
+},
+{
+"href": "http://shop.test/wishlist",
+"text": "Wishlist (0)",
+"visible": true,
+"external": false,
+"chrome": true
+},
+{
+"href": "http://shop.test/signin",
+"text": "Sign in",
+"visible": true,
+"external": false,
+"chrome": true
+}
+],
+"buttons": [],
+"inputs": [],
+"forms": [],
+"headings": [
+"Your wishlist"
+],
+"itemNames": [],
+"draggables": [],
+"droppables": [],
+"hovers": [],
+"iframes": [],
+"itemLinks": {},
+"productNames": [],
+"imageCount": 0,
+"brokenImages": [],
+"imageAlts": [],
+"unsupported": [],
+"shadowRoots": 0,
+"tables": [],
+"totals": [],
+"skeleton": "0e2862e507",
+"frames": [],
+"mobile_only": [],
+"layout": [],
+"component_reads": {},
+"repeated_fields": [],
+"visual": "visual/wishlist_x.json",
+"console_errors": [],
+"failed_requests": [],
+"seen_tried": [],
+"form_fills": [],
+"sections": [],
+"features": [],
+"page_type": "wishlist"
+},
+{
+"url": "http://shop.test/product/101",
+"depth": 2,
+"slug": "product_101_x",
+"auth": false,
+"found_by": "link",
+"status": 200,
+"load_time_ms": 561,
+"final_url": "http://shop.test/product/101",
+"title": "Canvas Backpack - OrderShop",
+"lazy": false,
+"links": [
+{
+"href": "http://shop.test",
+"text": "Home",
+"visible": true,
+"external": false,
+"chrome": true
+},
+{
+"href": "http://shop.test/shop",
+"text": "Shop",
+"visible": true,
+"external": false,
+"chrome": true
+},
+{
+"href": "http://shop.test/cart",
+"text": "Cart (0)",
+"visible": true,
+"external": false,
+"chrome": true
+},
+{
+"href": "http://shop.test/wishlist",
+"text": "Wishlist (0)",
+"visible": true,
+"external": false,
+"chrome": true
+},
+{
+"href": "http://shop.test/signin",
+"text": "Sign in",
+"visible": true,
+"external": false,
+"chrome": true
+}
+],
+"buttons": [
+{
+"text": "Add to cart",
+"accname": "Add to cart",
+"role": "button",
+"selector": "#add",
+"type": "submit",
+"tag": "button",
+"href": "",
+"form_action": "/cart/add",
+"onclick": "",
+"named": true,
+"in_form": true,
+"disabled": false,
+"inert": false,
+"form_method": "post",
+"opener": false,
+"custom": false,
+"kind": "",
+"html": "<button type=\"submit\" id=\"add\">",
+"count": 1,
+"first_seen": false
+},
+{
+"text": "Add to wishlist",
+"accname": "Add to wishlist",
+"role": "button",
+"selector": "#wish",
+"type": "submit",
+"tag": "button",
+"href": "",
+"form_action": "/wishlist/add",
+"onclick": "",
+"named": true,
+"in_form": true,
+"disabled": false,
+"inert": false,
+"form_method": "post",
+"opener": false,
+"custom": false,
+"kind": "",
+"html": "<button type=\"submit\" formaction=\"/wishlist/add\" id=\"wish\">",
+"count": 1,
+"first_seen": false
+}
+],
+"inputs": [
+{
+"tag": "select",
+"type": "select-one",
+"name": "size",
+"id": "size",
+"selector": "#size",
+"label": "Size",
+"accname": "Size",
+"role": "combobox",
+"required": true,
+"placeholder": "",
+"autocomplete": "",
+"min": null,
+"max": null,
+"minlength": null,
+"maxlength": null,
+"pattern": null,
+"html": "<select id=\"size\" name=\"size\" required=\"\">",
+"readonly": false,
+"disabled": false,
+"opener": false,
+"suggests": false,
+"checked": false,
+"chrome": false,
+"in_table": false,
+"region": "",
+"options": [
+{
+"value": "S",
+"text": "S"
+},
+{
+"value": "M",
+"text": "M"
+},
+{
+"value": "L",
+"text": "L"
+}
+]
+},
+{
+"tag": "input",
+"type": "number",
+"name": "qty",
+"id": "qty",
+"selector": "#qty",
+"label": "Quantity",
+"accname": "Quantity",
+"role": "spinbutton",
+"required": false,
+"placeholder": "",
+"autocomplete": "",
+"min": "1",
+"max": null,
+"minlength": null,
+"maxlength": null,
+"pattern": null,
+"html": "<input id=\"qty\" name=\"qty\" type=\"number\" value=\"1\" min=\"1\">",
+"readonly": false,
+"disabled": false,
+"opener": false,
+"suggests": false,
+"checked": false,
+"chrome": false,
+"in_table": false,
+"region": "",
+"options": null
+}
+],
+"forms": [
+{
+"index": 0,
+"selector": "#\\[object\\ HTMLInputElement\\]",
+"open_tag": "<form method=\"post\" action=\"/cart/add\">",
+"synthetic": false,
+"action": "/cart/add",
+"method": "post",
+"hidden": [
+[
+"id",
+"101"
+]
+],
+"fields": [
+{
+"name": "size",
+"id": "size",
+"type": "select-one",
+"tag": "select",
+"selector": "#size",
+"required": true,
+"label": "Size",
+"accname": "Size",
+"role": "combobox",
+"local_selector": "[id=\"size\"]",
+"global": false,
+"min": null,
+"max": null,
+"step": null,
+"readonly": null,
+"disabled": false,
+"placeholder": "",
+"autocomplete": "",
+"html": "<select id=\"size\" name=\"size\" required=\"\">",
+"chrome": false,
+"in_table": false
+},
+{
+"name": "qty",
+"id": "qty",
+"type": "number",
+"tag": "input",
+"selector": "#qty",
+"required": false,
+"label": "Quantity",
+"accname": "Quantity",
+"role": "spinbutton",
+"local_selector": "[id=\"qty\"]",
+"global": false,
+"min": "1",
+"max": null,
+"step": null,
+"readonly": false,
+"disabled": false,
+"placeholder": "",
+"autocomplete": "",
+"html": "<input id=\"qty\" name=\"qty\" type=\"number\" value=\"1\" min=\"1\">",
+"chrome": false,
+"in_table": false
+}
+],
+"search_fields": [],
+"submit": {
+"text": "Add to cart",
+"selector": "#add",
+"formaction": ""
+}
+}
+],
+"headings": [
+"Canvas Backpack"
+],
+"itemNames": [],
+"draggables": [],
+"droppables": [],
+"hovers": [],
+"iframes": [],
+"itemLinks": {},
+"productNames": [],
+"imageCount": 0,
+"brokenImages": [],
+"imageAlts": [],
+"unsupported": [],
+"shadowRoots": 0,
+"tables": [],
+"totals": [],
+"skeleton": "19e7a0f053",
+"frames": [],
+"component_reads": {},
+"repeated_fields": [],
+"console_errors": [],
+"failed_requests": [],
+"seen_tried": [],
+"form_fills": [],
+"sections": [],
+"features": [
+"option",
+"add_to_cart",
+"wishlist"
+],
+"page_type": "product"
+},
+{
+"url": "http://shop.test/product/102",
+"depth": 2,
+"slug": "product_102_x",
+"auth": false,
+"found_by": "link",
+"status": 200,
+"load_time_ms": 568,
+"final_url": "http://shop.test/product/102",
+"title": "Trail Water Bottle - OrderShop",
+"lazy": false,
+"links": [
+{
+"href": "http://shop.test",
+"text": "Home",
+"visible": true,
+"external": false,
+"chrome": true
+},
+{
+"href": "http://shop.test/shop",
+"text": "Shop",
+"visible": true,
+"external": false,
+"chrome": true
+},
+{
+"href": "http://shop.test/cart",
+"text": "Cart (0)",
+"visible": true,
+"external": false,
+"chrome": true
+},
+{
+"href": "http://shop.test/wishlist",
+"text": "Wishlist (0)",
+"visible": true,
+"external": false,
+"chrome": true
+},
+{
+"href": "http://shop.test/signin",
+"text": "Sign in",
+"visible": true,
+"external": false,
+"chrome": true
+}
+],
+"buttons": [
+{
+"text": "Add to cart",
+"accname": "Add to cart",
+"role": "button",
+"selector": "#add",
+"type": "submit",
+"tag": "button",
+"href": "",
+"form_action": "/cart/add",
+"onclick": "",
+"named": true,
+"in_form": true,
+"disabled": false,
+"inert": false,
+"form_method": "post",
+"opener": false,
+"custom": false,
+"kind": "",
+"html": "<button type=\"submit\" id=\"add\">",
+"count": 1,
+"first_seen": false
+},
+{
+"text": "Add to wishlist",
+"accname": "Add to wishlist",
+"role": "button",
+"selector": "#wish",
+"type": "submit",
+"tag": "button",
+"href": "",
+"form_action": "/wishlist/add",
+"onclick": "",
+"named": true,
+"in_form": true,
+"disabled": false,
+"inert": false,
+"form_method": "post",
+"opener": false,
+"custom": false,
+"kind": "",
+"html": "<button type=\"submit\" formaction=\"/wishlist/add\" id=\"wish\">",
+"count": 1,
+"first_seen": false
+}
+],
+"inputs": [
+{
+"tag": "input",
+"type": "number",
+"name": "qty",
+"id": "qty",
+"selector": "#qty",
+"label": "Quantity",
+"accname": "Quantity",
+"role": "spinbutton",
+"required": false,
+"placeholder": "",
+"autocomplete": "",
+"min": "1",
+"max": null,
+"minlength": null,
+"maxlength": null,
+"pattern": null,
+"html": "<input id=\"qty\" name=\"qty\" type=\"number\" value=\"1\" min=\"1\">",
+"readonly": false,
+"disabled": false,
+"opener": false,
+"suggests": false,
+"checked": false,
+"chrome": false,
+"in_table": false,
+"region": "",
+"options": null
+}
+],
+"forms": [
+{
+"index": 0,
+"selector": "#\\[object\\ HTMLInputElement\\]",
+"open_tag": "<form method=\"post\" action=\"/cart/add\">",
+"synthetic": false,
+"action": "/cart/add",
+"method": "post",
+"hidden": [
+[
+"id",
+"102"
+]
+],
+"fields": [
+{
+"name": "qty",
+"id": "qty",
+"type": "number",
+"tag": "input",
+"selector": "#qty",
+"required": false,
+"label": "Quantity",
+"accname": "Quantity",
+"role": "spinbutton",
+"local_selector": "[id=\"qty\"]",
+"global": false,
+"min": "1",
+"max": null,
+"step": null,
+"readonly": false,
+"disabled": false,
+"placeholder": "",
+"autocomplete": "",
+"html": "<input id=\"qty\" name=\"qty\" type=\"number\" value=\"1\" min=\"1\">",
+"chrome": false,
+"in_table": false
+}
+],
+"search_fields": [],
+"submit": {
+"text": "Add to cart",
+"selector": "#add",
+"formaction": ""
+}
+}
+],
+"headings": [
+"Trail Water Bottle"
+],
+"itemNames": [],
+"draggables": [],
+"droppables": [],
+"hovers": [],
+"iframes": [],
+"itemLinks": {},
+"productNames": [],
+"imageCount": 0,
+"brokenImages": [],
+"imageAlts": [],
+"unsupported": [],
+"shadowRoots": 0,
+"tables": [],
+"totals": [],
+"skeleton": "db900a8e5c",
+"frames": [],
+"component_reads": {},
+"repeated_fields": [],
+"console_errors": [],
+"failed_requests": [],
+"seen_tried": [],
+"form_fills": [],
+"sections": [],
+"features": [
+"add_to_cart",
+"wishlist"
+],
+"page_type": "product"
+},
+{
+"url": "http://shop.test/product/103",
+"depth": 2,
+"slug": "product_103_x",
+"auth": false,
+"found_by": "link",
+"status": 200,
+"load_time_ms": 553,
+"final_url": "http://shop.test/product/103",
+"title": "Wool Hiking Socks - OrderShop",
+"lazy": false,
+"links": [
+{
+"href": "http://shop.test",
+"text": "Home",
+"visible": true,
+"external": false,
+"chrome": true
+},
+{
+"href": "http://shop.test/shop",
+"text": "Shop",
+"visible": true,
+"external": false,
+"chrome": true
+},
+{
+"href": "http://shop.test/cart",
+"text": "Cart (0)",
+"visible": true,
+"external": false,
+"chrome": true
+},
+{
+"href": "http://shop.test/wishlist",
+"text": "Wishlist (0)",
+"visible": true,
+"external": false,
+"chrome": true
+},
+{
+"href": "http://shop.test/signin",
+"text": "Sign in",
+"visible": true,
+"external": false,
+"chrome": true
+}
+],
+"buttons": [
+{
+"text": "Add to cart",
+"accname": "Add to cart",
+"role": "button",
+"selector": "#add",
+"type": "submit",
+"tag": "button",
+"href": "",
+"form_action": "/cart/add",
+"onclick": "",
+"named": true,
+"in_form": true,
+"disabled": false,
+"inert": false,
+"form_method": "post",
+"opener": false,
+"custom": false,
+"kind": "",
+"html": "<button type=\"submit\" id=\"add\">",
+"count": 1,
+"first_seen": false
+},
+{
+"text": "Add to wishlist",
+"accname": "Add to wishlist",
+"role": "button",
+"selector": "#wish",
+"type": "submit",
+"tag": "button",
+"href": "",
+"form_action": "/wishlist/add",
+"onclick": "",
+"named": true,
+"in_form": true,
+"disabled": false,
+"inert": false,
+"form_method": "post",
+"opener": false,
+"custom": false,
+"kind": "",
+"html": "<button type=\"submit\" formaction=\"/wishlist/add\" id=\"wish\">",
+"count": 1,
+"first_seen": false
+}
+],
+"inputs": [
+{
+"tag": "select",
+"type": "select-one",
+"name": "size",
+"id": "size",
+"selector": "#size",
+"label": "Size",
+"accname": "Size",
+"role": "combobox",
+"required": true,
+"placeholder": "",
+"autocomplete": "",
+"min": null,
+"max": null,
+"minlength": null,
+"maxlength": null,
+"pattern": null,
+"html": "<select id=\"size\" name=\"size\" required=\"\">",
+"readonly": false,
+"disabled": false,
+"opener": false,
+"suggests": false,
+"checked": false,
+"chrome": false,
+"in_table": false,
+"region": "",
+"options": [
+{
+"value": "S",
+"text": "S"
+},
+{
+"value": "M",
+"text": "M"
+},
+{
+"value": "L",
+"text": "L"
+}
+]
+},
+{
+"tag": "input",
+"type": "number",
+"name": "qty",
+"id": "qty",
+"selector": "#qty",
+"label": "Quantity",
+"accname": "Quantity",
+"role": "spinbutton",
+"required": false,
+"placeholder": "",
+"autocomplete": "",
+"min": "1",
+"max": null,
+"minlength": null,
+"maxlength": null,
+"pattern": null,
+"html": "<input id=\"qty\" name=\"qty\" type=\"number\" value=\"1\" min=\"1\">",
+"readonly": false,
+"disabled": false,
+"opener": false,
+"suggests": false,
+"checked": false,
+"chrome": false,
+"in_table": false,
+"region": "",
+"options": null
+}
+],
+"forms": [
+{
+"index": 0,
+"selector": "#\\[object\\ HTMLInputElement\\]",
+"open_tag": "<form method=\"post\" action=\"/cart/add\">",
+"synthetic": false,
+"action": "/cart/add",
+"method": "post",
+"hidden": [
+[
+"id",
+"103"
+]
+],
+"fields": [
+{
+"name": "size",
+"id": "size",
+"type": "select-one",
+"tag": "select",
+"selector": "#size",
+"required": true,
+"label": "Size",
+"accname": "Size",
+"role": "combobox",
+"local_selector": "[id=\"size\"]",
+"global": false,
+"min": null,
+"max": null,
+"step": null,
+"readonly": null,
+"disabled": false,
+"placeholder": "",
+"autocomplete": "",
+"html": "<select id=\"size\" name=\"size\" required=\"\">",
+"chrome": false,
+"in_table": false
+},
+{
+"name": "qty",
+"id": "qty",
+"type": "number",
+"tag": "input",
+"selector": "#qty",
+"required": false,
+"label": "Quantity",
+"accname": "Quantity",
+"role": "spinbutton",
+"local_selector": "[id=\"qty\"]",
+"global": false,
+"min": "1",
+"max": null,
+"step": null,
+"readonly": false,
+"disabled": false,
+"placeholder": "",
+"autocomplete": "",
+"html": "<input id=\"qty\" name=\"qty\" type=\"number\" value=\"1\" min=\"1\">",
+"chrome": false,
+"in_table": false
+}
+],
+"search_fields": [],
+"submit": {
+"text": "Add to cart",
+"selector": "#add",
+"formaction": ""
+}
+}
+],
+"headings": [
+"Wool Hiking Socks"
+],
+"itemNames": [],
+"draggables": [],
+"droppables": [],
+"hovers": [],
+"iframes": [],
+"itemLinks": {},
+"productNames": [],
+"imageCount": 0,
+"brokenImages": [],
+"imageAlts": [],
+"unsupported": [],
+"shadowRoots": 0,
+"tables": [],
+"totals": [],
+"skeleton": "19e7a0f053",
+"frames": [],
+"component_reads": {},
+"repeated_fields": [],
+"console_errors": [],
+"failed_requests": [],
+"seen_tried": [],
+"form_fills": [],
+"sections": [],
+"features": [
+"option",
+"add_to_cart",
+"wishlist"
+],
+"page_type": "product"
+}
+]

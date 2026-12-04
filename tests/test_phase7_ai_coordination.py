@@ -6,6 +6,8 @@ Real separate OS processes share the coordinator's SQLite file (A-D); provider a
   B  separate credentials do not wait for each other
   C  simultaneous reservations cannot together pass the run's budget
   D  a crashed worker's reservation is recovered (expired), and says so
+  D2 ... but its estimate stays charged to the run's budget and the key's cap (the provider may have billed it);
+     a worker that releases late replaces the estimate with the reported usage
   E  readiness probes go through the same accounting
   F  Retry-After is respected
   G  exhausted quota is not retried
@@ -95,6 +97,30 @@ def test_d_a_crashed_workers_reservation_is_recovered():
     assert _workers(1, credential="openai:crash", hold=0, limit=1) == ["done"]  # (its slot came back)
     states = [r["state"] for r in _rows() if r["credential"] == "openai:crash"]
     assert states[0] == "expired" and "did not release" in _rows()[0]["status"]
+
+
+def test_d2_a_crashed_workers_estimate_stays_charged_until_its_usage_is_known(monkeypatch):
+    monkeypatch.setenv("QPILOT_AI_CREDENTIAL_BUDGET_USD", "1.0")
+    # the worker crashed after the provider answered: its slot comes back, its spending must not vanish
+    assert _workers(1, credential="openai:cr2", hold=0, limit=1, ttl=0.2, release=False, budget=1.0, est_cost=0.6,
+                    execution="ex-crash") == ["done"]
+    time.sleep(0.3)
+    # 0.6 (expired, still charged) + 0.6 > 1.0: refused for the run's budget AND for the key's total cap
+    assert _workers(1, credential="openai:cr2", hold=0, limit=1, budget=1.0, est_cost=0.6,
+                    execution="ex-crash") == ["refused"]
+    assert _workers(1, credential="openai:cr2", hold=0, limit=1, est_cost=0.6, execution="ex-other") == ["refused"]
+    crashed = next(r for r in _rows() if r["credential"] == "openai:cr2")
+    assert crashed["state"] == "expired"
+    u = co.usage("ex-crash", budget_usd=1.0)
+    assert u["expired"] == 1 and u["expired_estimate_usd"] == 0.6 and u["estimated_cost_usd"] == 0.6
+    assert u["budget_remaining_usd"] == 0.4
+    assert co.credential_usage("openai:cr2")["estimated_cost_usd"] == 0.6
+    # the worker was only slow: its late release records what the provider reported, which replaces the estimate
+    co.release(crashed["id"], status="ok", in_tokens=10, out_tokens=3, cost=0.05, measured=True)
+    u = co.usage("ex-crash", budget_usd=1.0)
+    assert u["expired"] == 0 and u["estimated_cost_usd"] == 0.05 and u["measured_requests"] == 1
+    assert _workers(1, credential="openai:cr2", hold=0, limit=1, budget=1.0, est_cost=0.6,
+                    execution="ex-crash") == ["done"]
 
 
 @pytest.mark.real_preflight

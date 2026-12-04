@@ -173,6 +173,10 @@ class Settings:
     test_coupon: str = os.getenv("TEST_COUPON", "").strip()
     tax_rate: str = os.getenv("TEST_TAX_RATE", "").strip()
     tax_on_shipping: bool = os.getenv("TEST_TAX_ON_SHIPPING", "0").lower() in ("1", "true", "yes")
+    # the order journey sends the successful order request ONCE more and checks that no second order appears
+    # (duplicate-order prevention). It places a real extra order when the website has the bug, so it is off unless
+    # asked for, and only acts when this run may place test orders (demo / sandbox) - meant for your own test shop
+    duplicate_submit: bool = os.getenv("TEST_DUPLICATE_SUBMIT", "0").lower() in ("1", "true", "yes")
     # staging on a host that does not look like a test copy: data is only changed after this second confirmation
     confirm_writes: bool = os.getenv("CONFIRM_WRITES", "0").lower() in ("1", "true", "yes")
     # Human review between test design and the scripts: auto = on staging, on = always, off = never

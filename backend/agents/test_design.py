@@ -1253,6 +1253,67 @@ def builtin_journeys(pages: list[dict], limit: int = LARGE) -> list[dict]:
         j["files"] = [ORDER_FILE]
         out.append(j)
 
+        # 2c) the other shop journeys on the same product, list and cart (backend/order_journey.py SHOP_JOURNEYS):
+        # emptying the cart, leaving the checkout, the wishlist, a sale price, a visitor's checkout. Each one removes
+        # what it added; none places an order unless this run may place test orders (the guest checkout).
+        from urllib.parse import urlparse as _up
+        base = {k: v for k, v in j["spec"].items() if k != "placing"}
+        wish = next((f for f in page_features(prod) if f["kind"] == "wishlist"), None)
+        wish_page = next((p for p in pages if p.get("page_type") == "wishlist"), None)
+        wish_link = next(({"selector": f'a[href$="{_up(l["href"]).path}"]', "url": l["href"]}
+                          for l in prod.get("links", []) if not l.get("external") and l.get("href")
+                          and re.search(r"^\s*(my )?(wish ?list|favou?rites|saved items)\b", l.get("text") or "", re.I)),
+                         None)
+        shop = [("empty_cart", "Empty cart: add a product, remove its line - the cart says it is empty",
+                 ["Open a product and add it (in a fresh visitor's cart)", "The cart lists it; its badge counts it",
+                  "Remove that line", "The cart says it is empty, shows no total (or 0) and a badge of 0",
+                  "Checkout is not offered for the empty cart"],
+                 "An empty cart says so, totals 0, counts 0 and cannot be checked out",
+                 {"guest": True}),  # (as a visitor: its own fresh cart - never the test account's items)
+                ("abandon", "Checkout abandonment: open the checkout, leave it, come back - the cart is kept, no order",
+                 ["Add a product, open the cart, press Checkout", "Fill the checkout boxes (never sent)",
+                  "Leave for the product list, then open the cart again",
+                  "The cart still lists the product with the same quantity",
+                  "The order history has no new order"],
+                 "Leaving the checkout keeps the cart and creates no order", {}),
+                ("discount", "Product discount: a sale price is charged the same on the list, product page, cart and checkout",
+                 ["Find a product whose price is shown struck through (a sale)",
+                  "Its page shows the same current and old price; a stated '-N%' matches the two prices",
+                  "Add it: the cart line and the checkout charge the current price"],
+                 "The discounted price is the same everywhere it is shown; a stated rate matches it (cents rounding "
+                 "allowed); no pricing rule the website does not state is assumed", {}),
+                ("guest", "Guest checkout: a visitor (not signed in) checks out"
+                 + (" - empty required boxes are refused, a sandbox test order is confirmed" if placing else
+                    " - up to the order button (placing a test order is not authorized)"),
+                 ["In a fresh browser that never signed in, add a product and open the cart", "Press Checkout",
+                  "The checkout is offered to the visitor (or the run reports it is not offered)"]
+                 + (["Press the order button with every box empty: it is refused",
+                     "Fill shipping / billing with test values, pay with the sandbox test card: an order number is shown"]
+                    if placing else ["Stop at the order button - it is shown, it is not pressed"]),
+                 "A visitor can check out (or the website clearly asks to sign in); empty required boxes are refused",
+                 {"placing": placing})]
+        if wish and (wish_page or wish_link):
+            shop.insert(2, ("wishlist", f"Wishlist: '{wish['name']}' saves the product; no duplicates, move to cart, remove",
+                            [f"Open a product, click '{wish['name']}'",
+                             "The wishlist lists it with the same price; its count went up by one",
+                             "Saving it again does not list it twice",
+                             "'Move to cart' puts it in the cart at the same price", "'Remove' takes it out again"],
+                            "The wishlist keeps the product's identity and price, never lists it twice, and its count "
+                            "follows; moving and removing work", {
+                                "wish": wish["selector"], "wishlist_url": (wish_page or {}).get("url")
+                                or (wish_link or {}).get("url") or "", "wish_link": (wish_link or {}).get("selector", "")}))
+        visitor_list = any(not p.get("auth") and _normalize(p["url"]) == _normalize(lst["url"]) for p in pages)
+        for kind, title, steps, expected, extra in shop:
+            if len(out) >= limit:
+                break
+            if kind in ("empty_cart", "guest") and not visitor_list:
+                continue  # (a visitor's journey: this shop's product list needs an account)
+            jj = _journey(len(out) + 1, kind, title, [f"Open {_page_name(lst)}"] + steps, expected,
+                          [lst, prod] + ([cart_page] if cart_page else []), dict(base, **extra),
+                          guest=kind == "guest" or j["guest"], test_data=word)
+            jj["files"] = [ORDER_FILE]
+            out.append(jj)
+
     # 3) orders + tracking BEFORE short Shop-on cases (Phase 1: orders.tracking stayed untested under LARGE).
     for p in pages:
         f = next((x for x in page_features(p) if x["kind"] == "order_link"), None)

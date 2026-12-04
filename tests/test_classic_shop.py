@@ -150,7 +150,7 @@ def test_the_shopping_journey_passes_only_with_every_step_verified(clean):
 
 def test_protected_actions_are_blocked_and_the_missing_account_is_reported(clean):
     d, shop, run = clean
-    blocked = {c["title"].split("'")[1] for c in d["test_cases"] if c["execution_status"] == "Blocked"}
+    blocked = {c["title"].split("'")[1] for c in d["test_cases"] if c["execution_status"] == "Blocked" and "'" in c["title"]}
     assert "Subscribe" in blocked and blocked & {"Confirm Order", "Checkout"}, blocked
     for never in ("POST checkout/confirm", "GET account/logout", "POST account/subscriber", "POST content/contact",
                   "POST account/create"):

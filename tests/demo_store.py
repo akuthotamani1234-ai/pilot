@@ -395,7 +395,8 @@ new IntersectionObserver((es, o) => {{ if (es.some(e => e.isIntersecting)) {{
                     if store.bugs:  # planted bug: saving fails with an error message
                         return self._json({"message": "Something went wrong - the item could not be saved",
                                            "ok": False, "cart": count()})
-                    s["wish"].append(p["name"])
+                    if p["name"] not in s["wish"]:  # (saved once: saving it again keeps one line)
+                        s["wish"].append(p["name"])
                     return self._json({"message": "Saved to your wishlist", "cart": count()})
                 if u.path == "/compare/add" and p:
                     if p["name"] not in [c["name"] for c in s["compare"]]:

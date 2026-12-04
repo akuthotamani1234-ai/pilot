@@ -13,7 +13,10 @@ step) shared by the processes of one installation:
   release()   after it: the estimate is replaced by the usage the provider reported (measured), or kept as an estimate
               when it reported none; the status (ok / failed / cancelled) and retries are recorded
   expiry      a reservation not released by its deadline (a crashed worker) is EXPIRED at the next reserve() - its slot
-              comes back, its estimate stops counting, and the record says so
+              comes back and the record says so. Its ESTIMATE KEEPS COUNTING against the run's budget and the key's
+              cap: the worker may have crashed after the provider answered (and billed), so the conservative upper
+              estimate (input + every reserved output token) stays charged. A worker that releases late still records
+              the usage the provider reported, which then replaces the estimate.
   usage()     per run: requests, measured vs estimated tokens, estimated cost, unknown-priced requests, retries,
               rate-limit events, budget consumed / remaining. Estimates are Qpilot's, never the provider's invoice.
 """
@@ -75,7 +78,8 @@ def credential_usage(credential: str) -> dict:
     """What one key has used across all runs of this installation (estimated cost, requests)."""
     db = _connect()
     try:
-        row = db.execute("SELECT COUNT(*), COALESCE(SUM(CASE WHEN state = 'done' THEN COALESCE(cost, est_cost) END), 0),"
+        row = db.execute("SELECT COUNT(*), COALESCE(SUM(CASE WHEN state = 'done' THEN COALESCE(cost, est_cost) "
+                         "WHEN state = 'expired' THEN est_cost END), 0),"
                          " SUM(state = 'active') FROM ai_requests WHERE credential = ?", (credential,)).fetchone()
     finally:
         db.close()
@@ -128,8 +132,8 @@ def reserve(*, provider: str, model: str, credential: str, execution: str, est_i
                 _expire(db, now)
                 if budget_usd and est_cost is not None:
                     spent = db.execute(
-                        "SELECT COALESCE(SUM(CASE WHEN state = 'active' THEN est_cost ELSE COALESCE(cost, est_cost) END), 0)"
-                        " FROM ai_requests WHERE execution = ? AND state IN ('active', 'done')", (execution,)).fetchone()[0]
+                        "SELECT COALESCE(SUM(CASE WHEN state IN ('active', 'expired') THEN est_cost ELSE COALESCE(cost, est_cost) END), 0)"
+                        " FROM ai_requests WHERE execution = ? AND state IN ('active', 'done', 'expired')", (execution,)).fetchone()[0]
                     if spent + est_cost > budget_usd + 1e-12:
                         db.execute("COMMIT")
                         raise AdmissionRefused(
@@ -143,8 +147,8 @@ def reserve(*, provider: str, model: str, credential: str, execution: str, est_i
                             f"{provider} {model or ''}: its price is unknown, so it cannot be admitted under the key's "
                             f"total cap of ${cap:g} (QPILOT_AI_CREDENTIAL_BUDGET_USD)")
                     used = db.execute(
-                        "SELECT COALESCE(SUM(CASE WHEN state = 'active' THEN est_cost ELSE COALESCE(cost, est_cost) END), 0)"
-                        " FROM ai_requests WHERE credential = ? AND state IN ('active', 'done')", (credential,)).fetchone()[0]
+                        "SELECT COALESCE(SUM(CASE WHEN state IN ('active', 'expired') THEN est_cost ELSE COALESCE(cost, est_cost) END), 0)"
+                        " FROM ai_requests WHERE credential = ? AND state IN ('active', 'done', 'expired')", (credential,)).fetchone()[0]
                     if used + est_cost > cap + 1e-12:
                         db.execute("COMMIT")
                         raise AdmissionRefused(
@@ -177,7 +181,7 @@ def release(rid: str, *, status: str, in_tokens: int | None = None, out_tokens: 
     db = _connect()
     try:
         db.execute("UPDATE ai_requests SET state = 'done', finished = ?, status = ?, in_tokens = ?, out_tokens = ?, "
-                   "cost = ?, measured = ?, retries = ?, rate_limited = ? WHERE id = ? AND state = 'active'",
+                   "cost = ?, measured = ?, retries = ?, rate_limited = ? WHERE id = ? AND state IN ('active', 'expired')",
                    (time.time(), status[:120], in_tokens, out_tokens, cost, 1 if measured else 0, retries,
                     1 if rate_limited else 0, rid))
     finally:
@@ -204,14 +208,16 @@ def usage(execution: str, budget_usd: float | None = None) -> dict:
     finally:
         db.close()
     done = [r for r in rows if r["state"] == "done"]
-    cost = sum((r["cost"] if r["cost"] is not None else r["est_cost"] or 0) for r in done if r["priced"])
+    expired = [r for r in rows if r["state"] == "expired" and r["priced"]]
+    held = sum(r["est_cost"] or 0 for r in expired)  # (crashed workers: their upper estimate stays charged)
+    cost = sum((r["cost"] if r["cost"] is not None else r["est_cost"] or 0) for r in done if r["priced"]) + held
     out = {"requests": len(rows), "finished": len(done), "in_flight": sum(r["state"] == "active" for r in rows),
            "expired": sum(r["state"] == "expired" for r in rows),
            "measured_requests": sum(1 for r in done if r["measured"]),
            "estimated_requests": sum(1 for r in done if not r["measured"]),
            "input_tokens": sum(r["in_tokens"] or 0 for r in done), "output_tokens": sum(r["out_tokens"] or 0 for r in done),
            "unknown_price_requests": sum(1 for r in rows if not r["priced"]),
-           "estimated_cost_usd": round(cost, 6), "retries": sum(r["retries"] for r in rows),
+           "estimated_cost_usd": round(cost, 6), "expired_estimate_usd": round(held, 6), "retries": sum(r["retries"] for r in rows),
            "rate_limit_events": sum(r["rate_limited"] for r in rows),
            "note": "Qpilot's estimate from list prices and reported usage - not the provider's invoice."}
     if budget_usd:

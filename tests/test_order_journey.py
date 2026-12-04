@@ -172,12 +172,15 @@ def test_order_settings_never_hand_out_cards_without_a_sandbox_run(monkeypatch):
 
 
 # ------------------------------------------------------------------ the whole tester on OrderShop (no AI)
-def _run(tmp_path_factory, name, deliver=False, bugs=(), authorized=True, steps=False):
+def _run_all(tmp_path_factory, name, deliver=False, bugs=(), authorized=True, steps=False, duplicate=False):
+    """The whole tester on OrderShop: (every case, every result, the shop)."""
     from tests.accuracy_benchmark import run_agent
     from tests.order_shop import EMAIL, PASSWORD, OrderShop
     env = {"TEST_ENVIRONMENT": "staging", "CONFIRM_WRITES": "1", "TEST_COUPON": "SAVE10", "TEST_TAX_RATE": "0.08"}
     if authorized:
         env.update({"ALLOW_ACTIONS": "pay", "TEST_PAYMENT": "1", "QA_PAYMENT_SANDBOX": "stripe"})
+    if duplicate:
+        env["TEST_DUPLICATE_SUBMIT"] = "1"
     shop = OrderShop(deliver=deliver, bugs=bugs, steps=steps).start()
     try:
         run, _ = run_agent(shop, tmp_path_factory.mktemp(name), env, account=(EMAIL, PASSWORD))
@@ -185,9 +188,21 @@ def _run(tmp_path_factory, name, deliver=False, bugs=(), authorized=True, steps=
         shop.stop()
     cases = json.loads((run / "test_cases.json").read_text(encoding="utf-8"))
     results = json.loads((run / "results.json").read_text(encoding="utf-8"))
+    return cases, results, shop
+
+
+def _result_of(case, results):
+    return next(r for r in results if r["file"] == ORDER_FILE and r.get("test") in case["tests"])
+
+
+def _run(tmp_path_factory, name, **kw):
+    cases, results, shop = _run_all(tmp_path_factory, name, **kw)
     journey = next(c for c in cases if c.get("journey") == "order")
-    result = next(r for r in results if r["file"] == ORDER_FILE)
-    return journey, result, shop
+    return journey, _result_of(journey, results), shop
+
+
+def _account_orders(shop):  # (the order journey's; the guest checkout journey places its own visitor order)
+    return [o for o in shop.orders if o.get("user")]
 
 
 @pytest.mark.slow
@@ -202,7 +217,7 @@ def test_the_complete_order_lifecycle_is_verified_across_pages(tmp_path_factory)
                  "total: the invoice", "is now 'Cancelled'", "the refunded amount"):
         assert step in done, (step, result["steps"])
     assert result["checks"] >= 30
-    (order,) = shop.orders  # exactly ONE order was placed (the declined card placed none), and it was cancelled
+    (order,) = _account_orders(shop)  # exactly ONE order was placed (the declined card placed none), and it was cancelled
     assert order["status"] == "Cancelled" and order["refund"] == order["totals"]["total"]
 
 
@@ -211,7 +226,7 @@ def test_the_return_path_is_verified_when_the_order_is_delivered(tmp_path_factor
     journey, result, shop = _run(tmp_path_factory, "order_return", deliver=True)
     assert journey["execution_status"] == "Passed", journey.get("actual_result")
     assert any("'Return Requested'" in s for s in result["steps"]), result["steps"]
-    assert shop.orders[0]["status"] == "Return requested"
+    assert _account_orders(shop)[0]["status"] == "Return requested"
 
 
 @pytest.mark.slow
@@ -233,6 +248,63 @@ def test_each_business_defect_fails_the_journey(tmp_path_factory, bug, deliver, 
     assert re.search(why, journey.get("actual_result") or "", re.I), (bug, journey.get("actual_result"))
 
 
+# ------------------------------------------------------------------ the other shop journeys (real browser, OrderShop)
+SHOP_KINDS = {"order", "empty_cart", "abandon", "wishlist", "discount", "guest"}
+
+
+@pytest.mark.slow
+def test_every_shop_journey_passes_on_the_clean_shop_and_nothing_fails_for_a_required_size(tmp_path_factory):
+    cases, results, shop = _run_all(tmp_path_factory, "shop_clean")
+    by_kind = {c["journey"]: c for c in cases if c.get("journey") in SHOP_KINDS}
+    assert set(by_kind) == SHOP_KINDS
+    for kind, case in by_kind.items():
+        assert case["execution_status"] == "Passed", (kind, case.get("actual_result"))
+    # required options (Size is `required` on OrderShop): no per-product check fails for want of a chosen size
+    failed = [(c["tc_id"], c.get("actual_result")) for c in cases if c["execution_status"] == "Failed"]
+    assert not failed, failed
+    steps = {k: " | ".join(_result_of(c, results)["steps"]) for k, c in by_kind.items()}
+    for kind, words in {
+            "empty_cart": ("says it is empty", "badge shows 0", "offers no checkout"),
+            "abandon": ("still holds", "no order was created by leaving"),
+            "wishlist": ("the wishlist lists", "wishlist price is the product price", "count went",
+                         "does not list it twice", "moved from the wishlist to the cart at the same price",
+                         "'Remove' took"),
+            "discount": ("struck price", "stated discount of 20% matches 200.00 -> 160.00", "cart line shows 160.00",
+                         "checkout charges the sale price"),
+            "guest": ("a visitor reaches the checkout", "empty guest checkout is refused", "guest test order"),
+            "order": ("Size:", "exactly one new order")}.items():
+        for w in words:
+            assert w in steps[kind], (kind, w, steps[kind])
+    (order,) = _account_orders(shop)
+    assert order["status"] == "Cancelled"
+    assert [o["status"] for o in shop.orders if not o.get("user")] == ["Processing"]  # (the one guest order)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("bug, kinds, why", [
+    ("variant", {"product", "order"}, r"Size S was chosen, the cart line shows L"),
+    ("size_ignored", {"product", "order", "empty_cart", "abandon", "guest"}, r"was chosen, yet the website says"),
+    ("add_ignored", {"product", "order", "empty_cart", "abandon", "discount", "guest"}, r"does not list"),
+    ("wish_dup", {"wishlist"}, r"twice lists it 2 times"),
+    ("wish_price", {"wishlist"}, r"The wishlist shows .* for 13\.50, the product list showed 12\.50"),
+    ("wish_remove", {"wishlist"}, r"After 'Remove' the wishlist still lists"),
+    ("wish_move", {"wishlist"}, r"After 'Move to cart'|does not list it|changed its item count \d+ -> \d+"),
+    ("empty_badge", {"empty_cart"}, r"badge still shows"),
+    ("abandon_cart", {"abandon"}, r"After leaving the checkout the cart no longer lists"),
+    ("abandon_order", {"abandon"}, r"Leaving the checkout created order"),
+    ("no_validation", {"guest"}, r"required boxes EMPTY|no validation"),
+    ("sale_price", {"discount"}, r"unit_price: the cart line shows 200\.00"),
+    ("sale_badge", {"discount"}, r"says -25%"),
+    ("double_order", {"order"}, r"duplicate order")])
+def test_each_planted_shop_defect_fails_its_journey(tmp_path_factory, bug, kinds, why):
+    cases, _results, _shop = _run_all(tmp_path_factory, f"shop_{bug}", bugs=[bug], duplicate=bug == "double_order")
+    by_kind = {c["journey"]: c for c in cases if c.get("journey")}
+    for kind in kinds:
+        case = by_kind[kind]
+        assert case["execution_status"] == "Failed", (bug, kind, case.get("actual_result"))
+        assert re.search(why, case.get("actual_result") or ""), (bug, kind, case.get("actual_result"))
+
+
 def test_self_healing_rejects_a_repair_that_drops_an_order_comparison():
     from backend.agents.self_healing import _checks_unchanged, _safe_repair
     code = order_journey_script([CASE])
@@ -248,4 +320,4 @@ def test_a_checkout_of_several_steps_is_followed_to_the_order(tmp_path_factory):
     journey, result, shop = _run(tmp_path_factory, "order_steps", steps=True)
     assert journey["execution_status"] == "Passed", journey.get("actual_result")
     assert any("total: the order history" in s for s in result["steps"]), result["steps"]
-    assert len(shop.orders) == 1 and shop.orders[0]["status"] == "Cancelled"
+    assert len(_account_orders(shop)) == 1 and _account_orders(shop)[0]["status"] == "Cancelled"

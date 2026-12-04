@@ -848,10 +848,15 @@ def template_script(page: dict, cases: list[dict], as_steps: bool = False) -> st
                 "    _settle(page)",
                 "    btn = page.locator(FEATURES['add']).first",
                 "    expect(btn, f\"the '{FEATURES['add_text']}' button should be visible\").to_be_visible()",
+                "    chosen = _choose_options(page, FEATURES['add'])  # (size, colour ... - required before adding)",
+                "    _options_ready(page, FEATURES['add'], f\"'{FEATURES['add_text']}'\")",
+                "    if chosen:",
+                "        _step_ok('options chosen before adding: ' + ', '.join(chosen))",
                 "    before, said = page.locator('body').inner_text(), _messages(page)",
                 "    errors_before = len(console_errors)",
                 "    btn.click(timeout=5000)",
                 "    page.wait_for_timeout(1500)",
+                "    _add_refused(page, said, f\"Clicking '{FEATURES['add_text']}'\")",
                 "    msgs = _judge(page, said, f\"Clicking '{FEATURES['add_text']}'\", GUEST)  # an error message fails it",
                 "    after = page.locator('body').inner_text()",
                 "    assert msgs or after != before, f\"Nothing changed after clicking '{FEATURES['add_text']}' (the cart was not updated)\"",
@@ -1397,9 +1402,14 @@ def _journey_test(c: dict) -> list[str]:
             "                f\"searching '{J['word']}' should list it: the results are {names[:6]}\")",
             "    add = page.locator(J['add']).first",
             "    expect(add, f\"the '{J['add_text']}' button should be visible\").to_be_visible()",
-            "    before = page.locator('body').inner_text()",
+            "    chosen = _choose_options(page, J['add'])  # (size, colour ... - required before adding)",
+            "    _options_ready(page, J['add'], f\"'{J['add_text']}'\")",
+            "    if chosen:",
+            "        _step_ok('a valid option was chosen: ' + ', '.join(chosen))",
+            "    before, said = page.locator('body').inner_text(), _messages(page)",
             "    add.click(timeout=5000)",
             "    page.wait_for_timeout(1500)",
+            "    _add_refused(page, said, f\"Clicking '{J['add_text']}'\")",
             "    assert page.locator('body').inner_text() != before, f\"Nothing changed after clicking '{J['add_text']}'\"",
             "    word = J['word'].lower()",
             "    seen_before, where_before = page.locator('body').inner_text().lower().count(word), _page_of(page.url)",
@@ -1459,10 +1469,12 @@ def _journey_test(c: dict) -> list[str]:
             "        _step_ok('a valid option was chosen: ' + ', '.join(chosen))",
             "    add = page.locator(J['add']).first  # 5) add it to the cart",
             "    expect(add, f\"the '{J['add_text']}' button should be visible\").to_be_visible()",
+            "    _options_ready(page, J['add'], f\"'{shown}'\")",
             "    said = _messages(page)",
             "    add.click(timeout=5000)",
             "    page.wait_for_timeout(1000)",
             "    _settle(page)",
+            "    _add_refused(page, said, f\"Clicking '{J['add_text']}'\")",
             "    _judge(page, said, f\"Clicking '{J['add_text']}'\", J.get('guest'))  # an error message fails it",
             "    _step_ok(f\"'{J['add_text']}' added it without an error message\")",
             "    _leaving(page)",
@@ -1480,6 +1492,10 @@ def _journey_test(c: dict) -> list[str]:
             "        page.wait_for_timeout(500)",
             "    assert row is not None, f\"The cart does not list '{shown}' after adding it\"",
             "    _step_ok(f\"'{shown}' is in the cart\")",
+            "    if chosen:  # (the option it was added with: a cart line showing ANOTHER value of it is wrong)",
+            "        same, why = _variant_shown(row.inner_text(), chosen)",
+            "        assert same, why",
+            "        _step_ok('the cart line keeps the chosen option(s): ' + ', '.join(chosen))",
             "    qty = _line_qty(row)",
             "    if qty is not None and before is not None:",
             "        assert qty - before == 1, f\"One '{shown}' was added: its quantity in the cart went {before:g} -> {qty:g}\"",
@@ -1815,36 +1831,181 @@ def _product_name(page, expect=None):
     return name or re.split(r"\s+[|\-–—:]\s+", page.title())[0].strip()
 
 
+# The controls an item needs before it can be added (size, colour, variant, a required box ...), read in the add
+# button's own form - else the nearest block around the button that holds such controls - never the header / menus.
+OPTIONS_JS = """add => {
+  const btn = add, form = btn.closest('form');
+  let scope = form;
+  if (!scope) { let n = btn; for (let k = 0; k < 6 && n.parentElement; k++) { n = n.parentElement;
+    if (n.querySelector('select, input[type=radio], input[type=checkbox], [role=radio], [role=radiogroup]')) { scope = n; break; } } }
+  scope = scope || document.body;
+  const skip = e => !!e.closest('nav, header, footer, [role=navigation], [role=search]');
+  const shown = e => !!(e.offsetParent || e.getClientRects().length);
+  const label = e => { const g = e.closest('fieldset, [role=radiogroup]');
+    const l = (e.labels && e.labels[0] && e.labels[0].innerText) || e.getAttribute('aria-label')
+      || (g && ((g.querySelector('legend') || {}).innerText || g.getAttribute('aria-label'))) || e.name || e.id || 'option';
+    return l.replace(/[:*]/g, '').trim().slice(0, 60); };
+  const gone = t => /out of stock|sold out|unavailable|not available|no longer available|discontinued/i.test(t || '');
+  const ph = (o, i) => i === 0 && (!o.value || /^(-+|choose|select|pick|please)/i.test(o.text.trim()));
+  const out = []; let n = 0;
+  const tag = e => { const id = 'qa-opt-' + (n++); e.setAttribute('data-qa-opt', id); return '[data-qa-opt="' + id + '"]'; };
+  for (const b of scope.querySelectorAll('select')) {
+    if (skip(b) || !shown(b) || b.multiple) continue;
+    const opts = [...b.options].map((o, i) => ({value: o.value, text: o.text.trim(), off: o.disabled || gone(o.text), ph: ph(o, i)}));
+    const cur = b.options[b.selectedIndex];
+    const unset = !cur || opts[b.selectedIndex].ph;
+    out.push({kind: 'select', sel: tag(b), label: label(b), required: b.required || b.getAttribute('aria-required') === 'true' || unset,
+              unset, options: opts.filter(o => !o.ph)});
+  }
+  const groups = {};
+  for (const r of scope.querySelectorAll('input[type=radio]')) {
+    if (skip(r) || !r.name) continue;
+    const t = (r.labels && r.labels[0] && r.labels[0].innerText) || r.value || '';
+    const vis = shown(r) || (r.labels && r.labels[0] && shown(r.labels[0]));
+    if (!vis) continue;
+    const fs = r.closest('fieldset, [role=radiogroup]');
+    const glabel = (fs && (((fs.querySelector('legend') || {}).innerText) || fs.getAttribute('aria-label'))) || r.name;
+    (groups[r.name] = groups[r.name] || {kind: 'radio', label: glabel.replace(/[:*]/g, '').trim().slice(0, 60), required: false, unset: true, options: []});
+    const g = groups[r.name]; g.required = g.required || r.required; if (r.checked) g.unset = false;
+    g.options.push({sel: tag(r), text: t.trim(), off: r.disabled || gone(t) || gone(r.closest('label') && r.closest('label').innerText)});
+  }
+  out.push(...Object.values(groups));
+  for (const g of scope.querySelectorAll('[role=radiogroup]')) {
+    if (skip(g)) continue;
+    const rs = [...g.querySelectorAll('[role=radio]')].filter(shown);
+    if (!rs.length) continue;
+    out.push({kind: 'aria', label: label(g), required: g.getAttribute('aria-required') === 'true',
+              unset: !rs.some(r => r.getAttribute('aria-checked') === 'true'),
+              options: rs.map(r => ({sel: tag(r), text: (r.innerText || r.getAttribute('aria-label') || '').trim(),
+                                     off: r.getAttribute('aria-disabled') === 'true' || r.hasAttribute('disabled') || gone(r.innerText) || gone(r.getAttribute('aria-label'))}))});
+  }
+  for (const c of scope.querySelectorAll('input[type=checkbox][required]')) {
+    if (skip(c) || c.checked) continue;
+    out.push({kind: 'checkbox', sel: tag(c), label: label(c), required: true, unset: true, options: [], off: c.disabled});
+  }
+  for (const f of scope.querySelectorAll('input[required], textarea[required]')) {
+    if (skip(f) || f.value || ['radio', 'checkbox', 'hidden', 'submit', 'button'].includes(f.type)) continue;
+    out.push({kind: f.type === 'file' ? 'file' : 'text', type: f.type, sel: tag(f), label: label(f), required: true, unset: true,
+              options: [], min: f.min || '', max: f.max || '', maxlength: f.maxLength > 0 ? f.maxLength : 0});
+  }
+  return out; }"""
+# what a website says when a required choice is missing (any wording around these words)
+OPTION_ASK = re.compile(r"\b(please\s+)?(choose|select|pick|specify|enter)\b[^.!\n]{0,40}\b(size|colou?r|option|variant|style|"
+                        r"model|length|width|material|flavou?r|quantity|value)s?\b", re.I)
+_LAST_OPTIONS = {'chosen': [], 'unavailable': [], 'unsupported': [], 'values': {}}
+
+
 def _choose_options(page, add):
-    """A valid value for every option the item needs before it can be added (size, colour ...): a 'Please select'
-    box gets its first real choice, a group of choices with none picked its first one - in the add button's form
-    (else the page, never its header / menus). Returns what was chosen."""
-    chosen = []
-    form = page.locator(add).first.locator('xpath=ancestor::form[1]')
-    scope = form if form.count() else page.locator('body')
-    for box in scope.locator('select').all():
+    """Give every option the item needs a valid, AVAILABLE value before it is added: a 'Choose a size' list gets its
+    first real, enabled, in-stock choice; a group of choices (radios, swatches) with none picked its first available
+    one; a required box is ticked; a required text field (an engraving, a note) gets a short test value. Options that
+    already have a value keep it. Returns what was chosen ('Size: M'); what could not be chosen is kept in
+    _LAST_OPTIONS ('unavailable': every value disabled / sold out; 'unsupported': e.g. a required file upload)."""
+    chosen, unavailable, unsupported, values = [], [], [], {}
+    try:
+        found = page.locator(add).first.evaluate(OPTIONS_JS)
+    except Exception:
+        found = []
+    for o in found:
         try:
-            if not box.is_visible() or box.input_value() or box.evaluate("e => !!e.closest('nav, header, footer')"):
-                continue
-            values = [v for v in box.evaluate("e => [...e.options].filter(o => !o.disabled).map(o => o.value)") if v]
-            if values:
-                box.select_option(values[0])
-                chosen.append(box.evaluate("e => ((e.labels && e.labels[0] && e.labels[0].innerText) || e.name || "
-                                           "e.id || 'option').trim()"))
-        except Exception:
-            continue
-    groups = {}
-    for r in scope.locator('input[type=radio]').all():
-        try:
-            if r.is_visible() and not r.evaluate("e => !!e.closest('nav, header, footer')"):
-                groups.setdefault(r.get_attribute('name') or '', []).append(r)
-        except Exception:
-            continue
-    for name, rs in groups.items():
-        if name and not any(x.is_checked() for x in rs):
-            rs[0].check()
-            chosen.append(name)
+            label, opts = o['label'], o.get('options') or []
+            if o['kind'] in ('select', 'radio', 'aria'):
+                values[label] = [x['text'] for x in opts if x.get('text')]
+                if not o['unset']:
+                    continue
+                ok = [x for x in opts if not x.get('off') and (x.get('value') or x.get('text') or x.get('sel'))]
+                if not ok:
+                    if o['required'] or o['kind'] != 'select':
+                        unavailable.append(f"{label} (every choice is disabled or sold out)")
+                    continue
+                first = ok[0]
+                if o['kind'] == 'select':
+                    page.locator(o['sel']).first.select_option(first['value'] if first['value'] else first['text'])
+                else:
+                    target = page.locator(first['sel']).first
+                    try:
+                        target.check(timeout=3000) if o['kind'] == 'radio' else target.click(timeout=3000)
+                    except Exception:
+                        target.evaluate("e => (e.labels && e.labels[0] ? e.labels[0] : e).click()")
+                chosen.append(f"{label}: {first['text']}")
+            elif o['kind'] == 'checkbox':
+                if o.get('off'):
+                    unavailable.append(f"{label} (required, but disabled)")
+                    continue
+                page.locator(o['sel']).first.check(timeout=3000)
+                chosen.append(f"{label}: ticked")
+            elif o['kind'] == 'text':
+                kind = o.get('type') or 'text'
+                if kind in ('email', 'password', 'tel', 'url'):
+                    unsupported.append(f"{label} (a required {kind} field on the item)")
+                    continue
+                value = (o.get('min') or '1') if kind == 'number' else 'QA test'
+                if o.get('maxlength') and len(value) > o['maxlength']:
+                    value = value[:o['maxlength']]
+                page.locator(o['sel']).first.fill(value)
+                chosen.append(f"{label}: {value}")
+            elif o['kind'] == 'file':
+                unsupported.append(f"{label} (a required file upload)")
+        except Exception as error:
+            unsupported.append(f"{o.get('label', 'option')} ({str(error).splitlines()[0][:80]})")
+    _LAST_OPTIONS.update(chosen=chosen, unavailable=unavailable, unsupported=unsupported, values=values)
     return chosen
+
+
+INVALID_JS = """add => { const f = add.closest('form'); if (!f) return [];
+  return [...f.elements].filter(e => e.willValidate && !e.checkValidity())
+    .map(e => ((e.labels && e.labels[0] && e.labels[0].innerText) || e.getAttribute('aria-label') || e.name || e.id || e.type).trim()); }"""
+
+
+def _options_ready(page, add, what):
+    """Before adding: an item whose required option has no available value is UNAVAILABLE (not a bug of the add
+    button); one whose required control cannot be filled safely is UNSUPPORTED here; a form the browser would still
+    refuse (a required field nobody recognised) is a MISSING PREREQUISITE. Each is said and skipped - never failed."""
+    if _LAST_OPTIONS['unavailable']:
+        pytest.skip(f"unavailable product: {what} cannot be added - " + '; '.join(_LAST_OPTIONS['unavailable']))
+    if _LAST_OPTIONS['unsupported']:
+        pytest.skip(f"unsupported control: {what} needs " + '; '.join(_LAST_OPTIONS['unsupported']))
+    try:
+        invalid = page.locator(add).first.evaluate(INVALID_JS)
+    except Exception:
+        invalid = []
+    if invalid:
+        pytest.skip(f"missing prerequisite: {what} - the form still needs {invalid[:4]} (not recognised as an option)")
+
+
+def _add_refused(page, said, what):
+    """After clicking 'Add to cart': the website asking for an option this test DID choose is a DEFECT (fails with its
+    words); asking for one it could not see is UNSUPPORTED (skipped, said). Returns the new messages."""
+    msgs = _new_messages(page, said, 1500)
+    for m in msgs:
+        ask = OPTION_ASK.search(m)
+        if ask:
+            asked = ask.group(3).lower().rstrip('s')
+            done = [c for c in _LAST_OPTIONS['chosen'] if asked in c.lower()]
+            if done:
+                raise AssertionError(f"{what}: {', '.join(done)} was chosen, yet the website says '{m[:160]}'")
+            if asked not in ' '.join(_LAST_OPTIONS['values']).lower():
+                pytest.skip(f"unsupported control: {what} - the website asks '{m[:120]}' and no such control was found")
+    return msgs
+
+
+def _variant_shown(row_text, chosen=None):
+    """A cart line against the options chosen for it: (ok, message). It fails only when the line shows ANOTHER value
+    of the same option (Size L where M was chosen); a line that shows no option value at all is fine (noted)."""
+    text = ' ' + (row_text or '') + ' '
+    for c in (chosen if chosen is not None else _LAST_OPTIONS['chosen']):
+        label, _, value = c.partition(': ')
+        if value in ('ticked', 'QA test') or label not in _LAST_OPTIONS['values']:
+            continue
+        has = lambda v: re.search(r'(?<![\w])' + re.escape(v) + r'(?![\w])', text, re.I)
+        if has(value):
+            continue
+        others = [v for v in _LAST_OPTIONS['values'][label] if v.lower() != value.lower() and has(v)]
+        if others:
+            return False, f"{label} {value} was chosen, the cart line shows {others[0]}"
+    return True, ''
+
+
 LOGIN_NEEDED = re.compile(r"\b(log ?in|sign ?in|signed in|logged in|un ?authori[sz]ed|not authori[sz]ed|session (has )?"
                           r"expired|please (log|sign)|create an account)\b", re.I)
 # (whole words, as backend/observe.py: not part of a name joined by a hyphen - 'Server-Sent Events')
@@ -2031,10 +2192,15 @@ FEATURE_BODY = {
         "    assert _items(page, F['items']) != before, f\"'{F['name']}' shows the same items as the first page\"",
     ],
     "wishlist": [
+        "    chosen = _choose_options(page, F['selector'])  # (an item that needs a size is saved WITH one)",
+        "    _options_ready(page, F['selector'], f\"'{F['name']}'\")",
+        "    if chosen:",
+        "        _step_ok('a valid option was chosen: ' + ', '.join(chosen))",
         "    before, said = page.locator('body').inner_text(), _messages(page)",
         "    page.locator(F['selector']).first.click(timeout=5000)",
         "    page.wait_for_timeout(800)",
         "    _settle(page)",
+        "    _add_refused(page, said, f\"Clicking '{F['name']}'\")",
         "    msgs = _judge(page, said, f\"Clicking '{F['name']}'\", F.get('guest'))  # an error message fails it",
         "    assert msgs or page.locator('body').inner_text() != before, (",
         "        f\"Clicking '{F['name']}' changed nothing on the page (no message, no count)\")",
@@ -3403,8 +3569,9 @@ def _generate(state: QAState, pages: dict, cases: list[dict], save, rejected: li
             save("test_cleanup.py", code, "template")
 
     # 2) built-in real user journeys (log in, shop, fill forms, click through the menu): test_journeys.py
-    journeys = [c for c in cases if c.get("kind") == "journey" and c.get("journey") != "order"]
-    order_cases = [c for c in cases if c.get("kind") == "journey" and c.get("journey") == "order"]
+    from ..order_journey import SHOP_JOURNEYS
+    journeys = [c for c in cases if c.get("kind") == "journey" and c.get("journey") not in SHOP_JOURNEYS]
+    order_cases = [c for c in cases if c.get("kind") == "journey" and c.get("journey") in SHOP_JOURNEYS]
     if order_cases:  # the checkout / order journey: its own file (conftest ORDER_FILES opens the checkout for it)
         from ..order_journey import ORDER_FILE, order_journey_script
         code = order_journey_script(order_cases)

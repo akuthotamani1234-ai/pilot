@@ -15,6 +15,11 @@ No internet. Nothing in Qpilot knows this shop: its tests prove the generic chec
                /orders/<id>/tracking   /orders/<id>/invoice   cancel -> Cancelled + "Refund: <total> (Refunded)"
                return -> "Return requested" + "Refund: <amount> (Refunded)"
   signed in:   user shopper@orders.test / Orders#2024 (the order history belongs to the account)
+  wishlist:    "Add to wishlist" in the product form (its size too); /wishlist lines with "Move to cart" / "Remove";
+               "Wishlist (n)" in the menu; saving the same item twice says "This item is already in your wishlist."
+  sale:        Summit Tent: $200.00 struck through, $160.00, "-20%" (list, product page, cart, checkout)
+  guests:      a visitor can check out (no history; the confirmation names the order)
+  duplicates:  every checkout carries a one-time token: submitting it again shows the same order, never a new one
 
 OrderShop(deliver=True): new orders are Delivered at once (so the return / refund path can be tested).
 OrderShop(steps=True): a checkout of TWO steps - address + shipping, "Continue" -> /checkout/review (card + summary +
@@ -24,6 +29,15 @@ OrderShop(bugs={...}) plants ONE kind of wrong behaviour each (the engine must F
   order_id     the confirmation shows a different number than the history / details
   history      a new order is missing from the order history   status    the details say Shipped, the history Processing
   refund       the refunded amount is 1.00 short               total     the checkout total forgets the shipping charge
+  variant      the cart keeps another size than the one chosen size_ignored  "Please choose a size." although one was
+  add_ignored  "Add to cart" is accepted but adds nothing                    chosen
+  wish_dup     the same item is saved twice                    wish_price  the wishlist shows the price + 1.00
+  wish_remove  "Remove" leaves the item in the wishlist         wish_move   "Move to cart" loses the item
+  empty_badge  the cart badge keeps a count after the last line is removed
+  abandon_cart leaving the checkout empties the cart            abandon_order  opening the checkout records an order
+  double_order a repeated checkout submission places a second order
+  no_validation the checkout takes empty required fields        sale_price  the cart charges the old (struck) price
+  sale_badge   the "-n%" badge does not match the two prices
 Every request is recorded (shop.requests) so tests can check what was really sent.
 
 Start by hand:  python tests/order_shop.py 8768 [deliver] [bug=cart_total,...]
@@ -50,7 +64,18 @@ PRODUCTS = [
     {"id": 103, "name": "Wool Hiking Socks", "price": Decimal("8.75"), "sizes": ["S", "M", "L"]},
     {"id": 104, "name": "Camping Lantern", "price": Decimal("23.40"), "sizes": []},
     {"id": 105, "name": "Rain Jacket", "price": Decimal("89.00"), "sizes": ["M", "L", "XL"]},
+    {"id": 106, "name": "Summit Tent", "price": Decimal("160.00"), "was": Decimal("200.00"), "sizes": []},
 ]
+
+
+def price_html(x, bugs=()) -> str:
+    """A product's price; a product on sale shows its old price struck through, the new one and its discount."""
+    if not x.get("was"):
+        return f'<p class="price">{money(x["price"])}</p>'
+    off = ((x["was"] - x["price"]) / x["was"] * 100).quantize(Decimal("1"))
+    badge = off + (5 if "sale_badge" in bugs else 0)
+    return (f'<p class="price"><del class="was-price">{money(x["was"])}</del> <span class="now-price">'
+            f'{money(x["price"])}</span> <span class="badge">-{badge}%</span></p>')
 CENT = Decimal("0.01")
 
 
@@ -71,6 +96,7 @@ class OrderShop:
         self.sessions: dict[str, dict] = {}
         self.orders: list[dict] = []
         self.requests: list[tuple[str, str]] = []
+        self.tokens: dict[str, str] = {}  # checkout token -> the order it placed (a repeated submission is not new)
         self._server = None
         self._seq = 7000
 
@@ -107,7 +133,7 @@ class OrderShop:
                 sid = next((c.split("=", 1)[1] for c in cookie.split("; ") if c.startswith("osid=")), "")
                 if sid not in shop.sessions:
                     sid = secrets.token_hex(8)
-                    shop.sessions[sid] = {"user": None, "cart": [], "coupon": "", "msg": ""}
+                    shop.sessions[sid] = {"user": None, "cart": [], "coupon": "", "msg": "", "wish": []}
                 self._sid = sid
                 return shop.sessions[sid]
 
@@ -127,8 +153,11 @@ class OrderShop:
 
             def _page(self, title, body, s, code=200):
                 n = sum(l["qty"] for l in s["cart"])
+                if not s["cart"] and "empty_badge" in shop.bugs:
+                    n = s.get("stale", 0)  # (planted: the badge keeps the count of the last line removed)
                 nav = ('<a href="/">Home</a><a href="/shop">Shop</a>'
                        f'<a href="/cart" id="cart-link">Cart (<span class="cart-count">{n}</span>)</a>'
+                       f'<a href="/wishlist" id="wish-link">Wishlist (<span class="wish-count">{len(s["wish"])}</span>)</a>'
                        + ('<a href="/orders">My orders</a><a href="/logout">Log out</a>' if s["user"]
                           else '<a href="/signin">Sign in</a>'))
                 msg = s.pop("msg", "") or ""
@@ -149,6 +178,10 @@ class OrderShop:
                 q = {k: v[0] for k, v in parse_qs(u.query).items()}
                 shop.requests.append(("GET", self.path))
                 p = u.path
+                if s.get("in_checkout") and not p.startswith(("/checkout", "/order")):
+                    s["in_checkout"] = False
+                    if "abandon_cart" in shop.bugs:
+                        s["cart"] = []  # (planted: leaving the checkout loses the cart)
                 if p == "/":
                     return self._page("Welcome", '<p>Outdoor gear for every trip.</p><p><a href="/shop">Browse all '
                                       'products</a></p>', s)
@@ -157,7 +190,7 @@ class OrderShop:
                     if q.get("sort") == "price":
                         items.sort(key=lambda x: x["price"])
                     cards = "".join(f'<div class="card product"><a class="name" href="/product/{x["id"]}">'
-                                    f'{x["name"]}</a><p class="price">{money(x["price"])}</p></div>' for x in items)
+                                    f'{x["name"]}</a>{price_html(x, shop.bugs)}</div>' for x in items)
                     return self._page("Shop", '<form action="/shop" role="search"><label for="q">Search products'
                                       f'</label> <input id="q" name="q" type="search" value="{html.escape(q.get("q", ""))}">'
                                       '<button type="submit">Search</button></form>'
@@ -169,10 +202,24 @@ class OrderShop:
                     size = ('<label for="size">Size</label> <select id="size" name="size" required>'
                             '<option value="">Choose a size</option>'
                             + "".join(f"<option>{z}</option>" for z in x["sizes"]) + "</select>") if x["sizes"] else ""
-                    return self._page(x["name"], f'<p class="price">{money(x["price"])}</p><p>SKU: OS-{x["id"]}</p>'
+                    return self._page(x["name"], f'{price_html(x, shop.bugs)}<p>SKU: OS-{x["id"]}</p>'
                                       f'<form method="post" action="/cart/add"><input type="hidden" name="id" value="{x["id"]}">'
                                       f'{size} <label for="qty">Quantity</label> <input id="qty" name="qty" type="number" '
-                                      'value="1" min="1"> <button type="submit" id="add">Add to cart</button></form>', s)
+                                      'value="1" min="1"> <button type="submit" id="add">Add to cart</button> '
+                                      '<button type="submit" formaction="/wishlist/add" id="wish">Add to wishlist</button>'
+                                      '</form>', s)
+                if p == "/wishlist":
+                    if not s["wish"]:
+                        return self._page("Your wishlist", "<p>Your wishlist is empty.</p>", s)
+                    rows = "".join(
+                        f'<tr class="wish-item"><td class="name">{w["name"]}{" (" + w["size"] + ")" if w["size"] else ""}'
+                        f'</td><td class="price">{money(w["price"] + (Decimal("1") if "wish_price" in shop.bugs else 0))}'
+                        f'</td><td><form method="post" action="/wishlist/move"><input type="hidden" name="n" value="{n}">'
+                        '<button type="submit">Move to cart</button></form></td><td><form method="post" '
+                        f'action="/wishlist/remove"><input type="hidden" name="n" value="{n}"><button type="submit">'
+                        'Remove</button></form></td></tr>' for n, w in enumerate(s["wish"]))
+                    return self._page("Your wishlist", '<table class="wishlist"><tr><th>Product</th><th>Price</th><th>'
+                                      f'</th><th></th></tr>{rows}</table>', s)
                 if p == "/signin":
                     return self._page("Sign in", '<form method="post" action="/signin"><label for="email">Email</label>'
                                       '<input id="email" name="email" type="email"><label for="password">Password</label>'
@@ -203,6 +250,15 @@ class OrderShop:
                 if p == "/checkout":
                     if not s["cart"]:
                         return self._go("/cart")
+                    s["in_checkout"] = True
+                    s["token"] = secrets.token_hex(8)
+                    if "abandon_order" in shop.bugs and s["user"]:
+                        shop._seq += 1  # (planted: every opening of the checkout records an order)
+                        s["pending"] = f"OS-{shop._seq}"
+                        shop.orders.append({"id": s["pending"], "user": s["user"], "date": "2026-12-03", "new": False,
+                                            "lines": [dict(l) for l in s["cart"]], "shipping": "standard",
+                                            "totals": shop.totals(s["cart"], s["coupon"], "standard"),
+                                            "status": "Pending payment", "refund": None})
                     ship = q.get("shipping") if q.get("shipping") in SHIPPING else "standard"
                     t = shop.totals(s["cart"], s["coupon"], ship)
                     radios = "".join(
@@ -212,28 +268,30 @@ class OrderShop:
                     items = "".join(f'<tr class="summary-item"><td>{l["name"]}</td><td>{l["qty"]}</td>'
                                     f'<td>{money(l["price"] * l["qty"])}</td></tr>' for l in s["cart"])
                     field = lambda i, label, kind="text", ac="": (  # noqa: E731
-                        f'<p><label for="{i}">{label}</label> <input id="{i}" name="{i}" type="{kind}" required'
+                        f'<p><label for="{i}">{label}</label> <input id="{i}" name="{i}" type="{kind}"'
+                        f'{"" if "no_validation" in shop.bugs else " required"}'
                         f'{" autocomplete=" + chr(34) + ac + chr(34) if ac else ""}></p>')
                     address = ("<h2>Shipping address</h2>" + field("fullname", "Full name", ac="name")
                                + field("email", "Email", "email", "email") + field("address", "Street address",
                                                                                    ac="street-address")
                                + field("city", "City", ac="address-level2") + field("postal", "Postal code",
                                                                                     ac="postal-code")
-                               + '<p><label for="country">Country</label> <select id="country" name="country" '
-                               'required><option value="">Choose</option><option>United States</option>'
+                               + '<p><label for="country">Country</label> <select id="country" name="country"'
+                               + ('' if "no_validation" in shop.bugs else ' required') + '><option value="">Choose</option><option>United States</option>'
                                '<option>Canada</option></select></p>')
                     if shop.steps:
                         return self._page("Checkout: address", '<form method="post" action="/checkout/address">'
                                           + address + f'<h2>Shipping method</h2><fieldset>{radios}</fieldset>'
                                           '<button type="submit">Continue</button></form>', s)
                     return self._page("Checkout", '<form method="post" action="/order" id="checkout">'
+                                      f'<input type="hidden" name="token" value="{s["token"]}">'
                                       "<h2>Shipping address</h2>" + field("fullname", "Full name", ac="name")
                                       + field("email", "Email", "email", "email") + field("address", "Street address",
                                                                                           ac="street-address")
                                       + field("city", "City", ac="address-level2")
                                       + field("postal", "Postal code", ac="postal-code")
-                                      + '<p><label for="country">Country</label> <select id="country" name="country" '
-                                      'required><option value="">Choose</option><option>United States</option>'
+                                      + '<p><label for="country">Country</label> <select id="country" name="country"'
+                                      + ('' if "no_validation" in shop.bugs else ' required') + '><option value="">Choose</option><option>United States</option>'
                                       '<option>Canada</option></select></p>'
                                       f'<h2>Shipping method</h2><fieldset>{radios}</fieldset>'
                                       "<h2>Payment</h2>" + field("card", "Card number", ac="cc-number")
@@ -247,10 +305,11 @@ class OrderShop:
                         return self._go("/checkout")
                     t = shop.totals(s["cart"], s["coupon"], a.get("shipping", "standard"))
                     field = lambda i, label, ac="": (  # noqa: E731
-                        f'<p><label for="{i}">{label}</label> <input id="{i}" name="{i}" required autocomplete="{ac}"></p>')
+                        f'<p><label for="{i}">{label}</label> <input id="{i}" name="{i}"{"" if "no_validation" in shop.bugs else " required"} autocomplete="{ac}"></p>')
                     return self._page("Checkout: review and pay", f'<p>Deliver to {html.escape(a.get("fullname", ""))}, '
                                       f'{html.escape(a.get("city", ""))} ({SHIPPING[a.get("shipping", "standard")][0]})</p>'
-                                      '<form method="post" action="/order"><h2>Payment</h2>'
+                                      f'<form method="post" action="/order"><input type="hidden" name="token" '
+                                      f'value="{s.get("token", "")}"><h2>Payment</h2>'
                                       + field("card", "Card number", "cc-number") + field("expiry", "Expiry (MM/YY)", "cc-exp")
                                       + field("cvc", "CVC", "cc-csc") + "<h2>Order summary</h2>" + shop.summary_html(t)
                                       + '<button type="submit">Place order</button></form>', s)
@@ -326,16 +385,22 @@ class OrderShop:
                     x = next((x for x in PRODUCTS if str(x["id"]) == f.get("id")), None)
                     if not x:
                         return self._go("/shop")
-                    if x["sizes"] and f.get("size") not in x["sizes"]:
+                    if (x["sizes"] and f.get("size") not in x["sizes"]) or ("size_ignored" in shop.bugs and x["sizes"]):
                         s["msg"] = "Please choose a size."
                         return self._go(f"/product/{x['id']}")
+                    if "add_ignored" in shop.bugs:  # (planted: the add is accepted, nothing is added)
+                        return self._go(f"/product/{x['id']}")
+                    size = f.get("size", "")
+                    if "variant" in shop.bugs and x["sizes"] and size != x["sizes"][-1]:
+                        size = x["sizes"][-1]  # (planted: the cart keeps another size than the one chosen)
                     qty = max(1, int(f.get("qty") or 1))
-                    line = next((l for l in s["cart"] if l["id"] == x["id"] and l["size"] == f.get("size", "")), None)
+                    line = next((l for l in s["cart"] if l["id"] == x["id"] and l["size"] == size), None)
                     if line:
                         line["qty"] += qty
                     else:
-                        s["cart"].append({"id": x["id"], "name": x["name"], "price": x["price"],
-                                          "size": f.get("size", ""), "qty": qty})
+                        price = x.get("was") if "sale_price" in shop.bugs and x.get("was") else x["price"]
+                        s["cart"].append({"id": x["id"], "name": x["name"], "price": price,
+                                          "size": size, "qty": qty})
                     s["msg"] = ""
                     return self._go("/cart")
                 if p == "/cart/update":
@@ -346,8 +411,37 @@ class OrderShop:
                 if p == "/cart/remove":
                     n = int(f.get("n") or -1)
                     if 0 <= n < len(s["cart"]):
+                        s["stale"] = s["cart"][n]["qty"]
                         s["cart"].pop(n)
                     return self._go("/cart")
+                if p == "/wishlist/add":
+                    x = next((x for x in PRODUCTS if str(x["id"]) == f.get("id")), None)
+                    if not x:
+                        return self._go("/shop")
+                    size = f.get("size", "")
+                    if x["sizes"] and size not in x["sizes"]:
+                        s["msg"] = "Please choose a size."
+                        return self._go(f"/product/{x['id']}")
+                    if any(w["id"] == x["id"] and w["size"] == size for w in s["wish"]) and "wish_dup" not in shop.bugs:
+                        s["msg"] = "This item is already in your wishlist."
+                    else:
+                        s["wish"].append({"id": x["id"], "name": x["name"], "price": x["price"], "size": size})
+                    return self._go("/wishlist")
+                if p in ("/wishlist/move", "/wishlist/remove"):
+                    n = int(f.get("n") or -1)
+                    if 0 <= n < len(s["wish"]):
+                        if p == "/wishlist/remove" and "wish_remove" in shop.bugs:
+                            return self._go("/wishlist")  # (planted: "Remove" leaves the item in the wishlist)
+                        w = s["wish"].pop(n)
+                        if p == "/wishlist/move" and "wish_move" not in shop.bugs:
+                            line = next((l for l in s["cart"] if l["id"] == w["id"] and l["size"] == w["size"]), None)
+                            if line:
+                                line["qty"] += 1
+                            else:
+                                s["cart"].append({"id": w["id"], "name": w["name"], "price": w["price"],
+                                                  "size": w["size"], "qty": 1})
+                            s["msg"] = "Moved to your cart."
+                    return self._go("/wishlist")
                 if p == "/cart/coupon":
                     code = (f.get("coupon") or "").strip().upper()
                     if code in COUPONS:
@@ -368,9 +462,21 @@ class OrderShop:
                         s["msg"] = "Your card was declined. No order was placed."
                         return self._go("/checkout/review")
                 if p == "/order":
+                    used = shop.tokens.get(f.get("token") or "")
+                    if used and "double_order" not in shop.bugs:  # (a repeated submission: the same order, not a new one)
+                        return self._go(f"/order/complete/{quote(used)}")
+                    if used:  # (planted: the repeated submission is placed AGAIN, as a second order of the same items)
+                        first = next(o for o in shop.orders if o["id"] == used)
+                        shop._seq += 1
+                        oid = f"OS-{shop._seq}"
+                        shop.orders.append({**first, "id": oid, "lines": [dict(l) for l in first["lines"]],
+                                            "status": "Delivered" if shop.deliver else "Processing", "refund": None})
+                        return self._go(f"/order/complete/{quote(oid)}")
                     missing = [k for k in ("fullname", "email", "address", "city", "postal", "country", "card",
                                            "expiry", "cvc") if not (f.get(k) or "").strip()]
                     ship = f.get("shipping") if f.get("shipping") in SHIPPING else "standard"
+                    if missing and "no_validation" in shop.bugs:
+                        missing, f["card"] = [], f.get("card") or "4242424242424242"  # (planted: nothing is checked)
                     if missing:
                         s["msg"] = "Please fill in: " + ", ".join(missing)
                         return self._go(f"/checkout?shipping={ship}")
@@ -389,6 +495,8 @@ class OrderShop:
                                         "lines": [dict(l) for l in s["cart"]], "shipping": ship,
                                         "totals": shop.totals(s["cart"], s["coupon"], ship),
                                         "status": "Delivered" if shop.deliver else "Processing", "refund": None})
+                    if f.get("token"):
+                        shop.tokens[f["token"]] = oid
                     s["cart"], s["coupon"] = [], ""
                     return self._go(f"/order/complete/{quote(oid)}")
                 if p.startswith("/orders/") and s["user"]:
