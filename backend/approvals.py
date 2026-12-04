@@ -328,8 +328,3 @@ def snapshot(*, path: Path | None = None) -> dict:
         "db": str(path or DEFAULT_DB),
         "reason": "Approvals queue + decide API available; auth/hosting still open",
     }
-
-
-def export_json(path: Path | None = None) -> str:
-    """Debug helper."""
-    return json.dumps(list_approvals(status="all", limit=200, path=path), indent=2)

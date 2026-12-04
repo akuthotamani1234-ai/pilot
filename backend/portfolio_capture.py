@@ -8,7 +8,6 @@ from __future__ import annotations
 import json
 import statistics
 from pathlib import Path
-from urllib.parse import urlparse
 
 
 def _a11y_page(app_map: list[dict]) -> dict:
@@ -127,12 +126,3 @@ def capture_portfolios(run_dir: str | Path, app_map: list[dict], *, source_url: 
     if compat is not None:
         write_text_unless_linked(path, "compatibility.json", json.dumps(compat, indent=2))
     return out
-
-
-def source_is_https(url: str) -> bool | None:
-    scheme = urlparse(url or "").scheme.lower()
-    if scheme == "https":
-        return True
-    if scheme == "http":
-        return False
-    return None
