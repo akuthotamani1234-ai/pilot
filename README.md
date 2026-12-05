@@ -336,6 +336,22 @@ delivery, which must arrive in time, match its checks and the documented payload
 callbacks) and, with `API_WEBHOOK_SECRET`, carry a valid HMAC-SHA256 signature. The receiver is only started for an API
 on this machine: a public API cannot call 127.0.0.1, so a webhook test there is Blocked, never passed.
 
+### Test design techniques (W10)
+Every designed case names the technique it applies (`technique` in `test_cases.json`), and the run writes
+`test_design_techniques.json` with the models behind them - **designed coverage, not results**:
+- **Boundary value analysis** - only the limits a page declares (`min` / `max`, `minlength` / `maxlength`): both
+  sides of each limit. The form test of a box now also types the values *on* its limits (exactly the minimum / maximum,
+  exactly the min / max length), which must not be refused: an off-by-one limit fails with "Boundary value refused".
+  On staging these limit values are not sent (each would create another record).
+- **Equivalence partitioning** - one value per class of a box (a valid value, each invalid class, the attack classes).
+- **Decision table** - per data form: the conditions are its boxes; R0 (all valid) must be accepted, Ri (box i wrong,
+  the others valid) refused, and "every box empty" refused. Each rule names its test case, or says why there is none
+  (the box's purpose is unknown, `MAX_WRONG_BOXES`, an existing record's edit form).
+- **State transition** - the page-to-page transitions of the journeys and, when shop journeys are designed, the order
+  life cycle with its invalid transitions: check out an empty cart, place the same order twice, put more than the stock
+  in the cart, and cancel an already cancelled order (the order journey now checks it is not offered again, or changes
+  nothing - no second refund).
+
 ### Accessibility checks
 While exploring, the first `A11Y_MAX_PAGES` pages (default 25) are checked with **axe-core 4.14.1** (bundled in
 `backend/vendor/axe-core`, MPL-2.0, its SHA-256 checked before every use) for the WCAG 2.0/2.1/2.2 A and AA rules,

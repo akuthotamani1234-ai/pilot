@@ -659,9 +659,32 @@ def _order_journey(page, console_errors, J):
             assert _ctx_step(ok, msg), msg
         else:
             _note('no refunded amount is shown after the cancellation / return: refund not verified')
+        if cancelling:
+            _no_second_cancel(page, oid, new, refund)
     print('[qa-context] ' + ctx.as_json())
     _no_new_errors(console_errors, errors_before, 'The order journey')
     return ctx
+
+
+def _no_second_cancel(page, oid, status, refund):
+    """State transition check (an invalid transition): a cancelled order is a final state. Cancelling it again
+    must be impossible - no control offered - or refused: the status stays and no second refund is booked."""
+    again = _control(page, CANCEL_CTL)
+    if again is None:
+        _step_ok(f'cancelled order {oid} offers no second cancellation (Cancelled is a final state)')
+        return
+    again.click(timeout=10000)
+    page.wait_for_timeout(800)
+    _settle(page)
+    after = _text(page)
+    st = statuses(after).get('order') or _row_status(after)
+    assert st and _re.search(r'cancell?ed|refunded', st, _re.I), (
+        f"Invalid state transition: cancelling the already cancelled order {oid} again changed its status to {st!r}")
+    again_refund = amounts(after).get('refund')
+    assert refund is None or again_refund is None or same_money(again_refund, refund), (
+        f"Invalid state transition: cancelling the already cancelled order {oid} again changed its refund from "
+        f"{refund} to {again_refund} (a second refund)")
+    _step_ok(f'cancelling the cancelled order {oid} again was offered but changed nothing (status {st!r})')
 
 
 # ------------------------------------------------------------------ shared steps of the other shop journeys

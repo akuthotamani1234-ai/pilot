@@ -38,6 +38,24 @@ OrderShop(bugs={...}) plants ONE kind of wrong behaviour each (the engine must F
   double_order a repeated checkout submission places a second order
   no_validation the checkout takes empty required fields        sale_price  the cart charges the old (struck) price
   sale_badge   the "-n%" badge does not match the two prices
+W8 options (each off by default, so the shop above is unchanged without them):
+OrderShop(stock=True)     Trail Water Bottle: "Only 3 left in stock"; the cart holds at most 3 ("Only 3 left in stock.");
+                          a placed order takes its quantity off the stock
+OrderShop(custom=True)    Canvas Backpack: an optional "Name to print" box (maxlength 20); the cart line says "Print: <text>"
+OrderShop(ajax=True)      the checkout is sent by JavaScript (fetch POST /api/order, JSON, the same one-time token); the
+                          button is disabled while it is sent and enabled again when sending fails; "Cancel payment"
+                          ends the payment and keeps the cart
+OrderShop(after_sales=True) a Delivered order offers a PARTIAL return (quantity per item; refund = that quantity's share
+                          of what was paid: unit price - coupon share + its tax) and an exchange for another size
+                          (no charge)
+More planted bugs for them:
+  wish_lost      an account's wishlist is kept only in the browser    oversell     the cart takes more than the stock
+  custom_html    the cart shows the print text as HTML
+  custom_cut     the cart keeps only the first 8 characters        ajax_double  the button is not disabled and the API
+  api_replay     the API places an order again for a token already used    places every request (double click)
+  ajax_stuck     after a failed send the button stays disabled     cancel_places "Cancel payment" records an order
+  partial_refund a partial return refunds the whole order          exchange_charge an exchange charges $5.00 more
+  recancel       a cancelled order still offers 'Cancel order' and refunds it a second time (W10)
 Every request is recorded (shop.requests) so tests can check what was really sent.
 
 Start by hand:  python tests/order_shop.py 8768 [deliver] [bug=cart_total,...]
@@ -522,7 +540,7 @@ class OrderShop:
                                     f'<td class="price">{money(l["price"])}</td><td>{money(l["price"] * l["qty"])}</td>'
                                     '</tr>' for l in o["lines"])
                     actions = ""
-                    if o["status"] == "Processing":
+                    if o["status"] == "Processing" or (o["status"] == "Cancelled" and "recancel" in shop.bugs):
                         actions = (f'<form method="post" action="/orders/{o["id"]}/cancel">'
                                    '<button type="submit">Cancel order</button></form>')
                     elif o["status"] == "Delivered":
@@ -657,6 +675,10 @@ class OrderShop:
                     if o and parts[-1] == "cancel" and o["status"] == "Processing":
                         o["status"] = "Cancelled"
                         o["refund"] = o["totals"]["total"] - (Decimal("1") if "refund" in shop.bugs else 0)
+                    elif o and parts[-1] == "cancel" and o["status"] == "Cancelled" and "recancel" in shop.bugs:
+                        o["refund"] += o["totals"]["total"]  # (planted: a cancelled order is refunded again)
+                    elif o and parts[-1] in ("return-item", "exchange") and shop.after_sales:
+                        shop.after_sales_post(o, parts[-1], f)
                     elif o and parts[-1] == "return" and o["status"] == "Delivered" and f.get("reason"):
                         o["status"] = "Return requested"
                         o["refund"] = o["totals"]["total"] - (Decimal("1") if "refund" in shop.bugs else 0)

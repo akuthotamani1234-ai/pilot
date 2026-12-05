@@ -387,20 +387,28 @@ def form_cases(pages: list[dict]) -> list[dict]:
             vals = values(dict(_inputs_by_selector(page).get(b["selector"], {}), **box))
             wrong = [v for v in vals if v["expect"] == "reject"][:4]
             either = [v for v in vals if v["expect"] == "either"][:2]
+            # (W10 boundary values: the values ON the box's own limits - exactly the minimum / maximum, exactly the
+            # min / max length - must NOT be refused: an off-by-one limit refuses them)
+            edge = [v for v in vals if v.get("edge")][:3]
             if not wrong:
                 continue
             cid = f"form_wrong_{n}_{k}"
             shown = ", ".join(repr(v["value"]) for v in wrong)
+            on_edge = ", ".join(repr(v["value"]) for v in edge)
             out.append(dict(base, id=cid, tests=[f"test_{cid}"], type="negative", priority="high",
-                            title=f"Form '{d['name']}': wrong values in '{b['name']}' are refused",
+                            title=f"Form '{d['name']}': wrong values in '{b['name']}' are refused"
+                                  + (" and its limits accepted" if edge else ""),
                             steps=[f"Open {page['url']}", "Fill every other box with a valid value",
                                    f"Type each wrong value into '{b['name']}': {shown}",
-                                   f"Click '{spec['submit_text'] or 'Submit'}' each time"],
+                                   f"Click '{spec['submit_text'] or 'Submit'}' each time"]
+                                  + ([f"Type each value on its limits into '{b['name']}': {on_edge}, and click "
+                                      f"'{spec['submit_text'] or 'Submit'}' each time"] if edge else []),
                             expected=f"Each wrong value is refused with a visible error ('{b['name']}' marked "
-                                     "invalid) and nothing is sent",
-                            test_data=shown[:200],
+                                     "invalid) and nothing is sent"
+                                     + ("; each value on its limits is not refused" if edge else ""),
+                            test_data=(shown + (f"; limits: {on_edge}" if edge else ""))[:200],
                             spec=dict(spec, mode="guard" if guard else "send", box=b["selector"], box_name=b["name"],
-                                      wrong=wrong, either=either)))
+                                      wrong=wrong, either=either, edge=edge)))
     return out
 
 
@@ -931,6 +939,15 @@ def _check_wrong(page, F, tag, write_guard=None, track=None):
         for v in F.get('either', []):
             what, how = _try_form(page, F, tag, write_guard, (F['box'], v['value']))
             _step_ok(f"'{F['box_name']}' = {v['value']!r} ({v['why']}): {what} - recorded, no rule either way")
+        # (boundary values: ON the box's own limit - an off-by-one refuses them. Only behind the write guard: on
+        # staging each accepted limit would create another record)
+        if F.get('edge') and F['mode'] != 'guard':
+            print(f"[qa-note] '{F['box_name']}': the values on its limits are not sent on staging (each would create a record)")
+        for v in F.get('edge', []) if F['mode'] == 'guard' else []:
+            what, how = _try_form(page, F, tag, write_guard, (F['box'], v['value']))
+            assert what != 'refused', (f"Boundary value refused: '{F['box_name']}' = {v['value']!r} is {v['why']} - "
+                                       f"on the box's own limit, so it must be accepted ({how}) - an off-by-one limit")
+            _step_ok(f"'{F['box_name']}' = {v['value']!r} ({v['why']}, on its limit): {what} - not refused")
     except FormTargetProblem as e:
         if e.kind == 'ambiguous':
             _inconclusive(str(e))

@@ -791,6 +791,8 @@ def _variants(i: dict) -> list[tuple[str, str, str, str]]:
     v.append(("empty", "", "leaving it empty" + (" (it is required)" if req else ""), "invalid" if req else "valid"))
     if mn > 1:
         v.append(("too_short", "a" * (mn - 1), f"one character less than the minimum ({mn})", "invalid"))
+    if mn > 1 and t not in ("email", "url", "number"):  # (the boundary itself: exactly the minimum is accepted)
+        v.append(("min_exact", "a" * mn, f"exactly the minimum length ({mn})", "valid" if not pattern else "robust"))
     if mx:
         v.append(("max_exact", "a" * mx, f"exactly the maximum length ({mx})", "valid" if t not in ("email", "url", "number") else "robust"))
         v.append(("max_plus_1", "a" * (mx + 1), f"one character more than the maximum ({mx})", f"max:{mx}"))
@@ -856,7 +858,7 @@ def data_cases(p: dict) -> list[dict]:
             exp_text = (f"The box keeps at most {expect[4:]} characters" if expect.startswith("max:")
                         else EXPECT_TEXT[expect])
             out.append({
-                "id": f"data_{key}_{vid}", "type": "data",
+                "id": f"data_{key}_{vid}", "type": "data", "variant": vid,
                 "priority": "high" if expect in ("invalid", "xss") or vid == "sql" else "medium",
                 "title": f"'{name}' box: {what}",
                 "test_data": _show(value),
@@ -2739,6 +2741,10 @@ def test_design_agent(state: QAState) -> QAState:
     if extra:
         cases = finalize_cases(cases + extra, state)
         print(f"  [test-design] {len(extra)} accepted plugin assertion(s) added")
+    from .. import test_techniques
+    test_techniques.annotate(cases)  # (W10: boundary / equivalence / decision table / state transition)
+    tech = test_techniques.write(state["run_dir"], cases)["summary"]
+    print("  [test-design] techniques: " + ", ".join(f"{k} {v}" for k, v in tech.items() if v))
     _write_cases(state["run_dir"], cases)
     write_workbook(Path(state["run_dir"]), cases)  # Excel copy; results are added by the Report step
     return {"test_cases": cases, "app_map": state["app_map"], "cases_left_out": len(left_out) + len(deferred),

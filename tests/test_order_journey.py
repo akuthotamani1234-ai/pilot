@@ -217,7 +217,8 @@ def test_the_complete_order_lifecycle_is_verified_across_pages(tmp_path_factory)
                  "subtotal - discount + shipping + tax", "tax ", "declined sandbox card placed no order",
                  "the test order was placed: order number", "total: the confirmation", "total: the order history",
                  "quantity: the order details", "tax: the order details", "payment_status", "the tracking page",
-                 "total: the invoice", "is now 'Cancelled'", "the refunded amount"):
+                 "total: the invoice", "is now 'Cancelled'", "the refunded amount",
+                 "offers no second cancellation"):
         assert step in done, (step, result["steps"])
     assert result["checks"] >= 30
     (order,) = _account_orders(shop)  # exactly ONE order was placed (the declined card placed none), and it was cancelled
@@ -244,7 +245,8 @@ def test_without_authorization_no_order_is_placed_and_the_checkout_is_still_veri
 @pytest.mark.parametrize("bug, deliver, why", [
     ("cart_total", False, r"subtotal"), ("total", False, r"subtotal - discount \+ shipping \+ tax"),
     ("tax", False, r"tax"), ("order_id", False, r"does not list order"), ("history", False, r"does not list order"),
-    ("status", False, r"history_status"), ("refund", False, r"refund|total"), ("refund", True, r"refund|total")])
+    ("status", False, r"history_status"), ("refund", False, r"refund|total"), ("refund", True, r"refund|total"),
+    ("recancel", False, r"Invalid state transition: .*second refund")])
 def test_each_business_defect_fails_the_journey(tmp_path_factory, bug, deliver, why):
     journey, result, _shop = _run(tmp_path_factory, f"order_{bug}", deliver=deliver, bugs=[bug])
     assert journey["execution_status"] == "Failed", (bug, journey.get("actual_result"))

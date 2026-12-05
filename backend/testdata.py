@@ -96,8 +96,9 @@ def luhn_ok(number: str) -> bool:
     return total % 10 == 0
 
 
-def _v(value, expect: str, why: str) -> dict:
-    return {"value": value, "expect": expect, "why": why}
+def _v(value, expect: str, why: str, edge: bool = False) -> dict:
+    """edge: a boundary value ON the box's own limit (W10 boundary value analysis) - it must be accepted."""
+    return {"value": value, "expect": expect, "why": why} | ({"edge": True} if edge else {})
 
 
 def _date_value(box: dict) -> str:
@@ -186,17 +187,21 @@ def values(box: dict) -> list[dict]:
             out.append(_v("   ", "reject", "only spaces: it looks filled in, but it is empty"))  # lets spaces through)
     ml = box.get("maxlength")
     if ml and kind in ("text", "names", "search", "city") and int(ml) < 500:
-        out.append(_v("x" * int(ml), "accept", f"exactly the maximum length ({ml})"))
+        out.append(_v("x" * int(ml), "accept", f"exactly the maximum length ({ml})", edge=True))
+    mn = box.get("minlength")
+    if mn and kind in ("text", "names", "search", "city") and 1 < int(mn) < 500:
+        out.append(_v("x" * int(mn), "accept", f"exactly the minimum length ({mn})", edge=True))
+        out.append(_v("x" * (int(mn) - 1), "reject", f"one character below the minimum length ({mn})"))
     lo, hi = box.get("min"), box.get("max")
     if t == "number" or kind in ("age", "quantity", "amount", "number"):
         try:
             if lo not in (None, ""):
                 out = [v for v in out if not (v["expect"] == "accept" and float(v["value"] or 0) < float(lo))]
-                out += [_v(str(_num(lo)), "accept", f"the minimum ({lo})"),
+                out += [_v(str(_num(lo)), "accept", f"the minimum ({lo})", edge=True),
                         _v(str(_num(lo) - 1), "reject", f"below the minimum ({lo})")]
             if hi not in (None, ""):
                 out = [v for v in out if not (v["expect"] == "accept" and v["value"] and float(v["value"]) > float(hi))]
-                out += [_v(str(_num(hi)), "accept", f"the maximum ({hi})"),
+                out += [_v(str(_num(hi)), "accept", f"the maximum ({hi})", edge=True),
                         _v(str(_num(hi) + 1), "reject", f"above the maximum ({hi})")]
         except ValueError:
             pass
