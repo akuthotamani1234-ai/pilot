@@ -84,7 +84,7 @@ def _watched_slow_mo_ms() -> int:
     return max(0, min(settings.slow_mo_ms, 3000))
 
 
-def _workers(n_tests: int | None, headless: bool | None = None) -> int:
+def _workers(n_tests: int | None, headless: bool | None = None, run_dir: str | None = None) -> int:
     """How many browsers run tests at the same time: TEST_WORKERS hidden ones, or 1 window when you watch in Chrome."""
     if settings.test_workers <= 1:
         return 1
@@ -93,6 +93,9 @@ def _workers(n_tests: int | None, headless: bool | None = None) -> int:
     except ImportError:
         return 1
     most = settings.test_workers if (settings.headless if headless is None else headless) else WATCHED_WINDOWS
+    from .. import stages
+    if stages.enabled():  # (P1: a background stage still running - one the executor could not wait out - holds a browser)
+        most -= stages.running(run_dir)
     return max(1, min(most, settings.test_workers, n_tests or most))
 
 
@@ -346,7 +349,11 @@ def _run_pytest(state: QAState, test_dir: Path, results_file: Path, shot_dir: Pa
         cmd += ["-c", str((test_dir / "pytest.ini").resolve())]
     if state.get("resuming") and select is None:
         cmd += ["--deselect=" + node for node in state.get("resume_completed", [])]
-    workers = _workers(len(select) if select else None, headless)
+    from .. import stages
+    if stages.enabled() and stages.running(state.get("run_dir")):  # (P1: let a background stage finish first, so
+        waited = stages.wait_all(state.get("run_dir"))  # the suite gets every browser for its whole length)
+        print(f"Execution waited {waited:g} s for the background stage(s) to finish, so the tests use every browser.")
+    workers = _workers(len(select) if select else None, headless, state.get("run_dir"))
     if headless and not settings.headless:  # (the Chrome windows you are watching are browsers too)
         workers = max(1, workers - WATCHED_WINDOWS)
     if workers > 1:  # (the tests that change the cart - one 'cart' group - run one after another, in one browser)
@@ -816,25 +823,25 @@ def execution_agent(state: QAState) -> QAState:
     if state.get("resuming") and settings.writes_ok:
         raise RuntimeError("Resume with writes requires reconciliation of interrupted run-owned records. "
                            "Resume read-only or review created.jsonl and start a fresh authorized write run.")
-    info = _run_pytest(state, test_dir, results_file, shot_dir, select=select, traces=settings.trace_failures)
-    by_id = dict(prior)
-    for result in _read(results_file):
-        if result.get("nodeid"):
-            by_id[result["nodeid"]] = result
-    results = list(by_id.values())
-
     from ..dependencies import write_plan
     deps = write_plan(run_dir, state.get("test_cases") or [])  # (P4: prerequisites first, a failed one blocks)
     if deps["edges"]:
         print(f"  [execution] prerequisites: {len(deps['edges'])} between {len(deps['requires'])} test case(s)"
               + (f"; {len(deps['cycles'])} circular chain(s) not followed" if deps["cycles"] else ""), flush=True)
-    # Bounded retries (TEST_RETRIES): run failed tests again, with a trace. Pass on a retry => flaky (the first
+    info = _run_pytest(state, test_dir, results_file, shot_dir, select=select, traces=settings.trace_failures)
     from ..account_pool import write_summary
     pool = write_summary(run_dir)  # (P3: which pool account each worker used - no name, no password)
     if pool:
         print(f"  [execution] isolated accounts: {len(pool['accounts_used'])} used, at most "
               f"{pool['most_in_use_at_once']} at once, {pool['waited']} wait(s), {pool['recovered']} recovered lease(s)",
               flush=True)
+    by_id = dict(prior)
+    for result in _read(results_file):
+        if result.get("nodeid"):
+            by_id[result["nodeid"]] = result
+    results = list(by_id.values())
+
+    # Bounded retries (TEST_RETRIES): run failed tests again, with a trace. Pass on a retry => flaky (the first
     # failure is kept); failed again for another reason => the retry's failure is reported (see _merge_retry).
     for attempt in range(1, settings.test_retries + 1):
         failed_ids = [r["nodeid"] for r in results if r["outcome"] in ("failed", "error") and not r.get("flaky")

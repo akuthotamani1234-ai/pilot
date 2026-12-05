@@ -17,6 +17,7 @@ from pathlib import Path
 
 from langgraph.graph import END, START, StateGraph
 
+from . import stages
 from .agents.change_detection import change_detection_agent, save_baseline_agent
 from .agents.discovery import discovery_agent
 from .agents.executor import execution_agent
@@ -100,13 +101,15 @@ def after_report(state: QAState) -> str:
 CURRENT = {"stage": ""}  # the agent running right now (main.py names it when a run crashes or is stopped)
 
 
-def _traced(name, agent, stages=()):
+def _traced(name, agent, stages=(), background=False):
     """Remember the running agent, and print '::stage::<name>::start/done' around it when QA_EVENTS=1 (the web UI
-    reads these). Every agent of the run is registered in runs/<run>/agents.json with its real state."""
+    reads these). Every agent of the run is registered in runs/<run>/agents.json with its real state. A background
+    stage (P1) does not take over CURRENT: that names the main stage."""
     events = os.environ.get("QA_EVENTS") == "1"
 
     def run(state: QAState) -> QAState:
-        CURRENT["stage"] = name
+        if not background:
+            CURRENT["stage"] = name
         if events:
             print(f"::stage::{name}::start", flush=True)
         from . import agent_registry
@@ -134,6 +137,26 @@ def _traced(name, agent, stages=()):
         if events:
             print(f"::stage::{name}::done", flush=True)
         return out
+    return run
+
+
+# ---------------------------------------------------------------- P1: parallel stages (stages.py)
+
+def _fan_out(agent, background):
+    """Start the background stage on discovery's result, then run this (main) stage."""
+    def run(state: QAState) -> QAState:
+        stages.start("visual_check", background, state)
+        return agent(state)
+    return run
+
+
+def _joined(agent):
+    """Join the background stage (merge rules in stages.join), then run this stage on the merged state."""
+    def run(state: QAState) -> QAState:
+        merged = stages.join("visual_check", _traced("visual_check", visual_check_agent), state)
+        out = agent(merged) or {}
+        extra = {k: merged[k] for k in ("visual", "stage_errors", "stage_overlap_s") if k in merged}
+        return {**extra, **out, "log": stages.merge_log(merged.get("log"), out.get("log"))}
     return run
 
 
@@ -175,14 +198,24 @@ def build_graph(checkpointer=None, target_type="web", discovery_only=False):
         ("integrations", integrations_agent),
     ]
     order = tuple(n for n, _a in nodes)
+    parallel = stages.enabled()
     for name, agent in nodes:
+        if parallel and name == "visual_check":
+            continue  # (P1: a background stage - started with change_detection, joined before the report)
+        if parallel and name == "change_detection":
+            agent = _fan_out(agent, _traced("visual_check", visual_check_agent, order, background=True))
+        if parallel and name == "report":
+            agent = _joined(agent)
         g.add_node(name, _traced(name, agent, order))
 
     g.add_edge(START, "setup")
     g.add_conditional_edges("setup", after_setup, ["discovery", "test_design", "report"])
     g.add_conditional_edges("discovery", after_discovery, ["change_detection", "failure_analysis"])
-    g.add_edge("change_detection", "visual_check")
-    g.add_edge("visual_check", "test_design")
+    if parallel:  # test_design reads change_detection's `changes`: never in parallel with it
+        g.add_edge("change_detection", "test_design")
+    else:
+        g.add_edge("change_detection", "visual_check")
+        g.add_edge("visual_check", "test_design")
     g.add_conditional_edges("test_design", after_test_design, ["script_generator", "review_gate"])
     g.add_edge("review_gate", "script_generator")
     g.add_conditional_edges("script_generator", after_scripts, ["execution", "failure_analysis"])

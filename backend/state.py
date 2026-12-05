@@ -70,6 +70,10 @@ class QAState(TypedDict, total=False):
     stopped_at: str                  # the agent that was running
 
     log: list[str]
+    # P1 parallel stages (stages.py, QPILOT_STAGE_PARALLEL=1): a background stage that failed / timed out, and how
+    # long it ran while the main stages went on
+    stage_errors: dict[str, str]
+    stage_overlap_s: dict[str, float]
 
     # Native mobile adapter: the web fields above retain their original meanings.
     target_type: str
