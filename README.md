@@ -291,6 +291,22 @@ page's first data request (fetch / XHR) fails - and that a reload recovers. A pa
 or throws uncaught errors is a finding (crawl issues + `network.json`). Only page loads happen (nothing is clicked or
 sent); the delays and failures are made inside the test browser, and the checks never run on production.
 
+### More shop checks (W8)
+On a test or staging shop, besides the order journey, Qpilot checks, from what the product pages show:
+**stock** (a product saying "Only 3 left" never puts more than 3 in the cart - not when adding, not when raising the
+cart line), **personalization text** (an engraving / name-to-print box: text with `<`, `>` and `&` comes back in the
+cart exactly as typed and as text, never turned into page elements, never cut without a word) and **wishlist
+persistence** (after a reload, and - with a test account - in a new browser signed in as the same account). In the
+order journey, a **Cancel payment** control on the checkout must place no order and keep the cart. With
+`TEST_DUPLICATE_SUBMIT=1` (your own test shop, sandbox payments only) the order journey also cuts the order request
+inside the test browser before it reaches the shop (a *simulated* time-out) and checks that the buyer can retry, presses
+the order button twice (a double click), and - when the page sends the order with a script - sends that same request
+once more: exactly one order must result. `TEST_AFTER_SALES=1` (also your own test shop only) places one more test
+order of two units and checks an **exchange** (no extra charge, the total unchanged) and a **partial return** of one
+unit (the refund is that unit's share of what was paid - its price less its share of the discount, with or without its
+tax; shipping is not assumed refunded - never the whole order). The time-out is simulated in the browser, not a real
+provider outage; stock going down after a placed order is not checked.
+
 ### Upload and confirmation-dialog checks
 A file box that says which types it takes (`accept=".png,image/*"`) gets a file of an allowed type, and - when text
 files are not allowed - a wrong-type file that must be refused. A wrong file kept without a word is reported as

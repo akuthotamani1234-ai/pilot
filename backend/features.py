@@ -19,6 +19,9 @@ SORT_HINT = re.compile(r"sort|order ?by|arrange", re.I)
 OPTION_HINT = re.compile(r"\b(size|colou?r|variant|option|style|capacity|storage|model|flavou?r)\b", re.I)
 PAGE_PARAM = re.compile(r"^(page|p|pg|pagenum|start|offset)$", re.I)
 WISHLIST = re.compile(r"wish ?list|save for later|favou?rite|add to list", re.I)
+# a product's free-text personalization (W8): typed by the buyer, shown back in the cart
+PERSONAL = re.compile(r"personali[sz]|engrav|monogram|name to print|print(ed)? (name|text)|custom (text|message|name)|"
+                      r"gift (message|note)|\binitials\b", re.I)
 ORDER_LINK = re.compile(r"/orders?/[^/?#]+|order[ #-]?(no\.?|number|#)?\s*\d|view order|order details", re.I)
 
 PAGE_WORDS = [  # (page type, words in the address or the main heading)
@@ -188,6 +191,16 @@ def page_features(p: dict) -> list[dict]:
         if b.get("selector") and WISHLIST.search(b.get("text") or "") and not b.get("disabled"):
             out.append({"kind": "wishlist", "selector": b["selector"], "name": (b.get("text") or "").strip()[:40]})
             break
+    if f["add"] and p.get("stock"):  # (W8: a stated stock on a product page)
+        out.append({"kind": "stock", "text": p["stock"][0][:80]})
+    if f["add"]:  # (W8: a personalization box next to Add to cart - an engraving, a name to print)
+        for i in p.get("inputs", []):
+            hint = f"{i.get('label')} {i.get('name')} {i.get('id')} {i.get('placeholder')}"
+            if (i.get("tag") == "textarea" or (i.get("type") or "text") == "text") and i.get("selector") \
+                    and PERSONAL.search(hint) and not i.get("disabled") and not i.get("readonly"):
+                out.append({"kind": "personalization", "selector": i["selector"], "name": _box_name(i),
+                            "maxlength": i.get("maxlength")})
+                break
     orders = [l for l in p.get("links", []) if ORDER_LINK.search(f"{l.get('href')} {l.get('text')}")
               and not l.get("external") and l.get("href", "").rstrip("/") != p.get("url", "").rstrip("/")]
     if orders:

@@ -91,8 +91,12 @@ main{{padding:16px}} .card{{display:inline-block;border:1px solid #ccc;margin:6p
 
 
 class OrderShop:
-    def __init__(self, deliver: bool = False, bugs: set | list | tuple = (), steps: bool = False):
+    def __init__(self, deliver: bool = False, bugs: set | list | tuple = (), steps: bool = False, stock: bool = False,
+                 custom: bool = False, ajax: bool = False, after_sales: bool = False):
         self.deliver, self.bugs, self.steps = deliver, set(bugs), steps
+        self.ajax, self.after_sales, self.custom = ajax, after_sales, custom
+        self.stock = {102: 3} if stock else {}  # product id -> units left
+        self.wishes: dict[str, list] = {}  # a signed-in account's wishlist (planted 'wish_lost': kept per browser)
         self.sessions: dict[str, dict] = {}
         self.orders: list[dict] = []
         self.requests: list[tuple[str, str]] = []
@@ -111,6 +115,81 @@ class OrderShop:
         tax = (taxed * TAX_RATE).quantize(CENT, ROUND_HALF_UP)
         total = sub - disc + tax + (Decimal("0") if "total" in self.bugs else ship)
         return {"subtotal": sub, "discount": disc, "shipping": ship, "tax": tax, "total": total}
+
+    def print_html(self, line) -> str:
+        """The personalization text of a cart / order line, shown as TEXT (escaped) - or, planted, as HTML."""
+        if not line.get("custom"):
+            return ""
+        shown = line["custom"] if "custom_html" in self.bugs else html.escape(line["custom"])
+        return f' <span class="print">Print: {shown}</span>'
+
+    def cap(self, line) -> bool:
+        """At most the units left in stock (planted 'oversell': no limit). True when the quantity was lowered."""
+        left = self.stock.get(line["id"])
+        if left is None or "oversell" in self.bugs or line["qty"] <= left:
+            return False
+        line["qty"] = max(left, 0)
+        return True
+
+    def refund_of(self, order, line, qty) -> Decimal:
+        """A partial return's refund: that quantity's share of what was paid (its price less its coupon share, plus
+        its tax); shipping is not refunded. Planted 'partial_refund': the whole order is refunded."""
+        if "partial_refund" in self.bugs:
+            return order["totals"]["total"]
+        t = order["totals"]
+        net = line["price"] * qty
+        if t["subtotal"]:
+            net -= (t["discount"] * net / t["subtotal"])
+        return (net * (1 + TAX_RATE)).quantize(CENT, ROUND_HALF_UP)
+
+    def after_sales_html(self, o) -> str:
+        """A Delivered order's partial return (a quantity of one item) and exchange (another size) forms."""
+        out = ['<h2>Return or exchange an item</h2>']
+        for n, l in enumerate(o["lines"]):
+            left = l["qty"] - l.get("returned", 0)
+            if left > 0:
+                out.append(f'<form method="post" action="/orders/{o["id"]}/return-item" class="return-item">'
+                           f'<input type="hidden" name="n" value="{n}"><label for="rq{n}">Quantity to return '
+                           f'({html.escape(l["name"])})</label> <select id="rq{n}" name="qty">'
+                           + "".join(f"<option>{k}</option>" for k in range(1, left + 1))
+                           + f'</select> <label for="rr{n}">Reason</label> <select id="rr{n}" name="reason" required>'
+                           '<option value="">Choose</option><option>Damaged</option><option>Too big</option></select>'
+                           ' <button type="submit">Return item</button></form>')
+            sizes = next((x["sizes"] for x in PRODUCTS if x["id"] == l["id"]), [])
+            others = [z for z in sizes if z != l["size"]]
+            if others:
+                out.append(f'<form method="post" action="/orders/{o["id"]}/exchange" class="exchange">'
+                           f'<input type="hidden" name="n" value="{n}"><label for="ex{n}">Exchange for size '
+                           f'({html.escape(l["name"])})</label> <select id="ex{n}" name="size" required>'
+                           '<option value="">Choose</option>' + "".join(f"<option>{z}</option>" for z in others)
+                           + '</select> <button type="submit">Request exchange</button></form>')
+        for r in o.get("returns", []):
+            out.append(f'<p class="returned">Returned: {r["qty"]} × {html.escape(r["name"])}</p>')
+        if o.get("exchange_charge"):
+            out.append(f'<p class="charge">Exchange charge: {money(o["exchange_charge"])}</p>')
+        return "".join(out)
+
+    def after_sales_post(self, o, what, f) -> None:
+        try:
+            line = o["lines"][int(f.get("n") or -1)]
+        except (ValueError, IndexError):
+            return
+        if what == "return-item" and f.get("reason"):
+            qty = min(max(1, int(f.get("qty") or 1)), line["qty"] - line.get("returned", 0))
+            if qty <= 0:
+                return
+            line["returned"] = line.get("returned", 0) + qty
+            o.setdefault("returns", []).append({"name": line["name"], "qty": qty})
+            o["refund"] = self.refund_of(o, line, qty)
+            o["status"] = "Partially returned"
+        elif what == "exchange" and f.get("size"):
+            sizes = next((x["sizes"] for x in PRODUCTS if x["id"] == line["id"]), [])
+            if f["size"] in sizes:
+                line["size"] = f["size"]
+                o["status"] = "Exchange requested"
+                if "exchange_charge" in self.bugs:
+                    o["exchange_charge"] = Decimal("5.00")
+                    o["totals"] = dict(o["totals"], total=o["totals"]["total"] + Decimal("5.00"))
 
     def summary_html(self, t, with_shipping=True):
         rows = [("Subtotal", t["subtotal"])] + ([("Discount", -t["discount"])] if t["discount"] else [])
@@ -135,7 +214,10 @@ class OrderShop:
                     sid = secrets.token_hex(8)
                     shop.sessions[sid] = {"user": None, "cart": [], "coupon": "", "msg": "", "wish": []}
                 self._sid = sid
-                return shop.sessions[sid]
+                s = shop.sessions[sid]
+                if s["user"] and "wish_lost" not in shop.bugs:  # (a signed-in account's wishlist is the account's)
+                    s["wish"] = shop.wishes.setdefault(s["user"], s["wish"])
+                return s
 
             def _send(self, code, body, ctype="text/html", headers=()):
                 data = body.encode()
@@ -167,7 +249,75 @@ class OrderShop:
 
             def _form(self):
                 n = int(self.headers.get("Content-Length") or 0)
-                return {k: v[0] for k, v in parse_qs(self.rfile.read(n).decode(), keep_blank_values=True).items()}
+                self._raw = self.rfile.read(n).decode()
+                if (self.headers.get("Content-Type") or "").startswith("application/json"):
+                    import json
+                    try:
+                        return {k: str(v) for k, v in json.loads(self._raw or "{}").items()}
+                    except ValueError:
+                        return {}
+                return {k: v[0] for k, v in parse_qs(self._raw, keep_blank_values=True).items()}
+
+            def _ajax_js(self):
+                """The checkout sent by JavaScript (fetch, JSON) + 'Cancel payment' (W8)."""
+                guard = "false" if "ajax_double" in shop.bugs else "true"
+                stuck = "true" if "ajax_stuck" in shop.bugs else "false"
+                return ('<p><a href="/checkout/cancel" id="cancel-pay">Cancel payment</a></p>'
+                        '<p id="pay-msg" role="alert"></p><script>(() => {'
+                        "const f = document.getElementById('checkout'), b = document.getElementById('place'),"
+                        " m = document.getElementById('pay-msg');"
+                        "f.addEventListener('submit', async e => { e.preventDefault(); m.textContent = '';"
+                        f" if ({guard}) b.disabled = true;"
+                        " try { const r = await fetch('/api/order', {method: 'POST', headers: {'Content-Type':"
+                        " 'application/json'}, body: JSON.stringify(Object.fromEntries(new FormData(f)))});"
+                        " const j = await r.json(); if (j.ok) { location.href = j.redirect; return; }"
+                        " m.textContent = j.message; } catch (err) {"
+                        " m.textContent = 'The payment could not be completed. Please try again.'; }"
+                        f" if (!{stuck}) b.disabled = false; }}); }})();</script>")
+
+            def _place_order(self, s, f, api=False):
+                """Place the order of this checkout: {"go": where to, "ok": placed, "message": why not}."""
+                used = shop.tokens.get(f.get("token") or "")
+                if used and "double_order" not in shop.bugs and not (api and "api_replay" in shop.bugs) \
+                        and not (api and "ajax_double" in shop.bugs):  # (a repeated submission: the same order, not a new one)
+                    return {"go": f"/order/complete/{quote(used)}", "ok": True}
+                if used:  # (planted: the repeated submission is placed AGAIN, as a second order of the same items)
+                    first = next(o for o in shop.orders if o["id"] == used)
+                    shop._seq += 1
+                    oid = f"OS-{shop._seq}"
+                    shop.orders.append({**first, "id": oid, "lines": [dict(l) for l in first["lines"]],
+                                        "status": "Delivered" if shop.deliver else "Processing", "refund": None})
+                    return {"go": f"/order/complete/{quote(oid)}", "ok": True}
+                missing = [k for k in ("fullname", "email", "address", "city", "postal", "country", "card",
+                                       "expiry", "cvc") if not (f.get(k) or "").strip()]
+                ship = f.get("shipping") if f.get("shipping") in SHIPPING else "standard"
+                if missing and "no_validation" in shop.bugs:
+                    missing, f["card"] = [], f.get("card") or "4242424242424242"  # (planted: nothing is checked)
+                if missing:
+                    s["msg"] = "Please fill in: " + ", ".join(missing)
+                    return {"go": f"/checkout?shipping={ship}", "message": s["msg"]}
+                card = "".join(c for c in f["card"] if c.isdigit())
+                if card not in CARDS:
+                    s["msg"] = "This is a test shop: use a sandbox test card."
+                    return {"go": f"/checkout?shipping={ship}", "message": s["msg"]}
+                if CARDS[card] == "declined":
+                    s["msg"] = "Your card was declined. No order was placed."
+                    return {"go": f"/checkout?shipping={ship}", "message": s["msg"]}
+                if not s["cart"]:
+                    return {"go": "/cart", "message": "Your cart is empty."}
+                shop._seq += 1
+                oid = f"OS-{shop._seq}"
+                shop.orders.append({"id": oid, "user": s["user"], "date": "2026-12-03", "new": True,
+                                    "lines": [dict(l) for l in s["cart"]], "shipping": ship,
+                                    "totals": shop.totals(s["cart"], s["coupon"], ship),
+                                    "status": "Delivered" if shop.deliver else "Processing", "refund": None})
+                if f.get("token"):
+                    shop.tokens[f["token"]] = oid
+                for line in s["cart"]:  # (a placed order takes its quantity off the stock)
+                    if line["id"] in shop.stock:
+                        shop.stock[line["id"]] = max(0, shop.stock[line["id"]] - line["qty"])
+                s["cart"], s["coupon"] = [], ""
+                return {"go": f"/order/complete/{quote(oid)}", "ok": True}
 
             def _order(self, s, oid):
                 return next((o for o in shop.orders if o["id"] == oid and o["user"] == s["user"]), None)
@@ -202,7 +352,13 @@ class OrderShop:
                     size = ('<label for="size">Size</label> <select id="size" name="size" required>'
                             '<option value="">Choose a size</option>'
                             + "".join(f"<option>{z}</option>" for z in x["sizes"]) + "</select>") if x["sizes"] else ""
-                    return self._page(x["name"], f'{price_html(x, shop.bugs)}<p>SKU: OS-{x["id"]}</p>'
+                    left = shop.stock.get(x["id"])
+                    stock = ("" if left is None else f'<p class="stock">Only {left} left in stock</p>' if left else
+                             '<p class="stock">Out of stock</p>')
+                    if shop.custom and x["id"] == 101:
+                        size += (' <label for="custom">Name to print (optional)</label> <input id="custom" name="custom"'
+                                 ' maxlength="20">')
+                    return self._page(x["name"], f'{price_html(x, shop.bugs)}{stock}<p>SKU: OS-{x["id"]}</p>'
                                       f'<form method="post" action="/cart/add"><input type="hidden" name="id" value="{x["id"]}">'
                                       f'{size} <label for="qty">Quantity</label> <input id="qty" name="qty" type="number" '
                                       'value="1" min="1"> <button type="submit" id="add">Add to cart</button> '
@@ -234,7 +390,7 @@ class OrderShop:
                     t = shop.totals(s["cart"], s["coupon"], None)
                     rows = "".join(
                         f'<tr class="cart-item"><td class="name">{l["name"]}{" (" + l["size"] + ")" if l["size"] else ""}'
-                        f'</td><td><form method="post" action="/cart/update"><input type="hidden" name="n" value="{n}">'
+                        f'{shop.print_html(l)}</td><td><form method="post" action="/cart/update"><input type="hidden" name="n" value="{n}">'
                         f'<label for="qty{n}">Qty</label> <input id="qty{n}" name="qty" type="number" value="{l["qty"]}" '
                         f'min="1"> <button type="submit">Update</button></form></td><td class="price">{money(l["price"])}'
                         f'</td><td class="line-total">{money(l["price"] * l["qty"])}</td><td><form method="post" '
@@ -298,7 +454,18 @@ class OrderShop:
                                       + field("expiry", "Expiry (MM/YY)", ac="cc-exp") + field("cvc", "CVC", ac="cc-csc")
                                       + f'<h2>Order summary</h2><table class="items"><tr><th>Item</th><th>Qty</th>'
                                       f'<th>Amount</th></tr>{items}</table>' + shop.summary_html(t)
-                                      + '<button type="submit" id="place">Place order</button></form>', s)
+                                      + '<button type="submit" id="place">Place order</button></form>'
+                                      + (self._ajax_js() if shop.ajax else ""), s)
+                if p == "/checkout/cancel":
+                    s["in_checkout"] = False
+                    if "cancel_places" in shop.bugs and s["cart"] and s["user"]:
+                        shop._seq += 1  # (planted: cancelling the payment still records an order)
+                        shop.orders.append({"id": f"OS-{shop._seq}", "user": s["user"], "date": "2026-12-03",
+                                            "new": False, "lines": [dict(l) for l in s["cart"]], "shipping": "standard",
+                                            "totals": shop.totals(s["cart"], s["coupon"], "standard"),
+                                            "status": "Pending payment", "refund": None})
+                    s["msg"] = "Payment cancelled. Your cart is kept."
+                    return self._go("/cart")
                 if p == "/checkout/review" and shop.steps:
                     a = s.get("address") or {}
                     if not s["cart"] or not a:
@@ -349,7 +516,9 @@ class OrderShop:
                                           + "".join(f'<p class="item">{l["name"]} × {l["qty"]}</p>' for l in o["lines"])
                                           + shop.summary_html(o["totals"]), s)
                     status = "Shipped" if "status" in shop.bugs and o["status"] == "Processing" else o["status"]
-                    lines = "".join(f'<tr class="order-item"><td>{l["name"]}</td><td class="qty">{l["qty"]}</td>'
+                    lines = "".join(f'<tr class="order-item"><td>{l["name"]}'
+                                    f'{" (" + l["size"] + ")" if shop.after_sales and l["size"] else ""}'
+                                    f'{shop.print_html(l)}</td><td class="qty">{l["qty"]}</td>'
                                     f'<td class="price">{money(l["price"])}</td><td>{money(l["price"] * l["qty"])}</td>'
                                     '</tr>' for l in o["lines"])
                     actions = ""
@@ -361,6 +530,8 @@ class OrderShop:
                                    'Reason for return</label> <select id="reason" name="reason" required><option value="">'
                                    'Choose</option><option>Damaged</option><option>Changed my mind</option></select>'
                                    '<button type="submit">Request return</button></form>')
+                    if shop.after_sales and o["status"] in ("Delivered", "Partially returned", "Exchange requested"):
+                        actions += shop.after_sales_html(o)
                     refund = (f'<p class="refund">Refund: {money(o["refund"])} (Refunded)</p>'
                               if o.get("refund") is not None else "")
                     return self._page(f"Order {o['id']}", f'<p>Order status: <span class="status">{status}</span></p>'
@@ -394,19 +565,29 @@ class OrderShop:
                     if "variant" in shop.bugs and x["sizes"] and size != x["sizes"][-1]:
                         size = x["sizes"][-1]  # (planted: the cart keeps another size than the one chosen)
                     qty = max(1, int(f.get("qty") or 1))
-                    line = next((l for l in s["cart"] if l["id"] == x["id"] and l["size"] == size), None)
+                    custom = (f.get("custom") or "")[:20] if shop.custom else ""
+                    if "custom_cut" in shop.bugs:
+                        custom = custom[:8]
+                    line = next((l for l in s["cart"] if l["id"] == x["id"] and l["size"] == size
+                                 and l.get("custom", "") == custom), None)
                     if line:
                         line["qty"] += qty
                     else:
                         price = x.get("was") if "sale_price" in shop.bugs and x.get("was") else x["price"]
-                        s["cart"].append({"id": x["id"], "name": x["name"], "price": price,
-                                          "size": size, "qty": qty})
+                        line = {"id": x["id"], "name": x["name"], "price": price, "size": size, "qty": qty}
+                        if custom:
+                            line["custom"] = custom
+                        s["cart"].append(line)
                     s["msg"] = ""
+                    if shop.cap(line):
+                        s["msg"] = f"Only {shop.stock[x['id']]} left in stock."
                     return self._go("/cart")
                 if p == "/cart/update":
                     n = int(f.get("n") or -1)
                     if 0 <= n < len(s["cart"]):
                         s["cart"][n]["qty"] = max(1, int(f.get("qty") or 1))
+                        if shop.cap(s["cart"][n]):
+                            s["msg"] = f"Only {shop.stock[s['cart'][n]['id']]} left in stock."
                     return self._go("/cart")
                 if p == "/cart/remove":
                     n = int(f.get("n") or -1)
@@ -461,44 +642,15 @@ class OrderShop:
                     if CARDS.get("".join(c for c in f.get("card", "") if c.isdigit())) == "declined":
                         s["msg"] = "Your card was declined. No order was placed."
                         return self._go("/checkout/review")
-                if p == "/order":
-                    used = shop.tokens.get(f.get("token") or "")
-                    if used and "double_order" not in shop.bugs:  # (a repeated submission: the same order, not a new one)
-                        return self._go(f"/order/complete/{quote(used)}")
-                    if used:  # (planted: the repeated submission is placed AGAIN, as a second order of the same items)
-                        first = next(o for o in shop.orders if o["id"] == used)
-                        shop._seq += 1
-                        oid = f"OS-{shop._seq}"
-                        shop.orders.append({**first, "id": oid, "lines": [dict(l) for l in first["lines"]],
-                                            "status": "Delivered" if shop.deliver else "Processing", "refund": None})
-                        return self._go(f"/order/complete/{quote(oid)}")
-                    missing = [k for k in ("fullname", "email", "address", "city", "postal", "country", "card",
-                                           "expiry", "cvc") if not (f.get(k) or "").strip()]
-                    ship = f.get("shipping") if f.get("shipping") in SHIPPING else "standard"
-                    if missing and "no_validation" in shop.bugs:
-                        missing, f["card"] = [], f.get("card") or "4242424242424242"  # (planted: nothing is checked)
-                    if missing:
-                        s["msg"] = "Please fill in: " + ", ".join(missing)
-                        return self._go(f"/checkout?shipping={ship}")
-                    card = "".join(c for c in f["card"] if c.isdigit())
-                    if card not in CARDS:
-                        s["msg"] = "This is a test shop: use a sandbox test card."
-                        return self._go(f"/checkout?shipping={ship}")
-                    if CARDS[card] == "declined":
-                        s["msg"] = "Your card was declined. No order was placed."
-                        return self._go(f"/checkout?shipping={ship}")
-                    if not s["cart"]:
-                        return self._go("/cart")
-                    shop._seq += 1
-                    oid = f"OS-{shop._seq}"
-                    shop.orders.append({"id": oid, "user": s["user"], "date": "2026-12-03", "new": True,
-                                        "lines": [dict(l) for l in s["cart"]], "shipping": ship,
-                                        "totals": shop.totals(s["cart"], s["coupon"], ship),
-                                        "status": "Delivered" if shop.deliver else "Processing", "refund": None})
-                    if f.get("token"):
-                        shop.tokens[f["token"]] = oid
-                    s["cart"], s["coupon"] = [], ""
-                    return self._go(f"/order/complete/{quote(oid)}")
+                if p in ("/order", "/api/order"):
+                    res = self._place_order(s, f, api=p == "/api/order")
+                    if p == "/order":
+                        return self._go(res["go"])
+                    import json
+                    if not res.get("ok"):
+                        s["msg"] = ""  # (said in the JSON answer, on the checkout page itself)
+                    return self._send(200, json.dumps({"ok": bool(res.get("ok")), "redirect": res["go"],
+                                                       "message": res.get("message") or ""}), "application/json")
                 if p.startswith("/orders/") and s["user"]:
                     parts = p.split("/")
                     o = self._order(s, parts[2])

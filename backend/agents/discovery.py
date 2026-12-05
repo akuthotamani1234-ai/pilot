@@ -747,6 +747,12 @@ EXTRACT_JS = r"""
             && /\b(total|estimated|grand total|subtotal)\b/i.test(e.innerText || '') && /[$€£₹]\s?\d/.test(e.innerText || ''))
     .map(e => e.innerText.trim()).slice(0, 5);
 
+  // a stated stock ("Only 3 left in stock", "12 available") - W8: more than that must not reach the cart
+  const stock = [...document.querySelectorAll('p, span, div, li, strong, b, small, output')]
+    .filter(e => visible(e) && e.children.length <= 2 && !inFrame(e) && (e.innerText || '').length < 80
+            && /\b(only\s+)?\d{1,4}\s+(left|in stock|available|items? left)\b/i.test(e.innerText || ''))
+    .map(e => e.innerText.trim()).slice(0, 2);
+
   const images = [...document.querySelectorAll('img')];
   const brokenImages = images.filter(i => i.complete && i.naturalWidth === 0 && i.src)
                              .map(i => i.src).slice(0, 20);
@@ -799,7 +805,7 @@ EXTRACT_JS = r"""
   else if (qaLocaleSym) locale.currency = qaLocaleSym[0];
   return { component_snapshot, links, buttons, inputs, forms, headings, itemNames: [...new Set([...cardNames, ...itemNames])].slice(0, 20), draggables, droppables, hovers, iframes, itemLinks,
            productNames, imageCount: images.length, brokenImages, imageAlts, unsupported, shadowRoots: roots.length - 1, tables,
-           totals, skeleton, locale };
+           totals, stock, skeleton, locale };
 }
 """
 

@@ -1337,6 +1337,50 @@ def builtin_journeys(pages: list[dict], limit: int = LARGE) -> list[dict]:
             jj["files"] = [ORDER_FILE]
             out.append(jj)
 
+        # 2d) W8, from what the product pages show: a stated stock (more must not reach the cart), a personalization
+        # box (typed markup comes back as text, never cut silently) - each removes its own cart line; and, only when
+        # the owner allowed one more test order (TEST_AFTER_SALES) on a paying run, a partial return and an exchange
+        sold = [x for x in pages if features(x)["add"] and not x.get("error")]
+        extra_kinds = []
+        stock_page = next((x for x in sold if any(f["kind"] == "stock" for f in page_features(x))), None)
+        if stock_page:
+            said = next(f["text"] for f in page_features(stock_page) if f["kind"] == "stock")
+            extra_kinds.append((stock_page, "stock", f"Stock: the product says '{said}' - more than that never reaches "
+                                "the cart", ["Open the product, read its stated stock",
+                                             "Ask for one more than that and add it",
+                                             "The cart holds at most the stock (or the website refuses with a message)",
+                                             "Raise the cart line above the stock: it stays at most the stock",
+                                             "Remove the line again"],
+                                "The cart never holds more than the stated stock", {}))
+        custom_page, box = next(((x, f) for x in sold for f in page_features(x) if f["kind"] == "personalization"),
+                                (None, None))
+        if custom_page:
+            extra_kinds.append((custom_page, "custom", f"Personalization: '{box['name']}' keeps what is typed and shows "
+                                "it as text", ["Open the product, type a text with markup characters (<, >, &) in "
+                                               f"'{box['name']}'", "Add it to the cart",
+                                               "The cart line shows the text exactly as typed, as text (no element is "
+                                               "made from it), not cut without a word", "Remove the line again"],
+                                "Typed text is shown back as text, unchanged (or refused with a message)",
+                                {"box": box["selector"], "maxlength": box.get("maxlength")}))
+        if settings.after_sales and placing:
+            sized = next((x for x in sold if any(f["kind"] == "option" for f in page_features(x))), None)
+            extra_kinds.append((sized or prod, "after_sales", "After-sales: a partial return and an exchange of a test "
+                                "order", ["Place one more sandbox test order of two units",
+                                          "Exchange it for another option (when offered): the total does not change",
+                                          "Return ONE unit (when offered): the refund is that unit's share of what was "
+                                          "paid, never the whole order"],
+                                "An exchange costs nothing more; a partial return refunds only its share", {}))
+        for page_x, kind, title, steps, expected, extra in extra_kinds:
+            if len(out) >= limit:
+                break
+            xf = features(page_x)
+            jj = _journey(len(out) + 1, kind, title, steps, expected, [page_x] + ([cart_page] if cart_page else []),
+                          dict(base, product_url=page_x.get("final_url") or page_x["url"], add=xf["add"],
+                               add_text=xf["add_text"], **extra),
+                          guest=j["guest"], test_data=word)
+            jj["files"] = [ORDER_FILE]
+            out.append(jj)
+
     # 3) orders + tracking BEFORE short Shop-on cases (Phase 1: orders.tracking stayed untested under LARGE).
     for p in pages:
         f = next((x for x in page_features(p) if x["kind"] == "order_link"), None)

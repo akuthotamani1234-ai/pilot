@@ -606,7 +606,8 @@ def _sandbox_env() -> dict:
             # the owner's test coupon and declared tax rule for this run (the order journey checks them; never guessed)
             "QA_TEST_COUPON": settings.test_coupon, "QA_TAX_RATE": settings.tax_rate,
             "QA_TAX_ON_SHIPPING": "1" if settings.tax_on_shipping else "0",
-            "QA_DUPLICATE_SUBMIT": "1" if settings.duplicate_submit else ""}
+            "QA_DUPLICATE_SUBMIT": "1" if settings.duplicate_submit else "",
+            "QA_AFTER_SALES": "1" if settings.after_sales else ""}
 
 
 def _rerun_healed(state: QAState, run_dir: Path, test_dir: Path, shot_dir: Path) -> QAState:

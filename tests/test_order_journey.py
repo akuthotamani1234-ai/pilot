@@ -172,8 +172,9 @@ def test_order_settings_never_hand_out_cards_without_a_sandbox_run(monkeypatch):
 
 
 # ------------------------------------------------------------------ the whole tester on OrderShop (no AI)
-def _run_all(tmp_path_factory, name, deliver=False, bugs=(), authorized=True, steps=False, duplicate=False):
-    """The whole tester on OrderShop: (every case, every result, the shop)."""
+def _run_all(tmp_path_factory, name, deliver=False, bugs=(), authorized=True, steps=False, duplicate=False,
+             allow_after_sales=False, **shop_options):
+    """The whole tester on OrderShop: (every case, every result, the shop). shop_options: OrderShop's W8 options."""
     from tests.accuracy_benchmark import run_agent
     from tests.order_shop import EMAIL, PASSWORD, OrderShop
     env = {"TEST_ENVIRONMENT": "staging", "CONFIRM_WRITES": "1", "TEST_COUPON": "SAVE10", "TEST_TAX_RATE": "0.08"}
@@ -181,7 +182,9 @@ def _run_all(tmp_path_factory, name, deliver=False, bugs=(), authorized=True, st
         env.update({"ALLOW_ACTIONS": "pay", "TEST_PAYMENT": "1", "QA_PAYMENT_SANDBOX": "stripe"})
     if duplicate:
         env["TEST_DUPLICATE_SUBMIT"] = "1"
-    shop = OrderShop(deliver=deliver, bugs=bugs, steps=steps).start()
+    if allow_after_sales:
+        env["TEST_AFTER_SALES"] = "1"
+    shop = OrderShop(deliver=deliver, bugs=bugs, steps=steps, **shop_options).start()
     try:
         run, _ = run_agent(shop, tmp_path_factory.mktemp(name), env, account=(EMAIL, PASSWORD))
     finally:
@@ -286,7 +289,9 @@ def test_every_shop_journey_passes_on_the_clean_shop_and_nothing_fails_for_a_req
     ("size_ignored", {"product", "order", "empty_cart", "abandon", "guest"}, r"was chosen, yet the website says"),
     ("add_ignored", {"product", "order", "empty_cart", "abandon", "discount", "guest"}, r"does not list"),
     ("wish_dup", {"wishlist"}, r"twice lists it 2 times"),
-    ("wish_price", {"wishlist"}, r"The wishlist shows .* for 13\.50, the product list showed 12\.50"),
+    # (the shop keeps an account's wishlist: a failed attempt leaves its product saved, so a re-run uses the next
+    # product - the planted bug is the same on each: the wishlist shows the price + 1.00, checked below)
+    ("wish_price", {"wishlist"}, r"The wishlist shows '[^']+' for (\d+\.\d\d), the product list showed (\d+\.\d\d)"),
     ("wish_remove", {"wishlist"}, r"After 'Remove' the wishlist still lists"),
     ("wish_move", {"wishlist"}, r"After 'Move to cart'|does not list it|changed its item count \d+ -> \d+"),
     ("empty_badge", {"empty_cart"}, r"badge still shows"),
@@ -302,7 +307,10 @@ def test_each_planted_shop_defect_fails_its_journey(tmp_path_factory, bug, kinds
     for kind in kinds:
         case = by_kind[kind]
         assert case["execution_status"] == "Failed", (bug, kind, case.get("actual_result"))
-        assert re.search(why, case.get("actual_result") or ""), (bug, kind, case.get("actual_result"))
+        m = re.search(why, case.get("actual_result") or "")
+        assert m, (bug, kind, case.get("actual_result"))
+        if bug == "wish_price":
+            assert Decimal(m.group(1)) - Decimal(m.group(2)) == Decimal("1.00"), m.group(0)
 
 
 def test_self_healing_rejects_a_repair_that_drops_an_order_comparison():

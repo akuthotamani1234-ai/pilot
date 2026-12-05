@@ -183,7 +183,20 @@ def _checkout_form(page):
 
 
 def _rows_with(page, text):
-    return page.locator('tr, li, [role=row], [class*=order i]').filter(has_text=text)
+    """The rows naming `text`: table rows / list items / ARIA rows first; a block with 'order' in its class only when
+    none - and then the innermost one (a whole order table names every order: its last amount is another order's)."""
+    rows = page.locator('tr, li, [role=row]').filter(has_text=text)
+    if rows.count():
+        return rows
+    blocks = page.locator('[class*=order i]').filter(has_text=text)
+    return blocks.filter(has_not=page.locator('[class*=order i]').filter(has_text=text))
+
+
+def _item_row(page, name):
+    """An order's item line on its details page: a table row naming it WITHOUT form controls first (a return or
+    exchange form next to it also names the item and has a quantity list of its own), else the cart-style line."""
+    rows = page.locator('tr').filter(has_text=name).filter(has_not=page.locator('select, input, textarea, button'))
+    return rows.first if rows.count() else _cart_row(page, name)
 
 
 def _line_unit(row):
@@ -220,8 +233,10 @@ RESUBMIT_JS = """s => { const f = document.createElement('form'); f.action = s.a
 _PLACED = {}  # the order form as it was sent (fields, address) - for the opt-in duplicate-submission check
 
 
-def _place(page, card, ship_label, what):
-    """Fill the checkout with this card, keep the chosen shipping method, press the order button."""
+def _place(page, card, ship_label, what, twice=False):
+    """Fill the checkout with this card, keep the chosen shipping method, press the order button (`twice`: a double
+    click, as an impatient buyer does - only on a run that allowed duplicate-order checks). An order request sent by
+    the page's script (fetch / XHR) is kept in _PLACED['api'] for the replay check."""
     place, form = _checkout_form(page)
     if ship_label:
         _shipping_choice(page, form)
@@ -231,12 +246,57 @@ def _place(page, card, ship_label, what):
         _PLACED['form'] = place.evaluate(FORM_SNAP_JS)
     except Exception:
         _PLACED['form'] = None
+    _PLACED['api'] = None
+
+    def sent(req):
+        if _PLACED.get('api') is None and req.method == 'POST' and req.resource_type in ('fetch', 'xhr'):
+            _PLACED['api'] = {'url': req.url, 'body': req.post_data or '',
+                              'type': req.headers.get('content-type') or 'application/json'}
+    page.on('request', sent)
     said = _messages(page)
     _leaving(page)
-    place.click(timeout=10000)
-    page.wait_for_timeout(1000)
-    _settle(page)
+    try:
+        if twice:
+            place.dblclick(timeout=10000)
+        else:
+            place.click(timeout=10000)
+        page.wait_for_timeout(1500 if twice else 1000)
+        _settle(page)
+    finally:
+        page.remove_listener('request', sent)
     return said
+
+
+PAY_CANCEL_CTL = _re.compile(r'^\s*(cancel (the |my )?payment|cancel and return( to (the )?(cart|basket|store|shop))?|'
+                             r'return to (the )?(cart|basket)|back to (the )?(cart|basket))\s*$', _re.I)
+
+
+def _back_to_checkout(page, J):
+    """The cart, then its checkout control again (after leaving the checkout on purpose)."""
+    _open_cart(page, J)
+    go = _control(page, CHECKOUT_CTL)
+    assert go is not None, 'Back in the cart, the checkout control is gone'
+    _leaving(page)
+    go.click(timeout=10000)
+    _settle(page)
+
+
+def _interrupted_place(page, card, ship_label):
+    """The order request is cut by the TEST BROWSER before it reaches the website (a simulated time-out: nothing was
+    sent, so no order can exist; the run's conftest does the cutting). Returns the address cut, or None."""
+    place, form = _checkout_form(page)
+    if ship_label:
+        _shipping_choice(page, form)
+        place, form = _checkout_form(page)
+    _fill_checkout(page, form, card)
+    cut = pytest.qa_cut_next_post(page) if hasattr(pytest, 'qa_cut_next_post') else {'stop': lambda: None}
+    try:
+        _leaving(page)
+        place.click(timeout=10000, no_wait_after=True)
+        page.wait_for_timeout(1500)
+    finally:
+        cut['stop']()
+    return cut.get('url')
 
 
 def _order_journey(page, console_errors, J):
@@ -419,7 +479,40 @@ def _order_journey(page, console_errors, J):
         _note('the payment sandbox names no declining test card: payment failure was not tested')
     card = _sandbox_card('ok') if has_card else None
     assert card or not has_card, 'The checkout asks for a card, but no sandbox test card is authorized for this run'
-    _place(page, card, ship_label, 'ok')
+    # 5b) the payment cancelled by the buyer: no order, the cart is kept (when the checkout offers it)
+    cancel = _control(page, PAY_CANCEL_CTL)
+    if cancel is not None:
+        _leaving(page)
+        cancel.click(timeout=10000)
+        _settle(page)
+        if history0 is not None:
+            new = _new_orders(history0, _history_ids(page, J.get('orders_url')) or [])
+            assert not new, f'Cancelling the payment created order(s) {new}'
+        _open_cart(page, J)
+        assert _cart_row(page, shown[:40]) is not None, f"After cancelling the payment the cart no longer lists '{shown}'"
+        _step_ok('cancelling the payment placed no order and kept the cart')
+        _back_to_checkout(page, J)
+    # 5c) the order request cut before it reached the website (a simulated time-out), then sent again: the buyer can
+    # retry and exactly ONE order results (checked with the order history below) - opt-in, like the replay
+    if SETTINGS.get('duplicate_submit'):
+        mark = len(console_errors)
+        cut = _interrupted_place(page, card, ship_label)
+        # (the failed request the test itself cut is no website error; every other message still counts)
+        console_errors[mark:] = [e for e in console_errors[mark:] if 'ERR_TIMED_OUT' not in e]
+        if cut is None:
+            _note('pressing the order button sent nothing the test browser could cut: the time-out was not simulated')
+        else:
+            if page.url.startswith(('chrome-error:', 'about:')) or _checkout_form(page)[0] is None:
+                page.go_back()
+                _settle(page)
+            if _checkout_form(page)[0] is None:
+                _back_to_checkout(page, J)
+            place, form = _checkout_form(page)
+            assert place is not None, 'After the interrupted payment the checkout cannot be reached again to retry'
+            assert place.is_enabled(), ('After the interrupted payment the order button stays disabled: the buyer '
+                                        'cannot retry the order')
+            _step_ok('after a payment request that timed out (simulated) the order button works again (retry)')
+    _place(page, card, ship_label, 'ok', twice=bool(SETTINGS.get('duplicate_submit')))
     sent = _PLACED.get('form')
     text = _text(page)
     assert DONE_RX.search(text), 'After placing the test order no confirmation is shown: ' + text[:300]
@@ -457,9 +550,25 @@ def _order_journey(page, console_errors, J):
     if history0 is not None:
         new = _new_orders(history0, _history_ids(page, page.url) or [])
         assert new.count(oid) <= 1, f'The order history lists order {oid} {new.count(oid)} times'
-        assert new == [oid], f'One checkout should place ONE order; the order history shows new order(s) {new}'
-        _step_ok(f'exactly one new order ({oid}) appeared in the order history')
-        if SETTINGS.get('duplicate_submit') and sent:
+        for extra in new:
+            pytest.qa_own_order(extra)
+        assert new == [oid], (f'One checkout should place ONE order; the order history shows new order(s) {new}'
+                              + (' (duplicate order)' if len(new) > 1 else ''))
+        _step_ok(f'exactly one new order ({oid}) appeared in the order history'
+                 + (' after a double click on the order button' if SETTINGS.get('duplicate_submit') else ''))
+        api = _PLACED.get('api')
+        if SETTINGS.get('duplicate_submit') and api:
+            # (the order was sent by the page's script: the SAME request - every byte as it was sent - once more, with
+            # this browser's cookies, as a retrying script or a resent API call would)
+            status = pytest.qa_replay_order(page, api) if hasattr(pytest, 'qa_replay_order') else None
+            assert status is not None, 'The order request could not be sent again (not allowed for this website)'
+            again = _new_orders(history0, _history_ids(page, J.get('orders_url') or page.url) or [])
+            for extra in again:
+                pytest.qa_own_order(extra)
+            assert again == [oid], (f'Sending the same order request again (the API) placed another order: the history '
+                                    f'now shows {again} (duplicate order)')
+            _step_ok('sending the same order request to the API again placed no second order')
+        elif SETTINGS.get('duplicate_submit') and sent:
             # (the owner allowed it for this run: the SAME order form - every value as it was sent - submitted once
             # more from the browser, as a double click or a resubmit after 'Back' would)
             _leaving(page)
@@ -487,7 +596,7 @@ def _order_journey(page, console_errors, J):
     detail = _text(page)
     assert oid in detail, f'The order details page does not show order number {oid}'
     assert shown.lower() in detail.lower(), f"The details of order {oid} do not list '{shown}'"
-    item = _cart_row(page, shown[:40])
+    item = _item_row(page, shown[:40])
     if item is not None and _line_qty(item) is not None:
         ok, msg = ctx.compare('quantity', _D(str(int(_line_qty(item)))), 'the order details')
         assert _ctx_step(ok, msg), msg
@@ -854,6 +963,26 @@ def _wishlist_journey(page, console_errors, J):
         n = _count_in(page.locator(J['wish_link']).first)
         assert n == count0 + 1, f"The wishlist count went {count0} -> {n} after saving one item"
         _step_ok(f'the wishlist count went {count0} -> {n}')
+    # kept: after a reload, and - for a signed-in account - in a NEW browser signed in as the same account
+    page.reload()
+    _settle(page)
+    assert _wish_rows(page, shown).count() >= 1, f"After reloading the page the wishlist no longer lists '{shown}'"
+    _step_ok('the wishlist keeps it after a reload')
+    fresh = None
+    if not J.get('guest') and hasattr(pytest, 'qa_fresh_signed_in'):
+        fresh = pytest.qa_fresh_signed_in(page)
+    if fresh is None:
+        _note('the wishlist was not checked in a new browser (a visitor, or no recorded login): only that this '
+              'browser keeps it')
+    else:
+        try:
+            _open_wishlist(fresh, J)
+            kept = _wish_rows(fresh, shown).count()
+        finally:
+            fresh.context.close()
+        assert kept >= 1, (f"Signed in as the same account in a new browser, the wishlist no longer lists '{shown}' "
+                           '(it is kept only in the browser it was saved in)')
+        _step_ok('signed in as the same account in a new browser, the wishlist still lists it')
     # saving it again: still one line (or one line with its quantity) - never the same item twice
     page.goto(product_url)
     _settle(page)
@@ -1056,12 +1185,275 @@ def _guest_journey(page, console_errors, J):
     pytest.qa_own_order(oid)
     _step_ok(f'the guest test order was placed and confirmed: order number {oid}')
     _note(f'guest order {oid} stays as placed: a visitor has no order page to cancel it from')
+
+
+# ------------------------------------------------------------------ stock (W8)
+STOCK_RX = _re.compile(r'\b(?:only\s+)?(\d{1,4})\s+(?:left(?:\s+in\s+stock)?|in\s+stock|available|items?\s+left)\b', _re.I)
+
+
+def _stock_left(page):
+    m = STOCK_RX.search(_text(page))
+    return int(m.group(1)) if m else None
+
+
+def _stock_journey(page, console_errors, J):
+    """A product that states its stock ('Only 3 left'): asking for one more than that must not put more than the stock
+    in the cart - not when adding, not when raising the cart line. The line this test added is removed afterwards."""
+    page.goto(J['product_url'])
+    _settle(page)
+    errors_before = len(console_errors)
+    left = _stock_left(page)
+    if left is None or left < 1:
+        _inconclusive('the product page no longer states a stock of 1 or more: nothing to compare with')
+        return
+    shown = _heading_name(page) or 'the product'
+    _step_ok(f"'{shown}' states {left} in stock")
+    box = page.locator(J['add']).first.locator('xpath=ancestor::form[1]').locator(QTY_BOX)
+    if not box.count():
+        box = page.locator(QTY_BOX)
+    if not box.count():
+        _inconclusive('the product page has no quantity box: more than the stock could not be asked for')
+        return
+    _choose_options(page, J['add'])
+    box.first.fill(str(left + 1))
+    said = _messages(page)
+    _leaving(page)
+    page.locator(J['add']).first.click(timeout=5000)
+    page.wait_for_timeout(800)
+    _settle(page)
+    told = _new_messages(page, said, 1500)
+    _open_cart(page, J)
+    told += [m for m in _messages(page) if m not in told]
+    row = _cart_row(page, shown[:40])
+    got = _line_qty(row) if row is not None else 0
+    try:
+        assert got is not None, f"The cart line of '{shown}' shows no quantity"
+        assert got <= left, (f"The cart took {int(got)} of '{shown}' although the product page says only {left} are in "
+                             'stock (overselling)')
+        _step_ok(f'asking for {left + 1} put {int(got)} in the cart (at most the {left} in stock)'
+                 + (f" - the website said: '{told[0][:80]}'" if told else ''))
+        if row is not None and got:
+            box = row.locator(QTY_BOX)
+            if box.count():
+                box.first.fill(str(left + 1))
+                box.first.dispatch_event('change')
+                update = box.first.locator('xpath=ancestor::form[1]').locator('button, input[type=submit]').filter(
+                    has_text=_re.compile(r'update|recalculate|refresh', _re.I))
+                if update.count():
+                    _approve(update.first)
+                    _leaving(page)
+                    update.first.click(timeout=5000)
+                    page.wait_for_timeout(800)
+                    _settle(page)
+                row = _cart_row(page, shown[:40])
+                again = _line_qty(row) if row is not None else 0
+                assert again is not None and again <= left, (
+                    f"Raised in the cart, the line of '{shown}' holds {again} although only {left} are in stock "
+                    '(overselling)')
+                _step_ok(f'raising the cart line to {left + 1} kept it at {int(again)} (at most the stock)')
+            else:
+                _note('the cart line has no quantity box: raising it above the stock was not tried')
+    finally:
+        _open_cart(page, J)
+        _remove_line(page, J, shown)  # (the cart as it was)
+    _no_new_errors(console_errors, errors_before, 'The stock journey')
+
+
+# ------------------------------------------------------------------ personalization text (W8)
+CUSTOM_MARK = 'A<qa-x>Q</qa-x>&'  # (16 characters: an element name no website uses, an ampersand)
+
+
+def _custom_journey(page, console_errors, J):
+    """A product's personalization box (an engraving, a name to print): text with markup characters is kept and shown
+    back as TEXT in the cart - never turned into page elements, never cut without a word. The line is removed."""
+    page.goto(J['product_url'])
+    _settle(page)
+    errors_before = len(console_errors)
+    shown = _heading_name(page) or 'the product'
+    box = page.locator(J['box']).first
+    limit = box.get_attribute('maxlength')
+    mark = CUSTOM_MARK[:int(limit)] if limit and limit.isdigit() and int(limit) < len(CUSTOM_MARK) else CUSTOM_MARK
+    _choose_options(page, J['add'])
+    box.fill(mark)
+    typed = box.input_value()
+    said = _messages(page)
+    _leaving(page)
+    page.locator(J['add']).first.click(timeout=5000)
+    page.wait_for_timeout(800)
+    _settle(page)
+    told = _new_messages(page, said, 1500)
+    if any(_tone(m) == 'error' for m in told) and _cart_row(page, shown[:40]) is None:
+        _step_ok(f"the website refused the markup characters with a message: '{told[0][:100]}'")
+        _no_new_errors(console_errors, errors_before, 'The personalization journey')
+        return
+    _open_cart(page, J)
+    row = _cart_row(page, shown[:40])
+    assert row is not None, f"After adding '{shown}' with a personalization the cart does not list it"
+    try:
+        made = row.evaluate("r => !!r.querySelector('qa-x')")
+        assert not made, ('The cart shows the personalization text as HTML (an element was made from what the buyer '
+                          'typed): typed markup must be shown as text')
+        text = row.inner_text()
+        if typed in text:
+            _step_ok(f"the cart shows the personalization exactly as typed ('{typed}'), as text")
+        else:
+            part = next((typed[:n] for n in range(len(typed) - 1, 2, -1) if typed[:n] in text), '')
+            assert not part, (f"The cart keeps only '{part}' of the personalization '{typed}' "
+                              f'({len(part)} of {len(typed)} characters) without saying so')
+            _inconclusive('the cart line does not show the personalization text: how it is kept could not be seen')
+    finally:
+        _remove_line(page, J, shown)
+    _no_new_errors(console_errors, errors_before, 'The personalization journey')
+
+
+# ------------------------------------------------------------------ partial return and exchange (W8, opt-in)
+RETURN_QTY = _re.compile(r'quantity to return|return quantity|how many|qty to return|items? to return', _re.I)
+EXCHANGE_RX = _re.compile(r'exchange', _re.I)
+
+
+def _form_of(page, rx, name=''):
+    """The form of the page with a <select> whose label matches rx - the one naming `name` (an item) first:
+    (form, select) or (None, None)."""
+    found = []
+    for sel in page.locator('form select').all():
+        try:
+            if sel.is_visible() and rx.search(sel.evaluate(FIELD_JS)):
+                form = sel.locator('xpath=ancestor::form[1]')
+                near = (form.inner_text() + ' ' + sel.evaluate(FIELD_JS)).lower()
+                found.append((0 if name and name.lower()[:40] in near else 1, len(found), form, sel))
+        except Exception:
+            continue
+    if not found:
+        return None, None
+    _, _, form, sel = min(found, key=lambda x: x[:2])
+    return form, sel
+
+
+def _after_sales_journey(page, console_errors, J):
+    """One more TEST order (two units), then on its details: an exchange for another option must not charge more or
+    change the total; a PARTIAL return of one unit must refund that unit's share of what was paid (its price less its
+    share of the discount, with or without its tax - shipping is not assumed refunded), never the whole order."""
+    if not (SETTINGS.get('after_sales') and CHECKOUT_MODE in ('demo', 'sandbox')):
+        pytest.skip('after-sales checks place a test order: not authorized for this run')
+    # (its own new browser signed in as the test account: an order of ONLY its own cart line - never of what other
+    # tests of the run have in the account's cart)
+    fresh = pytest.qa_fresh_signed_in(page) if hasattr(pytest, 'qa_fresh_signed_in') else None
+    if fresh is None:
+        _inconclusive('after-sales checks need a new browser signed in as the test account (no recorded login, or '
+                      'signing in did not work): not tested')
+        return
+    errors_before = len(console_errors)
+    try:
+        _after_sales_steps(fresh, J)
+    finally:
+        fresh.context.close()
+    _no_new_errors(console_errors, errors_before, 'The after-sales journey')
+
+
+def _after_sales_steps(page, J):
+    _open_cart(page, J)
+    if not EMPTY_RX.search(_text(page)):
+        _inconclusive("the test account's cart already holds items in a new browser: an order of them is not placed "
+                      '(after-sales not tested)')
+        return
+    history0 = _history_ids(page, J.get('orders_url'))
+    if J.get('product_url'):
+        page.goto(J['product_url'])
+        _settle(page)
+        shown = _heading_name(page)
+    else:
+        shown, _now, _was = _open_product(page, J)
+    _add_current(page, J, shown)
+    _open_cart(page, J)
+    row = _cart_row(page, shown[:40])
+    assert row is not None, f"The cart does not list '{shown}'"
+    if (_line_qty(row) or 1) < 2:
+        _one_more(row)
+        page.wait_for_timeout(800)
+        _settle(page)
+    go = _control(page, CHECKOUT_CTL)
+    assert go is not None, 'The cart offers no checkout control'
+    _leaving(page)
+    go.click(timeout=10000)
+    _settle(page)
+    place, form = _checkout_form(page)
+    has_card = bool(form.locator('input[autocomplete*=cc-number], input[name*=card i], input[id*=card i]').count())
+    _place(page, _sandbox_card('ok') if has_card else None, None, 'ok')
+    text = _text(page)
+    oid = order_id(text)
+    assert DONE_RX.search(text) and oid, 'The after-sales test order was not confirmed with an order number'
+    pytest.qa_own_order(oid)
+    _step_ok(f'after-sales test order {oid} placed (2 units)')
+    ids = _history_ids(page, J.get('orders_url')) or []
+    if history0 is not None:
+        assert _new_orders(history0, ids) == [oid], 'One checkout should place ONE order'
+    rows = _rows_with(page, oid)
+    assert rows.count(), f'The order history does not list order {oid}'
+    rows.first.locator('a').first.click(timeout=10000)
+    _settle(page)
+    details_url = page.url
+    paid = amounts(_text(page))
+    total = paid.get('total')
+    did = 0
+    # an exchange: another option of the same item, no extra charge
+    form, pick = _form_of(page, EXCHANGE_RX, shown)
+    values = pick.evaluate("s => [...s.options].filter(o => !o.disabled && o.value).map(o => o.value)") if pick else []
+    if form is not None and values:
+        pick.select_option(values[0])
+        _leaving(page)
+        _control(page, EXCHANGE_RX, form).click(timeout=10000)
+        page.wait_for_timeout(800)
+        _settle(page)
+        after = _text(page)
+        assert _re.search(r'exchang', after, _re.I), 'After requesting an exchange the order says nothing of it'
+        now = amounts(after).get('total')
+        if total is not None and now is not None:
+            assert same_money(now, total), (f'Exchanging the item for another option changed the order total '
+                                            f'{total} -> {now} (an extra charge for an exchange)')
+        assert not _re.search(r'(exchange|additional|extra)\s+(charge|fee|cost)\D{0,4}[1-9]', after, _re.I), (
+            'The exchange shows an extra charge')
+        _step_ok(f"exchanging for option '{values[0]}' kept the order total ({total}) with no extra charge")
+        did += 1
+    else:
+        _note(f'order {oid} offers no exchange: not tested')
+    # a partial return: one unit
+    page.goto(details_url)
+    _settle(page)
+    form, pick = _form_of(page, RETURN_QTY, shown)
+    if form is not None:
+        pick.select_option('1')
+        _fill_checkout(page, form, None)  # (its reason)
+        _leaving(page)
+        _control(page, RETURN_CTL, form).click(timeout=10000)
+        page.wait_for_timeout(800)
+        _settle(page)
+        refund = amounts(_text(page)).get('refund')
+        assert refund is not None, 'After returning one unit no refunded amount is shown'
+        assert total is None or refund < total, (f'Returning ONE of the units refunded {refund}, the whole order '
+                                                 f'({total}) - a partial return must refund only its share')
+        line = _item_row(page, shown[:40])
+        unit, sub = (_line_unit(line) if line is not None else None), paid.get('subtotal')
+        if unit is not None and sub:
+            net = unit * (1 - (paid.get('discount') or 0) / sub)
+            with_tax = net + (paid.get('tax') or 0) * unit / sub
+            assert same_money(refund, net) or same_money(refund, with_tax), (
+                f'Returning one unit refunded {refund}; its share of what was paid is {net.quantize(_D("0.01"))} '
+                f'(or {with_tax.quantize(_D("0.01"))} with its tax)')
+            _step_ok(f'returning one unit refunded {refund}: its share of what was paid')
+        else:
+            _step_ok(f'returning one unit refunded {refund}, less than the order total {total}')
+        did += 1
+    else:
+        _note(f'order {oid} offers no partial return (a quantity to return): not tested')
+    if not did:
+        _inconclusive(f'order {oid} offers neither an exchange nor a partial return (yet): nothing could be checked')
 '''
 
 
 # the shop journeys written to ORDER_FILE (one session each, values carried across pages) -> their driver
 SHOP_JOURNEYS = {"order": "_order_journey", "empty_cart": "_empty_cart_journey", "abandon": "_abandon_journey",
-                 "wishlist": "_wishlist_journey", "discount": "_discount_journey", "guest": "_guest_journey"}
+                 "wishlist": "_wishlist_journey", "discount": "_discount_journey", "guest": "_guest_journey",
+                 "stock": "_stock_journey", "custom": "_custom_journey", "after_sales": "_after_sales_journey"}
 
 
 def order_journey_test(c: dict) -> list[str]:

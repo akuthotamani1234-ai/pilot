@@ -184,6 +184,9 @@ class Settings:
     # (duplicate-order prevention). It places a real extra order when the website has the bug, so it is off unless
     # asked for, and only acts when this run may place test orders (demo / sandbox) - meant for your own test shop
     duplicate_submit: bool = os.getenv("TEST_DUPLICATE_SUBMIT", "0").lower() in ("1", "true", "yes")
+    # W8: one more test order for after-sales checks - a PARTIAL return (refund = that quantity's share of what was
+    # paid) and an exchange for another option (no extra charge). Off unless asked; only where test orders may be placed
+    after_sales: bool = os.getenv("TEST_AFTER_SALES", "0").lower() in ("1", "true", "yes")
     # staging on a host that does not look like a test copy: data is only changed after this second confirmation
     confirm_writes: bool = os.getenv("CONFIRM_WRITES", "0").lower() in ("1", "true", "yes")
     # Human review between test design and the scripts: auto = on staging, on = always, off = never

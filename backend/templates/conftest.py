@@ -1081,10 +1081,72 @@ def _qa_order_settings() -> dict:
             "coupon": os.environ.get("QA_TEST_COUPON") or "", "tax_rate": os.environ.get("QA_TAX_RATE") or "",
             "tax_on_shipping": os.environ.get("QA_TAX_ON_SHIPPING") == "1", "user": user if "@" in user else "",
             # (replays the placed order once: only where test orders may be placed)
-            "duplicate_submit": paying and os.environ.get("QA_DUPLICATE_SUBMIT") == "1"}
+            "duplicate_submit": paying and os.environ.get("QA_DUPLICATE_SUBMIT") == "1",
+            # (W8: one more test order for a partial return and an exchange - only where test orders may be placed)
+            "after_sales": paying and os.environ.get("QA_AFTER_SALES") == "1"}
 
 
 pytest.qa_order_settings = _qa_order_settings
+
+
+def _qa_fresh_signed_in(page):
+    """A NEW browser window (no cookies, no storage) signed in as the test account with the crawler's login form: what
+    the account saved must be kept by the website, not only by this browser. None when no login is recorded or the
+    sign-in did not work. The caller closes it (fresh.context.close())."""
+    if not LOGIN:
+        return None
+    opts = {k: v for k, v in _context_options("guest").items() if not k.startswith("record_video")}
+    ctx = page.context.browser.new_context(**opts)
+    ctx.set_default_timeout(10000)
+    _guard(ctx)
+    ctx.add_init_script(DIALOG_JS)
+    tab = ctx.new_page()
+    if not _sign_in_again(ctx, isolated_page=tab):
+        ctx.close()
+        return None
+    return tab
+
+
+pytest.qa_fresh_signed_in = _qa_fresh_signed_in
+
+
+def _qa_cut_next_post(page) -> dict:
+    """(W8, only on a run that allowed duplicate-order checks where test orders may be placed) The NEXT POST of this
+    page is cut before it leaves the browser - a simulated time-out: nothing reaches the website. Returns a dict that
+    gets 'url' once a request was cut; call its 'stop' when done. Generated tests cannot route requests themselves."""
+    cut: dict = {"stop": lambda: None}
+    if not _qa_order_settings().get("duplicate_submit"):
+        return cut
+
+    def handler(route):
+        if "url" not in cut and route.request.method == "POST":
+            cut["url"] = route.request.url
+            route.abort("timedout")
+        else:
+            route.fallback()
+    page.route("**/*", handler)
+    cut["stop"] = lambda: page.unroute("**/*", handler)
+    return cut
+
+
+def _qa_replay_order(page, api: dict):
+    """(W8, the same authorization) Send the order request the page's script sent - the same address, type and body,
+    with this browser's cookies - once more, from the page, to the SAME website only. Returns the HTTP status, or None
+    (not allowed)."""
+    from urllib.parse import urlparse as _up
+    if not _qa_order_settings().get("duplicate_submit") or not api or not api.get("url"):
+        return None
+    if (_up(api["url"]).hostname or "") != (_up(page.url).hostname or "-"):
+        return None
+    # (sent BY THE PAGE, like its own script sent it: through the browser's write guard, never around it -
+    # page.request stays read-only for generated tests)
+    return page.evaluate("""a => fetch(a.url, {method: 'POST', headers: {'Content-Type': a.type}, body: a.body,
+                                                credentials: 'same-origin'}).then(r => r.status)""",
+                         {"url": api["url"], "type": api.get("type") or "application/json", "body": api.get("body") or ""})
+
+
+pytest.qa_cut_next_post = _qa_cut_next_post
+pytest.qa_replay_order = _qa_replay_order
 
 
 def _own_order_action(loc, names: list, landed: str) -> bool:
@@ -2511,7 +2573,10 @@ def pytest_runtest_makereport(item, call):
         if notes:
             entry["note"] = "; ".join(dict.fromkeys(notes))[:400]
         if said("step"):  # the steps of a journey that were verified, in order (`_step_ok()`)
-            entry["steps"] = said("step")[:30]
+            verified = said("step")
+            entry["steps"] = verified[:MAX_STEPS]
+            if len(verified) > MAX_STEPS:  # (said, never cut silently)
+                entry["steps_left_out"] = len(verified) - MAX_STEPS
         if getattr(item, "_qa_warnings", None):  # (the browser's console warnings: listed, never a failure)
             entry["warnings"] = list(dict.fromkeys(item._qa_warnings))[:10]
         live = list(getattr(item, "_qa_steps", []))  # every step it did, in order - the failing one marked
