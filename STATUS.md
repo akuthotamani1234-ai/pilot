@@ -1,5 +1,68 @@
 # Qpilot — Project Status
 
+## Feature-gap programme: Wave 0, Wave 1 (W1–W13), Wave 2 (P4, P1, P3) • 5 December 2026
+
+**Where it ran.** A Linux cloud checkout of `dev/scalable-execution`, 4 CPUs. **macOS, Windows, Safari, real devices,
+paid AI, live Jira and live sites were not used or verified.** No payment, merge into `final` or deploy was made.
+`final` is unchanged at `1912223`. Each phase, its commit and what is still missing are listed in
+[docs/FEATURE_GAP_AUDIT.md](docs/FEATURE_GAP_AUDIT.md) §8–§9.
+
+**Wave 0 (defects).**
+
+| Phase | Commit | What changed |
+|---|---|---|
+| D1 | `66cf701` | Real LCP and CLS, plus Navigation Timing; load time is no longer called LCP |
+| D2 / D3 | `07baedf` | A Jira defect from a run is a proposal that a person must approve; a visual baseline change waits for a person and is recorded |
+
+**Wave 1 (functional).**
+
+| Phase | Commit | What changed |
+|---|---|---|
+| W1 | `5902efc` | Generated tests run in the chosen browser and screen size; browsers are compared |
+| W2 | `a9f0160` | Laptop and landscape sizes; page layout checked at extra screen sizes |
+| W3 | `4c6e63f` | Accessibility with pinned axe-core, plus keyboard and focus checks |
+| W4 | `4bb4c87` | Performance budgets, slow resources and failed requests |
+| W5 | `c242e48` | Opt-in network checks: offline, slow, interrupted, recovery |
+| W6 | `922f93c` | Upload accept-list and confirm-dialog Cancel checks |
+| W7 | `29e30f3` | Opt-in authentication checks (`AUTH_CHECKS`) |
+| W8 | `3dbda4b` | Shop: payment cancel, interrupted and duplicate orders, stock, personalization, wishlist persistence, partial return and exchange |
+| W9 | `2128b8a` | API: idempotency, request dependencies, dynamic values, webhooks |
+| W10 | `0b6556a` | Test-design techniques named per case: boundary value, equivalence class, decision table, state transition |
+| W11 | `4d57412` | Per-run AI token and retry caps, a pre-run cost range, the live remaining budget (mocked AI only) |
+| W12 | `148e0b3` | PDF report; opt-in Teams and e-mail notifications (tested against local mock servers, nothing sent); GitLab CI and Jenkins templates (not run) |
+| W13 | `4628fcf`, `48d50a1` | Synthetic banking fixture; Studio dependency graph of recorded outcomes. The fixture exposed 2 engine defects, both fixed: a test value longer than a box's `maxlength`, and an option the page pre-selected being ignored |
+
+**Wave 2 (orchestration).**
+
+| Phase | Commit | Status |
+|---|---|---|
+| P4 | `5ebb7c9` | Prerequisite-aware execution for every strategy: a case whose prerequisite failed is Blocked, not Failed |
+| P3 | `5ebb7c9` | Opt-in pool of test accounts (`TEST_POOL_ACCOUNTS`); each parallel worker leases its own account |
+| P1 | `a3f1bab` | Opt-in (`QPILOT_STAGE_PARALLEL=1`): the visual check runs beside the main stages. Execution first waits for it, so it never loses a browser. Measured: parallel matches sequential results; no speed gain on the fixture (the visual check takes about 0.5 s) |
+| P2 | — | **Deferred**, as approved. Measured first: [docs/ORCHESTRATION_DESIGN.md](docs/ORCHESTRATION_DESIGN.md) |
+
+**Security.** A GitHub link given as the test source could run shell commands during `git clone`, from the Studio or the
+command line. Fixed in `aae8f8c`: strict owner, repository and branch names, and `git` runs without a shell, with a
+regression test. **Accepted risk:** a project's own install and start commands still run through a shell; test only
+repositories you trust. Bandit reports the same 29 medium/high findings as the earlier reviewed set. The secret scan of
+the new commits is clean.
+
+**Studio UI (local Chromium, no AI, isolated data).** The 3 Studio pages and all 17 Jira workspace views load with no
+console errors, failed requests or HTTP errors. The run-setup form works at desktop and phone width. A full run from the
+Studio on the local demo site reached a ready report; its 3 failed checks are that site's planted defects.
+
+**Regression.** The full suite (580 test files) ran on commit `77091de`, in 10 shards (`pytest -n 4`): **3180 passed,
+0 failed, 48 skipped**. The earlier baseline was 3029 passed and 48 skipped. Each file ran in exactly one shard. A shard
+cut off by the runner's time limit was re-run from the start, and its partial output was not counted. An earlier run on
+`e7116bd` was discarded because code changed after it started. The 48 skips are the same tests, for the same reasons, as
+in the baseline (see the next section). A separate run of the W6–W9 test files on the same commit gave **158 passed, 0 failed, 1 skipped** (the opt-in live public API test); it
+is not added to the totals. These are mocked and local-fixture tests: none is live, paid-AI, real-device or real-payment
+evidence.
+
+**Not done.** Drag and drop; visual baselines per browser; stock decrease after an order; cash on delivery and product
+comparison; coupon rules; API header and 401/403 checks; network interruption on a device. **Deferred:** P2 streaming,
+hosted SSO, cloud device farms, a container sandbox.
+
 ## Development branch `dev/scalable-execution` • 3 December 2026
 
 Phases 1-8 of the scalable-execution programme are on `dev/scalable-execution` (not on `final`). They add:
