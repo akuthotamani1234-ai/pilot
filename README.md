@@ -450,6 +450,7 @@ types the login code itself. E-mail / SMS codes still need you in the Chrome win
 - **PDF report (W12):** the Studio's "Report as PDF" (or `REPORT_PDF=true` for every run) prints `report.html` to
   `report.pdf` with Chromium; only the run's own files are read while printing.
 - **GitLab CI and Jenkins (W12):** `ci/gitlab-ci.yml` and `ci/Jenkinsfile` are templates like the GitHub workflow:
+  the secrets come from masked CI variables / Jenkins credentials, the job fails on *Not Ready*, and the report is
   kept as an artifact. They are checked for syntax and content here; not run on a real GitLab or Jenkins server.
 - `JIRA_URL` + `JIRA_EMAIL` + `JIRA_API_TOKEN` + `JIRA_PROJECT`: one Jira Bug **proposal** per application defect
   (steps, expected / actual, failed check, screenshot path and SHA-256). **A run never writes to Jira** (since
@@ -508,6 +509,7 @@ Every AI call is logged with its tokens (`runs/<run>/llm_usage.jsonl`); `cost.js
   unknown) and `LLM_MAX_RETRIES_RUN` (busy / timed-out retries in all). Both are enforced in the same shared ledger,
   so parallel workers cannot together pass them; when a cap is reached the run continues with its built-in rules.
 - **Before the run** the Studio's limits preview shows the likely AI use as a **range** (calls, tokens, cost): from
+  this installation's last runs with AI use (3 or more), otherwise from stated assumptions. The budget and token cap
   clip the high end. It is an estimate, not a quote. **During the run** the AI cost box shows what is left of each cap
   and warns at 80 %. `cost.json` keeps measured (provider-reported) and estimated usage apart.
 
