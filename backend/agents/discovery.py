@@ -1735,6 +1735,34 @@ LAYOUT_JS = r"""() => {
 }"""
 
 
+def _network_checks(app_map: list[dict], issues: list[dict], run_dir: Path) -> None:
+    """W5 (NETWORK_CHECKS): offline / slow network / interrupted request + recovery on the first pages, each in a
+    fresh browser context. Findings join the crawl issues; network.json keeps the evidence."""
+    from .. import network_checks
+    ok, why = network_checks.allowed(settings.environment)
+    if not ok:
+        print(f"  [discovery] network checks skipped: {why}", flush=True)
+        return
+    urls = [e.get("final_url") or e["url"] for e in app_map
+            if e.get("url") and not e.get("error") and (e.get("status") or 200) < 400][:settings.network_max_pages]
+    try:
+        with sync_playwright() as pw:
+            b = pw.chromium.launch(headless=True)
+            try:
+                res = network_checks.run(b, urls, run_dir, environment=settings.environment,
+                                         slow_ms=settings.network_slow_ms)
+            finally:
+                b.close()
+    except Exception as e:
+        print(f"  [discovery] network checks could not run: {str(e).splitlines()[0][:150]}", flush=True)
+        return
+    for f in res["findings"]:
+        issues.append({"type": "network", "url": f["url"], "page": "", "detail": f"[{f['check']}] {f['detail']}",
+                       "rule": f["rule"], "evidence": f["evidence"]})
+    print(f"  [discovery] network checks: {len(urls)} page(s), {len(res['findings'])} finding(s) (network.json)",
+          flush=True)
+
+
 def _responsive_sizes() -> list[dict]:
     """RESPONSIVE_VIEWPORTS as screen sizes (backend/browsers.py); an unknown name is reported once and skipped."""
     from ..browsers import parse_viewports
@@ -3669,6 +3697,8 @@ def discovery_agent(state: QAState, *, on_visit_start=None, on_inventory=None) -
     registry.save(reg, run_dir)
     save_inventory(run_dir, app_map, reg)
     provenanced = write_graph(run_dir, app_map, crawl)
+    if settings.network_checks and app_map and not runctl.stopping():
+        _network_checks(app_map, issues, run_dir)
     from ..portfolio_capture import capture_portfolios
     portfolios = capture_portfolios(
         run_dir, app_map, source_url=state.get("url") or start_url, crawl=crawl if isinstance(crawl, dict) else None)

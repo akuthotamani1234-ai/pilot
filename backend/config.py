@@ -206,6 +206,11 @@ class Settings:
     # performance budgets of the lab measurements (portfolio_gates.perf_budgets): e.g. "lcp_ms=2500,cls=0.1,
     # dcl_ms=3000,load_ms=5000,slow_resource_ms=2000,ttfb_ms=800"; empty = the defaults
     perf_budgets: str = os.getenv("PERF_BUDGETS", "")
+    # network resilience (backend/network_checks.py): offline, slow network, an interrupted request, recovery - on the
+    # first NETWORK_MAX_PAGES pages, in the test browser only (never on production). Off by default.
+    network_checks: bool = os.getenv("NETWORK_CHECKS", "false").lower() == "true"
+    network_max_pages: int = int(os.getenv("NETWORK_MAX_PAGES", "5"))
+    network_slow_ms: int = int(os.getenv("NETWORK_SLOW_MS", "1500"))
     a11y_check: bool = os.getenv("A11Y_CHECK", "true").lower() != "false"
     a11y_max_pages: int = int(os.getenv("A11Y_MAX_PAGES", "25"))
     a11y_keyboard_pages: int = int(os.getenv("A11Y_KEYBOARD_PAGES", "10"))

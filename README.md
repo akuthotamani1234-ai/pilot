@@ -284,6 +284,13 @@ metric the browser does not expose is listed as *not measured*, never replaced b
 sets the limits (e.g. `lcp_ms=2500,cls=0.1,slow_resource_ms=2000`); results in `performance.json` and the report.
 These are one visit by the tester's own browser (lab data), not real-user monitoring.
 
+### Network resilience (opt-in)
+`NETWORK_CHECKS=true` opens the first `NETWORK_MAX_PAGES` pages again, each in a fresh browser window, and checks how
+they behave when the network goes away for a moment, when every response is slow (`NETWORK_SLOW_MS`), and when the
+page's first data request (fetch / XHR) fails - and that a reload recovers. A page that goes blank, loses its content
+or throws uncaught errors is a finding (crawl issues + `network.json`). Only page loads happen (nothing is clicked or
+sent); the delays and failures are made inside the test browser, and the checks never run on production.
+
 ### Accessibility checks
 While exploring, the first `A11Y_MAX_PAGES` pages (default 25) are checked with **axe-core 4.14.1** (bundled in
 `backend/vendor/axe-core`, MPL-2.0, its SHA-256 checked before every use) for the WCAG 2.0/2.1/2.2 A and AA rules,
