@@ -403,3 +403,23 @@ def test_a_linked_local_project_is_not_started(tmp_path, monkeypatch):
     assert started.get("url") == "http://127.0.0.1:9/"
     assert secret not in json.dumps(started)
     assert (other / "keep.txt").read_text(encoding="utf-8") == secret
+
+
+def test_a_github_source_cannot_carry_shell_or_git_options(tmp_path, monkeypatch):
+    """A GitHub link from the Studio or the CLI is a name, never a command: shell characters in the owner, repository
+    or branch are refused, and git is run without a shell with the branch as one argument."""
+    import backend.agents.setup_agent as setup
+    for bad in ("github.com/a/b/tree/x;touch${IFS}/tmp/pwn", "https://github.com/a$(id)/b", "github.com/a/b`id`",
+                "https://github.com/a/b/tree/--upload-pack=x", 'github.com/a/b"c', "github.com/-a/b"):
+        assert not setup.is_github(bad), bad
+    for good in ("https://github.com/owner/repo", "github.com/owner-1/my.repo_x.git",
+                 "https://github.com/owner/repo/tree/feature/x-1.2"):
+        assert setup.is_github(good), good
+    calls = []
+    monkeypatch.setattr(setup.shutil, "which", lambda name: "/usr/bin/git")
+    monkeypatch.setattr(setup.settings, "workspace_dir", tmp_path / "ws")
+    monkeypatch.setattr(setup.settings, "github_token", "")
+    monkeypatch.setattr(setup, "_run", lambda cmd, *a, **k: calls.append(cmd))
+    setup._clone("https://github.com/owner/repo/tree/feature/x-1.2", tmp_path / "setup.log")
+    assert calls == [["git", "clone", "--depth", "1", "--branch", "feature/x-1.2", "--",
+                      "https://github.com/owner/repo.git", str(tmp_path / "ws" / "repo")]]

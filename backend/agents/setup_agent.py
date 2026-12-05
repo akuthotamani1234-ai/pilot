@@ -34,7 +34,10 @@ import requests
 from ..config import settings
 from ..state import QAState
 
-GITHUB_RE = re.compile(r"^(?:https?://)?(?:www\.)?github\.com/([^/\s]+)/([^/\s#?]+?)(?:\.git)?(?:/tree/([^\s#?]+))?/?$")
+# GitHub's own character sets only: an owner (letters, digits, hyphens), a repository (letters, digits, . _ -) and a
+# branch (letters, digits, . _ / -, not starting with - or .) - nothing a shell or git could read as more than a name
+GITHUB_RE = re.compile(r"^(?:https?://)?(?:www\.)?github\.com/([A-Za-z0-9](?:[A-Za-z0-9-]{0,38}))/([A-Za-z0-9_.-]+?)"
+                       r"(?:\.git)?(?:/tree/([A-Za-z0-9_][A-Za-z0-9_./-]{0,199}))?/?$")
 URL_IN_OUTPUT = re.compile(r"https?://(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\]):(\d+)[^\s]*")
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 IS_WINDOWS = os.name == "nt"
@@ -100,8 +103,11 @@ def _path_is_linked(path: Path) -> bool:
     return False
 
 
-def _run(cmd: str, cwd: Path, log_file: Path, timeout: int = 900) -> None:
-    print(f"  [setup] $ {_mask(cmd)}")
+def _run(cmd: str | list[str], cwd: Path, log_file: Path, timeout: int = 900) -> None:
+    """A command of the project (a string: its own install command, through a shell) or of the tester itself (a list:
+    git with the checked repository name - never through a shell)."""
+    shown = cmd if isinstance(cmd, str) else " ".join(cmd)
+    print(f"  [setup] $ {_mask(shown)}")
     if _path_is_linked(log_file) or _path_is_linked(cwd):
         raise RuntimeError("The setup log is a link.")
     with log_file.open("a", encoding="utf-8", errors="replace") as log:
@@ -109,10 +115,10 @@ def _run(cmd: str, cwd: Path, log_file: Path, timeout: int = 900) -> None:
         log.flush()
         from ..safety import clean_env  # (install scripts of the project never see your API keys / test password)
         # (a shell: the project's own install commands, e.g. `npm install` = npm.cmd on Windows)
-        r = subprocess.run(cmd, check=False, cwd=cwd, shell=True, stdout=log,  # noqa: S602
+        r = subprocess.run(cmd, check=False, cwd=cwd, shell=isinstance(cmd, str), stdout=log,
                            stderr=subprocess.STDOUT, timeout=timeout, env=clean_env(os.environ.copy()))
     if r.returncode != 0:
-        raise RuntimeError(f"command failed ({r.returncode}): {_mask(cmd)}  - see {log_file}")
+        raise RuntimeError(f"command failed ({r.returncode}): {_mask(shown)}  - see {log_file}")
 
 
 def _download_zip(owner: str, repo: str, branch: str | None, dest: Path) -> Path:
@@ -154,12 +160,12 @@ def _clone(source: str, log_file: Path) -> Path:
     url = f"https://{auth}github.com/{owner}/{repo}.git"
     if dest.exists():  # already downloaded before -> just get the latest changes
         try:
-            _run("git pull --ff-only", dest, log_file, timeout=300)
+            _run(["git", "pull", "--ff-only"], dest, log_file, timeout=300)
             return dest
         except RuntimeError:
             shutil.rmtree(dest, ignore_errors=True)
-    branch_opt = f"--branch {branch} " if branch else ""
-    _run(f'git clone --depth 1 {branch_opt}"{url}" "{dest}"', workspace, log_file, timeout=600)
+    _run(["git", "clone", "--depth", "1", *(["--branch", branch] if branch else []), "--", url, str(dest)],
+         workspace, log_file, timeout=600)
     return dest
 
 
