@@ -64,6 +64,11 @@ BASE_URL = os.environ.get("QA_BASE_URL", "")
 # watching: the browser scaled so its whole window fits the screen, at its top left (discovery.fit_window_args)
 WINDOW_ARGS = [a for a in json.loads(os.environ.get("QA_WINDOW_ARGS") or "[]")
                if re.fullmatch(r"--(start-maximized|window-position=\d+,\d+|window-size=\d+,\d+)", a)]
+# W1/W2: the browser and screen size of this run (backend/browsers.py resolves TEST_BROWSER / TEST_VIEWPORT). Unknown
+# engines are refused at launch - never silently replaced by Chromium.
+BROWSER = json.loads(os.environ.get("QA_BROWSER") or "{}") or {"name": "chromium", "engine": "chromium", "channel": ""}
+VIEWPORT = json.loads(os.environ.get("QA_VIEWPORT") or "{}") or {"name": "desktop", "width": 1366, "height": 900,
+                                                                 "mobile": False}
 CAPTION_MS = 0  # pacing happens once per user action, outside presentation-only captions
 ACTION_DELAY_MS = 0 if HEADLESS else max(0, min(SLOW_MO_MS, 3000))
 EVENT_SESSION = uuid.uuid4().hex[:12]
@@ -1533,8 +1538,16 @@ class _Browser:
 
     def _now(self):
         if self.b is None or not self.b.is_connected():
-            self.b = self.pw.chromium.launch(headless=HEADLESS, slow_mo=0, args=[] if HEADLESS else WINDOW_ARGS,
-                                             **_proxy_settings())
+            engine = BROWSER.get("engine") or "chromium"
+            if engine not in ("chromium", "firefox", "webkit"):
+                raise RuntimeError(f"Unknown browser engine {engine!r} in QA_BROWSER")
+            opts = {"headless": HEADLESS, "slow_mo": 0, **_proxy_settings()}
+            if engine == "chromium":  # (window arguments are Chromium's)
+                opts["args"] = [] if HEADLESS else WINDOW_ARGS
+            if BROWSER.get("channel"):
+                opts["channel"] = BROWSER["channel"]
+            self.b = getattr(self.pw, engine).launch(**opts)
+            _write_browser_json(self.b)
         return self.b
 
     def new_context(self, **opts):
@@ -1549,6 +1562,28 @@ class _Browser:
 
     def __getattr__(self, name):
         return getattr(self._now(), name)
+
+
+def _write_browser_json(b) -> None:
+    """What this run REALLY launched - the report shows it (and a cross-browser comparison trusts only this)."""
+    path = RUN_DIR / "browser.json"
+    if _output_is_linked(path) or path.exists():
+        return
+    try:
+        ua = ""
+        ctx = b.new_context()
+        try:
+            ua = ctx.new_page().evaluate("navigator.userAgent")
+        finally:
+            ctx.close()
+        mobile = bool(VIEWPORT.get("mobile"))
+        path.write_text(json.dumps({
+            "name": BROWSER.get("name"), "engine": b.browser_type.name, "channel": BROWSER.get("channel") or "",
+            "version": b.version, "user_agent": ua, "viewport": VIEWPORT,
+            "mobile_emulation": mobile and b.browser_type.name != "firefox", "touch": mobile,
+            "headless": HEADLESS}, indent=2), encoding="utf-8")
+    except Exception:
+        pass  # (the report then says the browser is unknown)
 
 
 def _proxy_settings() -> dict:
@@ -1846,7 +1881,12 @@ def _login_file(path: str) -> str:
 
 def _context_options(kind: str) -> dict:
     """Browser options for one kind of window. A linked login is not loaded."""
-    opts = {"viewport": {"width": 1366, "height": 900}, "ignore_https_errors": True, "accept_downloads": True}
+    opts = {"viewport": {"width": VIEWPORT["width"], "height": VIEWPORT["height"]}, "ignore_https_errors": True,
+            "accept_downloads": True}
+    if VIEWPORT.get("mobile"):  # (Firefox has no mobile emulation: the size and touch only)
+        opts["has_touch"] = True
+        if (BROWSER.get("engine") or "chromium") != "firefox":
+            opts["is_mobile"] = True
     if BASE_URL:
         opts["base_url"] = BASE_URL
     state = ""
@@ -1860,7 +1900,7 @@ def _context_options(kind: str) -> dict:
             _SESSION["loaded"] = Path(state).stat().st_mtime
     if VIDEO_DIR and not _output_is_linked(Path(VIDEO_DIR)):
         # the video is complete when the window closes at the end of the run
-        opts.update(record_video_dir=VIDEO_DIR, record_video_size={"width": 1366, "height": 900})
+        opts.update(record_video_dir=VIDEO_DIR, record_video_size={"width": VIEWPORT["width"], "height": VIEWPORT["height"]})
     return opts
 
 
@@ -2086,7 +2126,7 @@ def page(_shared, request):
 
 
 # ---- JavaScript coverage (Chromium): the covered byte ranges of every script a test ran (backend/jscov.py merges)
-JS_COVERAGE = os.environ.get("QA_JS_COVERAGE") == "1"
+JS_COVERAGE = os.environ.get("QA_JS_COVERAGE") == "1" and (BROWSER.get("engine") or "chromium") == "chromium"  # (CDP)
 
 
 def _cov_start(page):
@@ -2403,6 +2443,11 @@ def console_errors(page, request):
     return errors
 
 
+# screenshots of another browser / size than the default say so in their name (two runs' pictures never look alike)
+_SHOT_TAG = "" if (BROWSER.get("name"), VIEWPORT.get("name")) == ("chromium", "desktop") else \
+    "_" + re.sub(r"[^a-z0-9]+", "-", f"{BROWSER.get('name')}-{VIEWPORT.get('name')}".lower())
+
+
 def _record(entry):
     if _output_is_linked(RESULTS_FILE):
         return
@@ -2430,6 +2475,7 @@ def pytest_runtest_makereport(item, call):
             "nodeid": item.nodeid,
             "file": Path(str(item.fspath)).name,
             "test": item.name,
+            "browser": BROWSER.get("name"), "viewport": VIEWPORT.get("name"),
             "outcome": rep.outcome if rep.when == "call" or down else "error",
             "duration_s": round(rep.duration, 2),
             "pytest_outcome": rep.outcome,
@@ -2485,7 +2531,7 @@ def pytest_runtest_makereport(item, call):
                 entry["error_type"] = call.excinfo.typename
             p = getattr(item, "_qa_page", None)
             if p is not None and not p.is_closed():
-                path = SHOT_DIR / f"{_name(item)}_{int(time.time())}.png"
+                path = SHOT_DIR / f"{_name(item)}{_SHOT_TAG}_{int(time.time())}.png"
                 try:
                     entry["url"] = p.url
                     if not _output_is_linked(SHOT_DIR) and not path.is_symlink():
@@ -2512,7 +2558,7 @@ def pytest_runtest_makereport(item, call):
             p = getattr(item, "_qa_page", None)
             if p is not None and not p.is_closed():
                 try:
-                    path = SHOT_DIR / f"{_name(item)}_{int(time.time())}.png"
+                    path = SHOT_DIR / f"{_name(item)}{_SHOT_TAG}_{int(time.time())}.png"
                     if not _output_is_linked(SHOT_DIR) and not path.is_symlink():
                         p.screenshot(path=str(path), full_page=True)
                         entry.update(screenshot=str(path), url=p.url)

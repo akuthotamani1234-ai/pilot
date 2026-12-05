@@ -162,6 +162,8 @@ def test_a_page_load_the_browser_cancelled_is_tried_once_more(tmp_path, monkeypa
     from backend.agents import discovery
     monkeypatch.setattr(settings, "headless", True)
     monkeypatch.setattr(settings, "max_pages", 5)
+    # the browser's own crawl (a local .env with SWARM_SAMPLE > 0 lets the HTTP seeder take the first, cancelled reply)
+    monkeypatch.setattr(settings, "swarm_sample", 0)
     home = "<title>Home</title><h1>Home</h1><a href='/account'>My account</a>"
     account = lambda n: None if n == 1 else "<title>Account</title><h1>My account</h1><p>Orders</p>"  # noqa: E731
     hits = {}

@@ -297,6 +297,10 @@ def _apply(opts: dict) -> None:
         settings.reuse_from_run = os.getenv("REUSE_FROM_RUN", "").strip()
     if opts.get("scope"):  # (overrides CRAWL_SCOPE)
         settings.crawl_scope = opts["scope"]
+    if opts.get("browser"):  # (overrides TEST_BROWSER)
+        settings.test_browser = opts["browser"]
+    if opts.get("viewport"):  # (overrides TEST_VIEWPORT)
+        settings.test_viewport = opts["viewport"]
     if opts.get("env"):  # (overrides TEST_ENVIRONMENT)
         settings.environment = opts["env"]
     if opts.get("section"):  # only this part of the website
@@ -390,7 +394,23 @@ def main():
                          "compare with it. Needs --approver and --reason")
     ap.add_argument("--approver", metavar="NAME", help="--approve-visual: your name (recorded with the approval)")
     ap.add_argument("--reason", metavar="TEXT", help="--approve-visual: why the new look is right (recorded)")
+    ap.add_argument("--browser", help="Browser the tests run in: chromium (default), firefox, webkit, chrome, msedge "
+                                      "(WebKit is Playwright's WebKit build, not Safari)")
+    ap.add_argument("--viewport", help="Screen size: desktop (default), tablet, mobile or WIDTHxHEIGHT")
+    ap.add_argument("--compare-browsers", nargs="+", metavar="RUN",
+                    help="Compare the same tests run in different browsers (one run per browser)")
     args = ap.parse_args()
+    if args.browser or args.viewport:
+        from backend.browsers import spec
+        try:
+            spec(args.browser or settings.test_browser, args.viewport or settings.test_viewport)
+        except ValueError as e:
+            ap.error(str(e))
+    if args.compare_browsers:
+        from backend.browsers import compare
+        out = compare([settings.runs_dir / Path(r).name for r in args.compare_browsers])
+        print(json.dumps(out, indent=2))
+        return
     if args.discovery_only and (args.fresh or args.reuse_tests or args.my_test or args.recheck or args.merge
                                or args.approve_visual or args.resume):
         ap.error("--discovery-only cannot be combined with baseline, test-editing or resume options; resume uses the saved mode.")

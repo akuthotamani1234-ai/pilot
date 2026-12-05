@@ -257,6 +257,23 @@ verdict *Insufficient Evidence*, the reason first, and every limit that was hit.
 baseline. `--resume` goes on before the stage that did not finish (`runs/<run>/checkpoint.sqlite`, deleted when the
 run finishes). The test account is never saved, so give it again in `.env` for a resume.
 
+### Browsers and screen sizes
+The generated tests run in **Chromium** by default. Choose another in ⚙ Advanced settings, with `--browser` /
+`--viewport`, or with `TEST_BROWSER` / `TEST_VIEWPORT` in `.env`:
+
+| Browser | How it is installed | Note |
+|---|---|---|
+| chromium | `python -m playwright install chromium` | default |
+| firefox | `python -m playwright install firefox` (Linux: also `install-deps firefox`) | no mobile emulation: mobile size + touch only |
+| webkit | `python -m playwright install webkit` (Linux: also `install-deps webkit`) | Playwright's WebKit build - **not Safari** |
+| chrome / msedge | the browser installed on the machine | never downloaded by Qpilot |
+
+Screen sizes: `desktop` 1366×900, `tablet` 820×1180, `mobile` 390×844, or `WIDTHxHEIGHT`. The tests themselves write
+`runs/<run>/browser.json` (engine, version, user agent, size) and the report shows the browser that **really** ran.
+Each result and failure screenshot carries the browser. To compare browsers, run once per browser and then:
+`python main.py --compare-browsers <run-chromium> <run-firefox>` (or `POST /api/compare-browsers`): tests that pass in
+one browser and fail in another are listed as browser-specific. A browser that is not installed can't be chosen.
+
 ## 5. Output of a run
 Every run writes a folder `runs/<site>_<time>/`:
 

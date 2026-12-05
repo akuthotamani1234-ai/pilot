@@ -226,6 +226,7 @@ def _env(run_dir: Path, test_dir: Path, results_file: Path, shot_dir: Path, stat
         "QA_TEST_TIMEOUT_S": str(settings.test_timeout_s),
         "QA_NAV_TIMEOUT_MS": str(max(settings.page_timeout_ms, 30000)),
         "HEADLESS": "true" if settings.headless else "false",
+        **_browser_env(),
         "QA_WINDOW_ARGS": json.dumps(fit_window_args()),  # (watching: the whole window fits the screen)
         # watching in Chrome: default to a readable pace; hidden runs keep the browser at full speed
         "SLOW_MO_MS": str(_watched_slow_mo_ms()),
@@ -585,6 +586,14 @@ def _clean_up_again(state: QAState, run_dir: Path, test_dir: Path, shot_dir: Pat
               "cleaning up again ...")
         _run_pytest(state, test_dir, run_dir / "cleanup_again.jsonl", shot_dir / "cleanup_again",
                     select=["test_cleanup.py"], headless=True)
+
+
+def _browser_env() -> dict:
+    """QA_BROWSER / QA_VIEWPORT for the generated suite (TEST_BROWSER / TEST_VIEWPORT, checked here - a wrong name
+    stops the run before any test instead of quietly testing in Chromium)."""
+    from ..browsers import spec
+    s = spec(settings.test_browser, settings.test_viewport)
+    return {"QA_BROWSER": json.dumps(s["browser"]), "QA_VIEWPORT": json.dumps(s["viewport"])}
 
 
 def _sandbox_env() -> dict:

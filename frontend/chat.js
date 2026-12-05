@@ -1067,6 +1067,30 @@
   }
 
   // optional settings: empty = the tester works it out by itself
+  // W1/W2: the browser and screen size of the run; a browser that is not installed here can't be chosen
+  function chosenViewport() {
+    const v = ($("advViewport") && $("advViewport").value) || "desktop";
+    return v === "custom" ? (($("advCustom") && $("advCustom").value) || "").trim().toLowerCase().replace("×", "x") || null : v;
+  }
+  document.addEventListener("change", (e) => {
+    if (e.target && e.target.id === "advViewport") $("advCustomBox").hidden = e.target.value !== "custom";
+  });
+  document.addEventListener("toggle", async (e) => {
+    const sel = e.target && e.target.querySelector && e.target.querySelector("#advBrowser");
+    if (!sel || sel.dataset.checked) return;
+    sel.dataset.checked = "1";
+    try {
+      const info = await (await fetch("/api/browsers")).json();
+      const missing = [];
+      for (const b of info.browsers || []) {
+        const o = sel.querySelector(`option[value="${b.name}"]`);
+        if (o && !b.installed) { o.disabled = true; o.textContent += " – not installed"; missing.push(`${b.label}: ${b.hint}`); }
+      }
+      if (sel.selectedOptions[0] && sel.selectedOptions[0].disabled) sel.value = "chromium";
+      if (missing.length) $("advBrowserNote").title = missing.join("\n");
+    } catch (_) { /* (the server checks the choice again) */ }
+  }, true);
+
   function advancedHtml(saved) {
     const a = saved.adv || {};
     const opt = (v, label) => `<option value="${v}" ${a.env === v ? "selected" : ""}>${label}</option>`;
@@ -1076,7 +1100,14 @@
           <label>Environment <select id="advEnv">${opt("test", "Test")}${opt("staging", "Staging")}${opt("production", "Production")}</select></label>
           <label>Click depth (0 = no limit) <input id="advDepth" type="number" min="0" max="20" value="${esc(a.depth ?? 0)}"></label>
           <label>Page timeout in s (0 = default) <input id="advTimeout" type="number" min="0" max="300" value="${esc(a.timeout ?? 0)}"></label>
+          <label>Browser <select id="advBrowser">${["chromium:Chromium", "firefox:Firefox", "webkit:WebKit (not Safari)", "chrome:Google Chrome", "msedge:Microsoft Edge"]
+            .map((x) => { const [v, l] = x.split(":"); return `<option value="${v}" ${(a.browser || "chromium") === v ? "selected" : ""}>${l}</option>`; }).join("")}</select></label>
+          <label>Screen size <select id="advViewport">${["desktop:Desktop 1366×900", "tablet:Tablet 820×1180", "mobile:Mobile 390×844", "custom:Custom…"]
+            .map((x) => { const [v, l] = x.split(":"); const cur = /^\d+x\d+$/.test(a.viewport || "") ? "custom" : (a.viewport || "desktop");
+                          return `<option value="${v}" ${cur === v ? "selected" : ""}>${l}</option>`; }).join("")}</select></label>
+          <label id="advCustomBox" ${/^\d+x\d+$/.test(a.viewport || "") ? "" : "hidden"}>Width×height <input id="advCustom" placeholder="1280x720" value="${esc(/^\d+x\d+$/.test(a.viewport || "") ? a.viewport : "")}"></label>
         </div>
+        <p class="small muted" id="advBrowserNote">The tests run in the browser chosen here; the report shows the browser that really ran. WebKit is Playwright's WebKit build – it is not Safari.</p>
         <label class="tick"><input type="checkbox" id="advVideo" ${a.video ? "checked" : ""}>
           <span><b>Record video</b> of the tests (saved with the run; about 10 MB per minute)</span></label>
         <label class="tick" id="advProdBox" ${a.env === "production" ? "" : "hidden"}><input type="checkbox" id="advProd">
@@ -1449,6 +1480,7 @@
                    login_user_selector: val("advUserSel"), login_password_selector: val("advPassSel"),
                    login_submit_selector: val("advSubmitSel"), allowed_hosts: val("advHosts"),
                    exclude_paths: val("advExclude"), requirements: val("advReq"), record_video: $("advVideo").checked,
+                   browser: val("advBrowser") || null, viewport: chosenViewport(),
                    my_tests: $("myTests") ? $("myTests").value : null, review: !!($("myReview") && $("myReview").checked),
                    objective_focus: !!($("myFocus") && $("myFocus").checked) };
     if ($("webContract") && $("webContract").value.trim()) {
@@ -1478,7 +1510,8 @@
     const p = (providers || []).find((x) => x.id === chosen);
     savePrefs({ providerChoiceVersion: 2, provider: chosen, model: body.llm_model || "", pages: body.max_pages,
                 crawlPrefsVersion: CRAWL_PREFS_VERSION, watch: body.show_browser,
-                adv: { env: body.environment, depth: body.max_depth, timeout: body.page_timeout_s, video: body.record_video } });
+                adv: { env: body.environment, depth: body.max_depth, timeout: body.page_timeout_s, video: body.record_video,
+                       browser: body.browser, viewport: body.viewport } });
     try {  // ask once, so we can tell the user when a long test finishes on another tab
       if (window.Notification && Notification.permission === "default") Notification.requestPermission();
     } catch (e) {}

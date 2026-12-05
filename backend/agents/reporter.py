@@ -36,6 +36,23 @@ NOT_ANSWERED = ("test_defect", "locator", "infrastructure", "timeout", "inconclu
 # (an "assertion_failure" - an exploratory expectation not met - is a finding to review, never a release blocker)
 
 
+
+def _read_browser(run_dir) -> dict:
+    from ..browsers import read_run_browser
+    return read_run_browser(run_dir)
+
+
+def _browser_line(run_dir) -> str:
+    """The browser the tests REALLY ran in (written by the tests themselves), never only the one asked for."""
+    b = _read_browser(run_dir)
+    if not b.get("engine"):
+        return "Browser: not recorded (the tests did not start a browser, or an older run)"
+    vp = b.get("viewport") or {}
+    extra = "" if b.get("mobile_emulation") or not vp.get("mobile") else " (size and touch only - no mobile emulation)"
+    safari = " - Playwright's WebKit build, not Safari" if b["engine"] == "webkit" else ""
+    return (f"Browser: {b.get('name') or b['engine']} {b.get('version', '')}{safari} · screen "
+            f"{vp.get('name', '?')} {vp.get('width', '?')}x{vp.get('height', '?')}{extra}")
+
 def _gate(gid: str, name: str, status: str, detail: str, mandatory: bool = True) -> dict:
     """status: pass | fail (a blocker was found) | missing (not enough evidence) | risk (documented risk)."""
     return {"id": gid, "name": name, "status": status, "detail": detail, "mandatory": mandatory}
@@ -1423,6 +1440,7 @@ td pre {{ white-space:pre-wrap; font-size:11.5px; color:var(--muted); margin:4px
     <h1>{_e(story['title'])}</h1>
     <p>{_e(story['text'])}</p>
     <div class="site">{_e(state.get('source') or state['url'])}{f" · started from {_e(proj['type'])} project" if proj else ""}</div>
+    <div class="site">{_e(_browser_line(run_dir))}</div>
   </div>
   <div class="ring" title="{_e(head['denominator'])}"><div><b>{pass_rate}%</b><span>of executed functional<br>cases passed<br>({head['passed']} of {head['of']})</span></div></div>
 </section>
@@ -1566,6 +1584,7 @@ function copyCode(b) {{
         "run_seconds": cost["run_seconds"],
         "incomplete": bool(state.get("incomplete")), "incomplete_reason": state.get("incomplete_reason", ""),
         "stop_kind": state.get("stop_kind", ""), "stopped_at": state.get("stopped_at", ""), "limits_hit": limits,
+        "browser": _read_browser(run_dir),
         "environment": cfg.environment, "writes": cfg.writes_note, "coverage_card": card, "seen_by_ai": seen_summary,
         "coverage_confidence": confidence,
         "result_status_counts": clarity["result_status_counts"],

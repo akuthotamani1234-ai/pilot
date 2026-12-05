@@ -94,6 +94,10 @@ class Settings:
     test_retries: int = int(os.getenv("TEST_RETRIES", "0"))        # optional re-runs of failed tests (0 = once only)
     llm_budget_usd: float = float(os.getenv("LLM_BUDGET_USD", "2"))  # AI cost limit per run; then built-in rules
     headless: bool = os.getenv("HEADLESS", "true").lower() != "false"
+    # the browser and screen size the generated tests run in (backend/browsers.py): chromium | firefox | webkit | chrome |
+    # msedge; desktop | tablet | mobile | WIDTHxHEIGHT. WebKit is Playwright's WebKit build, not Safari.
+    test_browser: str = os.getenv("TEST_BROWSER", "chromium")
+    test_viewport: str = os.getenv("TEST_VIEWPORT", "desktop")
     slow_mo_ms: int = int(os.getenv("SLOW_MO_MS", "1000"))  # one delay per watched user action; headless stays fast
     # save a video of the test browsers in runs/<run>/videos (one per browser window; large files - off by default)
     record_video: bool = os.getenv("RECORD_VIDEO", "false").lower() == "true"

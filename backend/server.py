@@ -284,6 +284,8 @@ class RunRequest(BaseModel):
     source: str                      # website URL, GitHub link or local folder
     max_pages: int = 0               # 0 = full same-site crawl, bounded by HARD_PAGE_CAP
     show_browser: bool = False
+    browser: str | None = Field(None, max_length=20)   # chromium | firefox | webkit | chrome | msedge (None = .env)
+    viewport: str | None = Field(None, max_length=20)  # desktop | tablet | mobile | WIDTHxHEIGHT (None = .env)
     execution_mode: Literal["watch", "fast"] | None = None
     action_delay_ms: int = Field(default=1000, ge=0, le=3000)
     fresh: bool = False
@@ -3482,6 +3484,30 @@ def resolve_profile(body: ProfileBody):
         raise HTTPException(400, str(error)) from error
 
 
+@app.get("/api/browsers")
+def list_browsers():
+    """Browsers and screen sizes for the Studio: which are installed here (files only - nothing started)."""
+    from . import browsers
+    from .config import settings
+    have = browsers.installed()
+    return {"browsers": [{"name": k, "label": browsers.LABELS[k], "installed": have.get(k, False),
+                          "hint": "" if have.get(k) else browsers.install_hint(k)} for k in browsers.ENGINES],
+            "viewports": {k: {"width": w, "height": h} for k, (w, h) in browsers.VIEWPORTS.items()},
+            "default": {"browser": settings.test_browser, "viewport": settings.test_viewport},
+            "note": "WebKit is Playwright's WebKit build, not Safari."}
+
+
+class CompareBrowsers(BaseModel):
+    runs: list[str] = Field(min_length=2, max_length=10)
+
+
+@app.post("/api/compare-browsers")
+def compare_browsers(req: CompareBrowsers):
+    """The same tests run in different browsers: which behave differently where (each run must be a real run)."""
+    from .browsers import compare
+    return compare([_run_dir(r) for r in req.runs])
+
+
 @app.get("/api/profiles")
 def list_profiles():
     from . import profiles
@@ -3812,6 +3838,14 @@ def _launch_run(req: RunRequest, caller: str | None):
             env["REVIEW"] = "on"
         elif req.requirements_only and req.requirement_tests:
             env["REVIEW"] = "off"  # (Jira test cases were reviewed and approved in the workspace: no second wait)
+        if req.browser or req.viewport:
+            from .browsers import spec as _browser_spec
+            from .config import settings
+            try:
+                chosen = _browser_spec(req.browser or settings.test_browser, req.viewport or settings.test_viewport)
+            except ValueError as error:
+                raise HTTPException(400, str(error)) from error
+            env["TEST_BROWSER"], env["TEST_VIEWPORT"] = chosen["browser"]["name"], chosen["viewport"]["name"]
         if req.page_timeout_s:
             env["PAGE_TIMEOUT_MS"] = str(req.page_timeout_s * 1000)
         for key, val in {"LOGIN_URL": req.login_url, "LOGIN_USER_SELECTOR": req.login_user_selector,
