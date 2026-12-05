@@ -286,11 +286,11 @@ def test_all_workspace_destinations_and_screenshots(browser, studio):
         if screenshots:
             Path(screenshots).mkdir(parents=True, exist_ok=True)
         nav = page.locator(".rq-nav [data-view]")
-        assert nav.count() == 15
+        assert nav.count() == 16
         assert [t.strip() for t in nav.locator(".rq-nav-text").all_inner_texts()] == [
             "Overview", "Integrations", "Import Requirements", "Requirements Explorer", "Analyze Requirements",
             "Review Center", "Test Cases", "Execution Center", "Live Execution", "Reports", "Traceability Matrix",
-            "Defects", "Confluence", "Sync History", "Audit Trail"]
+            "Dependencies", "Defects", "Confluence", "Sync History", "Audit Trail"]
         for link in nav.all():
             view = link.get_attribute("data-view")
             link.click()
@@ -301,7 +301,7 @@ def test_all_workspace_destinations_and_screenshots(browser, studio):
             if view == "writeback":
                 expect(section.locator("#wbState")).to_contain_text("off (QPILOT_JIRA_WRITEBACK=1 not set)")
                 expect(section.locator("#wbState")).to_contain_text("not stored")
-            if view in {"builder", "execution", "agents", "reports", "traceability", "writeback"}:
+            if view in {"builder", "execution", "agents", "reports", "traceability", "dependencies", "writeback"}:
                 expect(section).not_to_contain_text("Upcoming")
             if view == "execution":
                 expect(section.locator("#exAuth")).not_to_be_checked()
@@ -401,7 +401,7 @@ def test_every_control_has_a_name_and_the_page_fits_a_phone(browser, studio):
     try:
         connect_jira(page)
         views = page.locator(".rq-nav [data-view]").evaluate_all("(links) => links.map(link => link.dataset.view)")
-        assert len(views) == 15
+        assert len(views) == 16
         for view in views:
             page.goto(studio.url + f"/requirements#{view}")
             page.wait_for_load_state("networkidle")
