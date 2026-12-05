@@ -1116,9 +1116,10 @@ def _form_fields(p: dict, f: dict | None) -> list[dict]:
             continue
         if i.get("tag") == "select" or t.startswith("select"):
             opts = i.get("options") or []
-            if opts:
-                out.append({"selector": sel, "kind": "select", "value": opts[0]["value"], "name": _box_name(i),
-                            "shown": opts[0].get("text") or opts[0]["value"]})
+            if opts:  # (the option the page itself pre-selected is kept, as a person would - else the first)
+                pick = next((o for o in opts if o.get("selected")), opts[0])
+                out.append({"selector": sel, "kind": "select", "value": pick["value"], "name": _box_name(i),
+                            "shown": pick.get("text") or pick["value"]})
             elif i.get("required"):
                 out.append({"selector": sel, "kind": "unsupported", "name": _box_name(i), "shown": "no observed options"})
         elif t == "radio":

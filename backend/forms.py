@@ -219,7 +219,9 @@ def data_forms(pages: list[dict]) -> list[dict]:
                               "valid": "{real}" if real else valid_value(x, "{tag}") if kind else "",
                               **({"observed": observed_values(pages, x)} if real and kind == "identifier" else {}),
                               **({"part": name_part(x)} if real and kind == "names" and name_part(x) else {}),
-                              "tagged": kind in ("names", "text", "email")})
+                              "tagged": kind in ("names", "text", "email"),
+                              **({"maxlength": int(x["maxlength"])} if str(x.get("maxlength") or "").isdigit()
+                                 and int(x["maxlength"]) > 0 else {})})
             required_boxes = [b for b in boxes if b["required"]]
             out.append({"page": p, "form": f, "boxes": boxes, "name": _form_name(p, f),
                         "openers": opener_path(p, f["selector"], f.get("revealed_by")),
@@ -815,6 +817,10 @@ def _fill_form(page, F, tag, bad=None):
             value = '+1 555 010 0199'
         elif b['tagged']:
             value = value.replace('{tag}', tag)
+        ml = b.get('maxlength') or 0
+        if ml and len(value) > ml:  # (the box's own limit: the run's tag alone, or its start - 'qa-<run>' - kept)
+            value = tag if len(tag) <= ml else tag[:ml]
+            _step_ok(f"the test value for '{b['name']}' was shortened to its maxlength ({ml})")
         el.fill(value)
         _step_ok(f"typed {value!r} into '{b['name']}'")
         el = _reresolve_field(page, scope, b)

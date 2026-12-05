@@ -631,7 +631,8 @@ EXTRACT_JS = r"""
         : i.closest('nav, [role=navigation]') ? 'nav'
         : i.closest('header, [role=banner], [class*=topbar i]') ? 'header' : 'chrome') : '',
       options: i.tagName === 'SELECT' ? [...i.options].filter(o => !o.disabled && o.value !== '')
-        .map(o => ({ value: o.value, text: o.text.trim().slice(0, 40) })).slice(0, 15) : null
+        .map(o => (o.defaultSelected ? { value: o.value, text: o.text.trim().slice(0, 40), selected: true }
+          : { value: o.value, text: o.text.trim().slice(0, 40) })).slice(0, 15) : null
     }));
 
   // Framework dialogs often use labelled inputs and a footer button without a <form>.
