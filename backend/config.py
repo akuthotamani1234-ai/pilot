@@ -233,6 +233,12 @@ class Settings:
     visual_pixel_percent: float = float(os.getenv("VISUAL_PIXEL_PERCENT", "1"))  # changed share of a picture to report
     visual_move_px: int = int(os.getenv("VISUAL_MOVE_PX", "12"))  # an element that moved / resized more than this
     visual_max_pages: int = int(os.getenv("VISUAL_MAX_PAGES", "100"))  # pages compared per run
+    # (R3) more engines whose look is compared with ITS OWN approved look ("firefox,webkit"); the crawl's Chromium
+    # look is always compared. Each page is opened again in that engine (as a visitor, GET only).
+    visual_browsers: str = os.getenv("VISUAL_BROWSERS", "")
+    # (R3) CSS selectors of areas a person chose to leave out of the comparison ("#clock, .user-avatar"): their pixels
+    # and the elements inside them are not compared. The run's own screenshots are never painted over.
+    visual_mask: str = os.getenv("VISUAL_MASK", "")
     # DEPRECATED and ignored (visual.py): read only to warn that a changed look still needs a person's approval
     visual_auto_approve: bool = os.getenv("VISUAL_AUTO_APPROVE", "false").lower() == "true"
 

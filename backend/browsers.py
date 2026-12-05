@@ -37,6 +37,33 @@ _CUSTOM = re.compile(r"^\s*(\d{3,4})\s*[x×]\s*(\d{3,4})\s*$", re.I)
 MIN_SIDE, MAX_SIDE = 240, 3840
 
 
+def launch_proxy() -> dict:
+    """The machine's proxy (HTTPS_PROXY / HTTP_PROXY) as Playwright launch options, local addresses (and NO_PROXY's)
+    always direct - Firefox otherwise sends even 127.0.0.1 through the proxy. No proxy: {}. (The generated tests' own
+    copy is conftest._proxy_settings: that file runs without this package.)"""
+    from urllib.parse import urlparse
+    raw = os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy") or os.environ.get("HTTP_PROXY") \
+        or os.environ.get("http_proxy") or ""
+    if not raw:
+        return {}
+    u = urlparse(raw if "://" in raw else "http://" + raw)
+    if not u.hostname:
+        return {}
+    proxy = {"server": f"{u.scheme or 'http'}://{u.hostname}{f':{u.port}' if u.port else ''}"}
+    if u.username:
+        proxy.update(username=u.username, password=u.password or "")
+    keep = []
+    for item in (os.environ.get("NO_PROXY") or os.environ.get("no_proxy") or "").split(","):
+        item = item.strip()
+        if item and "/" not in item and item != "::":
+            keep.append("." + item[2:] if item.startswith("*.") else item)
+    for local in ("localhost", "127.0.0.1"):
+        if local not in keep:
+            keep.append(local)
+    proxy["bypass"] = ",".join(keep)
+    return {"proxy": proxy}
+
+
 def normalize_browser(name: str | None) -> str:
     """The browser's key; ValueError for one Qpilot does not know (never a silent fallback to Chromium)."""
     key = (name or "chromium").strip().lower().replace(" ", "")

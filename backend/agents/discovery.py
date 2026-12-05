@@ -2894,7 +2894,7 @@ def discovery_agent(state: QAState, *, on_visit_start=None, on_inventory=None) -
                             allowed = path_unless_linked(shots, phone_shot.name)
                             if allowed is not None:
                                 page.screenshot(path=str(allowed))
-                            look_phone = dict(page.evaluate(visual.VISUAL_JS),
+                            look_phone = dict(page.evaluate(visual.VISUAL_JS, visual.mask_selectors()),
                                               shot=phone_shot.relative_to(run_dir).as_posix())
                         desk = {x.get("selector") for x in entry.get("buttons", []) + entry.get("inputs", [])}
                         entry["mobile_only"] = [dict(b, mobile_only=True) for b in phone.get("buttons", [])
@@ -2956,7 +2956,7 @@ def discovery_agent(state: QAState, *, on_visit_start=None, on_inventory=None) -
                         primary_log.emit("Inspected page", "completed", frame=frame)
                 if visual.enabled():  # its look at desktop width: compared with the approved look (backend/visual.py)
                     try:
-                        look = dict(page.evaluate(visual.VISUAL_JS), shot=entry["screenshot"])
+                        look = dict(page.evaluate(visual.VISUAL_JS, visual.mask_selectors()), shot=entry["screenshot"])
                         entry["visual"] = visual.save_capture(run_dir, slug, url, look, look_phone)
                     except Exception as e:
                         print(f"  [discovery] the look of {url} could not be recorded: {str(e).splitlines()[0][:100]}")

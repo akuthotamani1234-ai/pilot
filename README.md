@@ -464,6 +464,12 @@ are gone, moved (a block that moved together is one change) or now overlap, and 
 changed pixels in red). Carousels, ads and cookie banners are left out. A change is for you to judge, never a bug by
 itself, and the old look stays the approved one until you press **Approve the new look** in the app (or run
 `main.py --approve-visual <run>`).
+**Per browser** (`VISUAL_BROWSERS=firefox,webkit`): each page is also opened in that engine (as a visitor; pages behind
+the login are left out and said) and compared with **that engine's own** approved look (`/ [firefox]`), approved on its
+own like any other. A page an engine could not open is reported, never counted as the same. WebKit is Playwright's
+build, not Safari. **Masked areas** (`VISUAL_MASK="#clock, .user-avatar"`): the areas you choose (a clock, a live
+counter, a user's picture) are left out of the comparison - their pixels and the elements inside them. The run's
+screenshots are not painted over.
 
 **Your own tests in plain English:** write them in the chat's start card (📝, one per line) or with `--my-test`. They
 are kept for that website (`baseline/<site>/my_tests.json`, kept by *Fresh start* too) and every test of it includes

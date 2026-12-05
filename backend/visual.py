@@ -32,7 +32,11 @@ from .config import settings
 from .state import QAState
 
 # every visible element a person would notice, with a stable name and its box on the page (document coordinates)
-VISUAL_JS = r"""() => {
+VISUAL_JS = r"""(mask) => {
+  const masks = [];  // (R3) areas a person chose to leave out: their boxes, and nothing inside them is compared
+  for (const s of String(mask || '').split(',').map((x) => x.trim()).filter(Boolean)) {
+    try { for (const m of document.querySelectorAll(s)) masks.push(m); } catch (e) {}
+  }
   const SKIP = '.carousel, .slider, .swiper, .slick-slider, .owl-carousel, [class*="carousel"], ' +
                '[aria-roledescription="carousel"], marquee, [aria-live], iframe, ins.adsbygoogle, [id^="google_ads"], ' +
                '[id*="cookie" i], [class*="cookie" i], [id*="consent" i], [class*="consent" i]';
@@ -49,7 +53,7 @@ VISUAL_JS = r"""() => {
   const seen = {}, out = [], sx = window.scrollX, sy = window.scrollY;
   for (const e of document.querySelectorAll(KINDS)) {
     if (out.length >= 400) break;
-    if (e.closest(SKIP)) continue;
+    if (e.closest(SKIP) || masks.some((m) => m.contains(e))) continue;
     const r = e.getBoundingClientRect(), s = getComputedStyle(e);
     if (r.width < 2 || r.height < 2 || s.visibility === 'hidden' || s.display === 'none' || +s.opacity === 0) continue;
     const n = name(e);
@@ -69,11 +73,14 @@ VISUAL_JS = r"""() => {
     overlaps.push(small[i].k + ' | ' + small[j].k);
   }
   const d = document.documentElement;
-  return {size: [d.scrollWidth, d.scrollHeight], boxes: out.map((o) => ({k: o.k, b: o.b})), overlaps};
+  const masked = masks.map((m) => m.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0)
+    .slice(0, 50).map((r) => [Math.round(r.left + sx), Math.round(r.top + sy), Math.round(r.width), Math.round(r.height)]);
+  return {size: [d.scrollWidth, d.scrollHeight], boxes: out.map((o) => ({k: o.k, b: o.b})), overlaps, masked};
 }"""
 
 # two pictures -> the share of pixels that changed, where, and a diff picture (changes red over the faded new picture)
-DIFF_JS = r"""async ([a, b, tol, maxH]) => {
+DIFF_JS = r"""async ([a, b, tol, maxH, masks]) => {
+  const hidden = (x, y) => (masks || []).some((m) => x >= m[0] && x < m[0] + m[2] && y >= m[1] && y < m[1] + m[3]);
   const load = (src) => new Promise((ok, bad) => { const i = new Image(); i.onload = () => ok(i);
                                                     i.onerror = () => bad(new Error('not a picture')); i.src = src; });
   const [A, B] = await Promise.all([load(a), load(b)]);
@@ -83,6 +90,10 @@ DIFF_JS = r"""async ([a, b, tol, maxH]) => {
   const pa = pixels(A), pb = pixels(B), out = new ImageData(w, h), o = out.data;
   let changed = 0, box = null;
   for (let p = 0; p < pa.length; p += 4) {
+    const i0 = p / 4, x0 = i0 % w, y0 = (i0 - x0) / w;
+    if (masks && masks.length && hidden(x0, y0)) {  // (a masked area: not compared, shown grey in the diff)
+      o[p] = o[p + 1] = o[p + 2] = 200; o[p + 3] = 255; continue;
+    }
     if (Math.abs(pa[p] - pb[p]) + Math.abs(pa[p + 1] - pb[p + 1]) + Math.abs(pa[p + 2] - pb[p + 2]) > tol) {
       changed++; o[p] = 230; o[p + 1] = 30; o[p + 2] = 30; o[p + 3] = 255;
       const i = p / 4, x = i % w, y = (i - x) / w;
@@ -185,15 +196,16 @@ def compare_layout(old: dict, new: dict, move_px: int) -> list[dict]:
     return out
 
 
-def compare_pictures(page, old_png: Path, new_png: Path, diff_png: Path) -> dict:
-    """The share of the picture that changed (%), and the diff picture written to diff_png when anything changed."""
+def compare_pictures(page, old_png: Path, new_png: Path, diff_png: Path, masks: list | None = None) -> dict:
+    """The share of the picture that changed (%), and the diff picture written to diff_png when anything changed.
+    masks: boxes [x, y, w, h] (page coordinates) not compared - the areas a person chose to leave out (VISUAL_MASK)."""
     from .finalization import folder_is_linked
     old_png, new_png, diff_png = Path(old_png), Path(new_png), Path(diff_png)
     if folder_is_linked(old_png) or folder_is_linked(new_png) or folder_is_linked(diff_png):
         raise OSError("The picture is a link.")
     def url(p: Path) -> str:
         return "data:image/png;base64," + base64.b64encode(p.read_bytes()).decode()
-    r = page.evaluate(DIFF_JS, [url(old_png), url(new_png), PIXEL_TOLERANCE, MAX_HEIGHT])
+    r = page.evaluate(DIFF_JS, [url(old_png), url(new_png), PIXEL_TOLERANCE, MAX_HEIGHT, list(masks or [])])
     diff = r.pop("diff")
     if diff:
         from .finalization import write_bytes_unless_linked
@@ -207,8 +219,10 @@ def _bkey(key: str) -> str:
 
 
 def _vkey(p: dict) -> str:
-    """The page, as a visitor or logged in (the same address can look different)."""
-    return page_key(p["url"]) + (" (logged in)" if p.get("auth") else "")
+    """The page, as a visitor or logged in (the same address can look different); another engine's look has its own
+    approved look: 'page [firefox]' (R3). The crawl's Chromium look keeps the plain key."""
+    return page_key(p["url"]) + (" (logged in)" if p.get("auth") else "") + \
+        (f" [{p['engine']}]" if p.get("engine") and p["engine"] != "chromium" else "")
 
 
 def load_index(site_key: str) -> dict:
@@ -286,6 +300,23 @@ def visual_check_agent(state: QAState) -> QAState:
                     report["pages"].append(_check_page(tab, p, run_dir, site, index))
             finally:
                 browser.close()
+    engines = extra_engines()
+    if engines and pages:  # (R3) the same pages in each other engine, compared with that engine's own approved look
+        report["browsers"] = {"chromium": "the crawl's look"}
+        for engine in engines:
+            looks, note = _engine_looks(engine, pages, run_dir)
+            report["browsers"][engine] = note
+            if not looks:
+                continue
+            from playwright.sync_api import sync_playwright
+            with sync_playwright() as pw:
+                browser = pw.chromium.launch()
+                try:
+                    tab = browser.new_page()
+                    for q in looks:
+                        report["pages"].append(dict(_check_page(tab, q, run_dir, site, index), browser=engine))
+                finally:
+                    browser.close()
     if settings.visual_auto_approve:  # (DEPRECATED, ignored since 5 December 2026: a changed look is never accepted
         # automatically - a named person approves it with a reason, see approve())
         report["auto_approve_ignored"] = True
@@ -304,6 +335,67 @@ def visual_check_agent(state: QAState) -> QAState:
                f"{counts['changed']} changed (to review), {counts['same']} the same, {counts['new']} new.")
     print(f"  [visual] {msg[len('Visual check: '):]}", flush=True)
     return {"visual": report["counts"], "log": log + [msg]}
+
+
+def _engine_looks(engine: str, pages: list[dict], run_dir: Path) -> tuple[list[dict], str]:
+    """(R3) Each page opened again in another engine as a visitor (GET only, the address the crawl opened): its look at
+    desktop width (whole page) and phone width, saved like the crawl's (visual/<slug>__<engine>.json). Pages behind the
+    login are left out (this browser has no session) and said. Returns the pseudo-pages for _check_page and a note."""
+    from urllib.parse import urlparse
+
+    from .finalization import path_unless_linked
+    from .safety import is_metadata_host
+    public = [p for p in pages if not p.get("auth")]
+    behind = len(pages) - len(public)
+    out: list[dict] = []
+    failed = 0
+    mask = mask_selectors()
+    try:
+        from playwright.sync_api import sync_playwright
+        with sync_playwright() as pw:
+            from .browsers import launch_proxy
+            browser = getattr(pw, engine).launch(**launch_proxy())
+            try:
+                for p in public:
+                    if urlparse(p["url"]).scheme not in ("http", "https") or is_metadata_host(urlparse(p["url"]).hostname):
+                        continue  # (only the web pages the crawl opened; never a cloud metadata address)
+                    slug = f"{p['slug']}__{engine}"
+                    looks = {}
+                    for width, size, full in (("desktop", (1366, 900), True), ("phone", (390, 844), False)):
+                        ctx = browser.new_context(viewport={"width": size[0], "height": size[1]},
+                                                  ignore_https_errors=True)
+                        try:
+                            tab = ctx.new_page()
+                            tab.goto(p["url"], wait_until="load", timeout=30000)
+                            tab.wait_for_timeout(500)
+                            name = f"{slug}_{width}.png"
+                            dest = path_unless_linked(run_dir / "visual", name)
+                            if dest is None:
+                                continue
+                            dest.parent.mkdir(parents=True, exist_ok=True)
+                            tab.screenshot(path=str(dest), full_page=full)
+                            looks[width] = dict(tab.evaluate(VISUAL_JS, mask), shot=f"visual/{name}")
+                        except Exception as e:
+                            print(f"  [visual] {engine}: {p['url']} ({width}) could not be opened: "
+                                  f"{str(e).splitlines()[0][:100]}")
+                        finally:
+                            ctx.close()
+                    if looks:
+                        rel = save_capture(run_dir, slug, p["url"], looks.get("desktop"), looks.get("phone"))
+                        if rel:
+                            out.append(dict(p, slug=slug, visual=rel, engine=engine))
+                    else:
+                        failed += 1
+            finally:
+                browser.close()
+    except Exception as e:
+        return [], f"not compared: {engine} could not start ({str(e).splitlines()[0][:120]})"
+    note = f"{len(out)} page(s) compared with the {engine} approved look"
+    if failed:
+        note += f"; {failed} page(s) could not be opened in {engine} (not compared - never counted as the same)"
+    if behind:
+        note += f"; {behind} page(s) behind the login left out (this browser is not signed in)"
+    return out, note
 
 
 def _read_capture(run_dir: Path, rel: str) -> dict | None:
@@ -340,7 +432,11 @@ def _check_page(tab, p: dict, run_dir: Path, site: str, index: dict) -> dict:
         now, then = cap.get(w), old["widths"].get(w)
         if not now or not then:
             continue
+        masks = [m for m in (now.get("masked") or []) + (then.get("masked") or []) if isinstance(m, list) and len(m) == 4]
+        then = _without_masked(then, masks)  # (an approved look taken before the mask: its masked elements left out)
         changes = compare_layout(then, now, settings.visual_move_px)
+        if masks:
+            r.setdefault("masked", {})[w] = len(masks)
         res = {"changes": changes, "shot": now.get("shot")}
         approved_file = vdir / then["shot"]
         from .agents.change_detection import relative_path_is_linked
@@ -355,7 +451,7 @@ def _check_page(tab, p: dict, run_dir: Path, site: str, index: dict) -> dict:
             res["approved_shot"] = approved.relative_to(run_dir).as_posix()
             diff = run_dir / "visual" / f"{p['slug']}_{w}_diff.png"
             try:
-                pic = compare_pictures(tab, vdir / then["shot"], run_dir / now["shot"], diff)
+                pic = compare_pictures(tab, vdir / then["shot"], run_dir / now["shot"], diff, masks)
                 res["percent"] = pic["percent"]
                 if diff.is_file() and not diff.is_symlink():
                     res["diff_shot"] = diff.relative_to(run_dir).as_posix()
@@ -367,6 +463,39 @@ def _check_page(tab, p: dict, run_dir: Path, site: str, index: dict) -> dict:
         r["widths"][w] = res
     r["status"] = "changed" if any(res["changes"] for res in r["widths"].values()) else "same"
     return r
+
+
+def _without_masked(look: dict, masks: list) -> dict:
+    """The look without the elements that lie inside a masked area (their boxes are not compared)."""
+    if not masks:
+        return look
+    def inside(b):
+        return any(b[0] >= m[0] - 2 and b[1] >= m[1] - 2 and b[0] + b[2] <= m[0] + m[2] + 2
+                   and b[1] + b[3] <= m[1] + m[3] + 2 for m in masks)
+    return dict(look, boxes=[x for x in look.get("boxes") or [] if not inside(x.get("b") or [0, 0, 0, 0])])
+
+
+def mask_selectors() -> str:
+    """VISUAL_MASK as one comma-separated selector list (each part trimmed, at most 20 parts of 200 characters)."""
+    parts = [p.strip()[:200] for p in str(settings.visual_mask or "").replace("\n", ",").split(",") if p.strip()]
+    return ", ".join(parts[:20])
+
+
+def extra_engines() -> list[str]:
+    """VISUAL_BROWSERS: the engines (besides the crawl's Chromium) whose look is compared with their own approved look."""
+    from .browsers import normalize_browser
+    out = []
+    for part in str(settings.visual_browsers or "").split(","):
+        if not part.strip():
+            continue
+        try:
+            name = normalize_browser(part)
+        except ValueError:
+            continue
+        engine = {"chrome": "chromium", "msedge": "chromium"}.get(name, name)
+        if engine in ("firefox", "webkit") and engine not in out:
+            out.append(engine)
+    return out
 
 
 def keep_new_looks(run_dir: Path, site_key: str) -> int:
