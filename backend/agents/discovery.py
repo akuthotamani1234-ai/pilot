@@ -2730,6 +2730,11 @@ def discovery_agent(state: QAState, *, on_visit_start=None, on_inventory=None) -
                 perf = _perf(page)  # (lab LCP / CLS / Navigation Timing - each only when the browser exposes it)
                 if perf:
                     entry["perf"] = perf
+                audited = sum(1 for e in app_map if e.get("a11y"))
+                if settings.a11y_check and audited < settings.a11y_max_pages:
+                    from ..a11y import audit_page as _a11y
+                    # (axe-core + Tab-through; nothing is clicked or typed) - before the crawler touches the page
+                    entry["a11y"] = _a11y(page, keyboard=audited < settings.a11y_keyboard_pages)
                 entry["final_url"] = page.url
                 if resp is not None:
                     try:

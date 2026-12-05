@@ -274,6 +274,15 @@ Each result and failure screenshot carries the browser. To compare browsers, run
 `python main.py --compare-browsers <run-chromium> <run-firefox>` (or `POST /api/compare-browsers`): tests that pass in
 one browser and fail in another are listed as browser-specific. A browser that is not installed can't be chosen.
 
+### Accessibility checks
+While exploring, the first `A11Y_MAX_PAGES` pages (default 25) are checked with **axe-core 4.14.1** (bundled in
+`backend/vendor/axe-core`, MPL-2.0, its SHA-256 checked before every use) for the WCAG 2.0/2.1/2.2 A and AA rules,
+and the first `A11Y_KEYBOARD_PAGES` (default 10) are tabbed through: controls a keyboard can't reach, focus that is
+not visible, keyboard traps, click handlers on elements a keyboard can't use. Only Tab is pressed - nothing is clicked
+or typed. Each finding has its rule id, severity, the affected elements and the evidence (`accessibility.json`, and a
+section in the report). These automated checks find part of the problems; **passing them is not WCAG conformance**.
+`A11Y_CHECK=false` switches them off.
+
 ## 5. Output of a run
 Every run writes a folder `runs/<site>_<time>/`:
 

@@ -197,6 +197,12 @@ class Settings:
     # Visual regression (backend/visual.py): every page's picture and layout, at desktop and phone width, compared with
     # the APPROVED look of the website (baseline/<site>/visual/). A change is shown for a person to judge - never a
     # website bug by itself - and becomes the new look only when a named person approves it with a reason.
+    # Accessibility (backend/a11y.py): axe-core 4.14.1 (pinned, hash-checked) + keyboard / focus checks on the first
+    # A11Y_MAX_PAGES discovered pages (Tab-through only on the first A11Y_KEYBOARD_PAGES). Automated checks - never a
+    # WCAG conformance claim.
+    a11y_check: bool = os.getenv("A11Y_CHECK", "true").lower() != "false"
+    a11y_max_pages: int = int(os.getenv("A11Y_MAX_PAGES", "25"))
+    a11y_keyboard_pages: int = int(os.getenv("A11Y_KEYBOARD_PAGES", "10"))
     visual_check: bool = os.getenv("VISUAL_CHECK", "true").lower() != "false"
     visual_pixel_percent: float = float(os.getenv("VISUAL_PIXEL_PERCENT", "1"))  # changed share of a picture to report
     visual_move_px: int = int(os.getenv("VISUAL_MOVE_PX", "12"))  # an element that moved / resized more than this

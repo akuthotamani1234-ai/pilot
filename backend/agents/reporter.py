@@ -42,6 +42,24 @@ def _read_browser(run_dir) -> dict:
     return read_run_browser(run_dir)
 
 
+
+def _a11y_html(run_dir) -> str:
+    """Accessibility findings of the automated checks (accessibility.json): severity, rule, elements, evidence."""
+    try:
+        a = json.loads((Path(run_dir) / "accessibility.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return ""
+    rows = "".join(
+        f"<tr><td>{_e(f.get('impact'))}</td><td><code>{_e(f.get('rule'))}</code> <span class='muted'>"
+        f"({_e(f.get('source'))})</span></td><td>{_e(f.get('help'))}</td><td>{int(f.get('count') or 0)}</td>"
+        f"<td>{'<br>'.join(_e(str(x.get('target'))) + ' <span class=muted>' + _e(str(x.get('page'))) + '</span>' for x in f.get('examples') or [])}</td></tr>"
+        for f in a.get("findings") or [])
+    return (f"<div class='box'><h3>Accessibility (automated checks)</h3><p>{a.get('pages_audited', 0)} page(s) checked with "
+            f"{_e(a.get('engine'))}: {a.get('rules_failed', 0)} rule(s) failed.</p>"
+            f"<p class='warn'>{_e(a.get('statement'))}</p>"
+            + _table(["Severity", "Rule", "What is wrong", "Elements", "Examples"], rows,
+                     "No automated accessibility rule failed on the checked pages.") + "</div>")
+
 def _browser_line(run_dir) -> str:
     """The browser the tests REALLY ran in (written by the tests themselves), never only the one asked for."""
     b = _read_browser(run_dir)
@@ -1518,6 +1536,7 @@ This report never claims the entire site was tested.</p>
 <div class="pages">{page_cards}</div>
 
 {coverage_html}
+{_a11y_html(run_dir)}
 
 <h2>Technical details</h2>
 <details><summary>Frontend changes since the last test</summary>{changes_html}</details>

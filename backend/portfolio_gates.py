@@ -31,12 +31,17 @@ def evaluate_a11y(page: dict | None) -> dict:
         label = (field.get("label") or field.get("accname") or field.get("aria_label") or "").strip()
         if not label:
             findings.append({"kind": "unlabeled_input", "target": field.get("name") or field.get("selector") or "input"})
+    auto = page.get("automated") if isinstance(page.get("automated"), dict) else {}
+    for rule in auto.get("findings") or []:  # (axe-core rules and keyboard checks, with their severity)
+        findings.append({"kind": rule.get("rule"), "impact": rule.get("impact"), "source": rule.get("source"),
+                         "count": rule.get("count"), "target": ", ".join(str(p) for p in (rule.get("pages") or [])[:3])})
     return {
         "portfolio": "a11y",
         "verdict": "fail" if findings else "pass",
         "ok": not findings,
         "reason": f"{len(findings)} accessibility finding(s)" if findings else "",
         "findings": findings[:50],
+        **({"engine": auto.get("engine"), "statement": auto.get("statement")} if auto else {}),
     }
 
 

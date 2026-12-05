@@ -103,6 +103,11 @@ def capture_portfolios(run_dir: str | Path, app_map: list[dict], *, source_url: 
     perf = _performance(app_map)
     security = _security(app_map, source_url)
     compat = _compatibility(app_map, crawl)
+    from .a11y import summarize as _a11y_summary
+    axe = _a11y_summary(app_map)  # (axe-core + keyboard checks the crawler ran on the pages)
+    if axe["pages_audited"]:
+        a11y["automated"] = axe
+        write_text_unless_linked(path, "accessibility.json", json.dumps(axe, indent=2))
     write_text_unless_linked(path, "a11y_page.json", json.dumps(a11y, indent=2))
     out = {"a11y_page": a11y, "performance": perf, "security_headers": security,
            "compatibility": compat}
