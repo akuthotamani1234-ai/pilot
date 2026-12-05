@@ -1,0 +1,416 @@
+# Qpilot feature gap audit and roadmap
+
+**Baseline:** `dev/scalable-execution` at `ee7a90e`, 5 December 2026. `final` is at `1912223`. Full regression at this commit: 3029 passed, 0 failed, 48 skipped (see `STATUS.md`).
+
+**Method:** every capability in the "Advanced Universal Testing Engine" request was searched in `backend/`, `frontend/`, `tests/`, `.github/workflows/` and `docs/`. The search used keywords, followed by reading the module that matched. No code was changed for this audit.
+
+**Status meanings.** "Verified" means verified on a **local fixture, by automated tests**. It never means verified on a live site, a real device or a real AI.
+
+| Status | Meaning |
+|---|---|
+| **VERIFIED** | Implemented and covered by passing automated tests. Real-browser tests on local fixtures where the feature is web. |
+| **IMPLEMENTED** | Implemented, but not verified the way it would really run: only unit tests or fake drivers, or real execution needs a device, a live service or an opt-in. |
+| **PARTIAL** | Some of the capability exists. The missing part is named. |
+| **MISSING** | No implementation found. |
+| **BLOCKED** | Needs something external this environment does not have: a device, macOS, a hosted service, a paid account. |
+| **N/A** | Not applicable to this product. |
+
+Where `docs/ECOMMERCE_CAPABILITY_AUDIT.md` already classifies a shop feature with evidence, this document refers to it rather than repeating it.
+
+---
+
+## 1. Confirmed defects and policy conflicts found by this audit
+
+Each item below conflicts with the request's own rules. They are small, isolated fixes.
+
+| # | Finding | Evidence | Why it matters | Proposed fix |
+|---|---|---|---|---|
+| D1 | **Performance numbers are mislabelled.** The value reported as `largest_contentful_paint_ms` is the median page **load time**, not LCP. | `backend/portfolio_capture.py` `_performance()`: `"largest_contentful_paint_ms": statistics.median(times)` | The rule is to distinguish real metrics. A report would show an LCP that was never measured. | Measure LCP and CLS with `PerformanceObserver` during discovery. Report LCP and CLS as **unknown** when not measured; never derive them from load time. |
+| D2 | **Run-time Jira issue creation has no human approval.** When `JIRA_URL`, `JIRA_EMAIL`, `JIRA_API_TOKEN` and `JIRA_PROJECT` are set, the `integrations` agent creates Bugs at the end of every run. | `backend/integrations.py` `create_jira_issues()`, called from `integrations_agent()` | The rule says Jira writes need explicit enabling **and** human approval. The approval-gated path already exists in `backend/atlassian/writeback.py`, which needs `QPILOT_JIRA_WRITEBACK=1`, a separate write token and a named approver. | Turn the run-time path into **proposals** stored for the existing write-back approval queue. It sends nothing itself. The existing `.env` keys keep working, but only as "propose". This changes behaviour, so it needs your approval (see Q2). |
+| D3 | **Visual auto-approve exists.** `VISUAL_AUTO_APPROVE=true` accepts every new look of a finished run. | `backend/visual.py` docstring, `keep_new_looks()` | The rule says never accept visual changes automatically as the new baseline. It is off by default and documented as being for CI after an intended redesign. | Keep it off. Either remove it, or require a reviewer name and record it in the audit log. Your choice (Q3). |
+| D4 | **The P1 proposal in `docs/ORCHESTRATION_DESIGN.md` is unsafe as written.** It runs `change_detection`, `visual_check` and `test_design` in parallel. | `agents/test_design.py` reads `state["changes"]` (incremental mode). Every agent returns the **cumulative** `log` list (for example `visual.py` `return {"visual": …, "log": log + [msg]}`). | `test_design` must wait for `change_detection`. Two parallel branches writing `log` at the same step raise a LangGraph update conflict. Without a merge rule, the log would be duplicated. | Corrected design in §4 P1. |
+
+The 238 ruff S and 328 Bandit findings from the previous pass were reviewed again: no new confirmed issue. The accepted `shell=True` finding is discussed in §3.17.
+
+---
+
+## 2. Feature gap matrix
+
+### 2.1 Universal engine and orchestration (request §3, §4, §18)
+
+| Capability | Status | Evidence | Limits / gap |
+|---|---|---|---|
+| No site-specific code in the engine | VERIFIED | Discovery (`agents/discovery.py`), `features.py` `page_type` / `page_features`, `order_journey.py` (generic) | Fixtures live only in `tests/`. |
+| Discover before designing | VERIFIED | `graph.py` `build_graph`: setup → discovery → … → test_design | |
+| Central orchestrator (LangGraph) | VERIFIED | `graph.py` `build_graph`, `_traced`; checkpoint resume `main.py --resume` | Sequential stages. |
+| Parallel discovery | VERIFIED | `swarm.py`, `swarm_queue.py` (SQLite frontier), `queue_backend.py` (Redis optional) | Redis path skipped here (no server). |
+| Parallel execution | VERIFIED | `agents/executor.py` (pytest-xdist workers); `profiles.py` `test_workers` | Cart and order tests are serialised in `xdist_group("cart")` (`script_generator.CART_GROUP`). |
+| Parallel independent **agent stages** (P1) | MISSING | — | Design in §4. |
+| Streaming design → script → execution (P2) | MISSING | — | Design in §4. |
+| Account-isolated parallel workflows (P3) | PARTIAL | `config.test_accounts` (`TEST_ACCOUNTS`) is used for **roles** (`discovery` role pass, `roles.py`). `data_lifecycle.py` gives per-worker synthetic records. | No account lease or worker → account allocation. Design in §4. |
+| Test dependency graph (P4) | PARTIAL | `atlassian/prerequisites.py`: edges from Jira links, preconditions, AI or manual; `cycles()` (DFS), `closure()`; `bridge.collect` marks dependants **Blocked**, naming the failed prerequisite | Requirement cases only. Autonomous and hybrid cases have no `depends_on`. No selective rerun of a chain. Design in §4. |
+| Live agent activity is real | VERIFIED | `agent_registry.py` → `runs/<run>/agents.json`; `GET /api/runs/{id}/agents`; Studio "agents" view | |
+| Cancellation, time limits | VERIFIED | `runctl.py`; `POST /api/runs/{id}/stop`; `RUN_TIME_LIMIT_MIN` | |
+| Pause for a person (login help) | VERIFIED | `access_help.py`; `GET /api/runs/{id}/pause`, `POST /api/runs/{id}/help` | A general pause and resume of a running suite is MISSING. Resume is per stage (checkpoint). |
+| Crash recovery and checkpoints | VERIFIED | `runs/<run>/checkpoint.sqlite` (LangGraph); `swarm_supervisor.py`; durable queue leases | Stage granularity, not per test. |
+| Duplicate execution prevention | VERIFIED | `swarm_queue.py` idempotency keys; `redis_queue.py` | |
+| Selective reruns | VERIFIED | `recheck.py` (`POST /api/runs/{run}/recheck`); `reuse_tests` / `reuse_from_run` in `RunRequest` | Not dependency-aware. |
+| Execution profiles and hard caps | VERIFIED | `profiles.py` (`KEYS`, `PROFILES`, `HARD`); `GET` preview in `server.py` | |
+| Approved-case preservation, evidence retrieval, gap continuation, model-aware context, typed assertions, cross-worker budget | VERIFIED (mocked AI) | Phases 1–8, `docs/SCALABLE_EXECUTION.md` | Real AI not verified. |
+| Separate reporting of discovered, tested, deferred, blocked, skipped | VERIFIED | `metrics.py` (cross-checked totals), `coverage.py` | |
+| Browser and temporary-artifact cleanup | VERIFIED | conftest browser teardown; `finalization.py`; `lifecycle_cleanup` | |
+| Memory and CPU limits per run | PARTIAL | Worker count caps (`QPILOT_HARD_TEST_WORKERS`) | No memory or CPU measurement or limit. |
+
+### 2.2 Website testing (request §5)
+
+| Capability | Status | Evidence | Limits / gap |
+|---|---|---|---|
+| Chromium | VERIFIED | `templates/conftest.py` `pw.chromium.launch` | The only engine used by test execution. |
+| Firefox, WebKit | PARTIAL | `compatibility_portfolio_drill.py` (`ENGINES`) opens DemoStore pages in all three; CI `multi-browser-portfolios.yml` (`workflow_dispatch`) | **Generated tests always run on Chromium.** No browser setting. Firefox and WebKit are not installed in this container. |
+| Chrome / Edge channels | MISSING | — | Needs `channel=` at launch; Chrome and Edge are not installable here (BLOCKED to verify). |
+| Browser selection in the Studio; per-browser results | MISSING | No field in `RunRequest`; no UI control | |
+| Desktop and phone viewports | VERIFIED | `discovery.py` phone pass at 390×844 (`set_viewport_size`); `visual.py` desktop 1366 and phone 390×844 | |
+| Tablet, laptop, custom, landscape | MISSING | — | Only two fixed sizes. |
+| Horizontal overflow, cut-off and covered controls at phone width | VERIFIED | `discovery.py` (JS around line 1708: `scrollWidth`, controls outside the screen or covered) | Recorded during discovery; reported as observations. |
+| Overlap and layout changes | VERIFIED | `visual.py` `compare_layout` (missing, added, moved, overlap, height) | Relative to an approved baseline only. |
+| Accessibility: missing alt, unlabeled inputs, unnamed image buttons | PARTIAL | `portfolio_capture._a11y_page`, `portfolio_gates.evaluate_a11y` | Static signals from the discovery inventory. |
+| Keyboard navigation, focus order, visible focus, keyboard traps, contrast, heading order, ARIA validity, accessible error messages, WCAG rule engine | MISSING | — | No axe-core or equivalent. Choice needed (Q4). |
+| Visual regression: baselines, diff image, threshold, dynamic-content exclusion, human approval | VERIFIED | `visual.py` (`compare_pictures`, `VISUAL_PIXEL_PERCENT`, carousel / ad / cookie exclusion, `approve()`); `main.py --approve-visual`; Studio "Approve the new look" | See D3. |
+| Visual: per-browser baselines, region masking set by the user | MISSING | — | Baselines are per site and viewport only. |
+| Page load time, HTTP status, failed requests | VERIFIED | `discovery.py` (`requestfailed`, status ≥ 400, load time) | |
+| Navigation Timing, LCP, CLS, interaction latency | MISSING | See D1 | |
+| Performance thresholds | PARTIAL | `portfolio_gates.evaluate_performance` (budgets) | Fed by the mislabelled values (D1). |
+| API response times | VERIFIED | `api_testing.py` (`max_ms` per test); `api_inventory.py` records observed calls | |
+| Lab vs real-user monitoring | N/A | Qpilot measures in the lab only; RUM is not in scope. | Reports must say "lab". |
+| Load and stress testing | N/A (by policy) | — | Not done against external sites. |
+| Broken links, HTTP errors, JS console errors, uncaught exceptions | VERIFIED | `script_generator` `all_links_script`, `site_script`; conftest `console_errors`, `pageerror` | |
+| Network fault injection (dependency unavailable, stubs, fixed clock) | IMPLEMENTED | `browser_controls.py`, `env_controls.py`, `dependency_fault.py` (staging only, never production) | Unit tests only. |
+| Offline mode, slow-network simulation, interrupted requests, retry and recovery checks | MISSING | — | |
+| Tabs and pop-ups | VERIFIED | conftest and `self_healing.py` handle `popup` / new pages | |
+| Browser dialogs (alert, confirm, prompt) | PARTIAL | `observe.py` records alert text; `android_web.py` handles alerts | No generated test asserts on a dialog. |
+| File upload | PARTIAL | `surface_coverage.py` records upload inputs; `script_generator` mentions uploads | Coverage evidence only; no upload journey. |
+| File download | VERIFIED | `surface_coverage.py`, `script_generator` (`expect_download`); `tests/admin_portal.py` | |
+| Drag and drop | MISSING | 1 mention in `script_generator` | |
+| Hover | PARTIAL | `navigation.py` (hover menus) | |
+| Iframes, shadow DOM | VERIFIED | `discovery._frame_inventory`; `tests/test_frames_shadow.py` | |
+| Date pickers | PARTIAL | `page_inventory.py`, `testdata.py` (date values) | No date-picker widget driver. |
+| Dynamic dropdowns, autocomplete | VERIFIED | Previous F3/F4 work: `script_generator` custom dropdowns, type-then-pick | |
+| Infinite scroll, lazy loading | PARTIAL | `observe.autoscroll`, `surface_coverage.py` | Discovered; no dedicated assertion. |
+| Pagination | VERIFIED | `features._page_links` | |
+| SPAs, dynamic components | VERIFIED | `observe.py` observe → act → verify; route changes | |
+| Unsupported controls reported, not failed | VERIFIED | Outcome classes (Skipped: unsupported / Blocked) | |
+
+### 2.3 Authentication and accounts (request §6)
+
+| Capability | Status | Evidence | Limits / gap |
+|---|---|---|---|
+| Login with proof, invalid credentials (one attempt), required fields | VERIFIED | `auth.py` `log_in` (outcomes success / invalid / locked / mfa / captcha / sso …); `script_generator._login_wrong_test` | |
+| CAPTCHA, MFA and SSO never bypassed | VERIFIED | `auth.py` outcomes `captcha`, `mfa_required`, `sso_redirect` | |
+| TOTP from an authorized test secret | IMPLEMENTED | `auth.totp` (RFC 6238); `TEST_TOTP_SECRET` | Unit tests. |
+| E-mail and SMS OTP | PARTIAL | `auth.wait_for_person` (a person types it) | No controlled mailbox fixture. |
+| Registration | IMPLEMENTED | `discovery._create_account` (only with allow sign-up) | Off by default. |
+| Logout; protected page after logout | PARTIAL | Requirement cases only (`requirement_tests.requires_session_exit`) | Built-in tests never log out. No "protected page after logout" check. |
+| Session persistence | VERIFIED | `_journey_test('login')` | |
+| Session expiry | PARTIAL | `failure_analysis.py` classifies an expired session | No test that waits for, or forces, expiry. |
+| Remember me | MISSING | — | |
+| Lockout policy | PARTIAL | `auth.py` detects "locked" (Android app too) | No policy test. Repeated attempts are forbidden on public sites; local fixture only. |
+| Password reset, forgot password, e-mail verification | MISSING (protected) | `actions.PASSWORD` protects it | Needs a controlled mailbox fixture. |
+| Role-based permissions | VERIFIED | `roles.py` `role_cases` (each role opens the pages of the others); discovery role pass | |
+| Profile and settings update persisted | IMPLEMENTED | `forms.py` `_check_crud` (staging) | |
+| Address management | PARTIAL | `features.page_type` "addresses"; input-only form journeys | |
+| 3 held-out authentication cases | Preserved | Unchanged | |
+
+### 2.4 E-commerce (request §7)
+
+The existing statuses in `docs/ECOMMERCE_CAPABILITY_AUDIT.md` stand: search, filters, sorting, pagination, options, wishlist, cart, coupon, checkout, guest checkout, abandonment, sandbox payment success and decline, duplicate order (form), order lifecycle, cancellation and refund. Only the items still open are listed here.
+
+| Capability | Status | Evidence | Gap |
+|---|---|---|---|
+| Product comparison | MISSING | — | No compare journey. |
+| Reviews and ratings | PARTIAL | Generic tabs only | No assertions. |
+| Variant-specific price (price changes with the option) | MISSING | `_choose_options` picks an option but does not compare prices | |
+| Maximum quantity | PARTIAL | `site_feature_cases` tries 2 and −1 | No "above the maximum" check. |
+| Wishlist persistence after logout and login, across sessions | MISSING | — | |
+| Cart persistence (guest → login, across sessions) | MISSING | — | |
+| Expired coupon, minimum purchase, multiple promotions, free shipping, coupon removal | MISSING | Only the owner-declared `TEST_COUPON` and an invalid code | Needs declared rules (no guessing). |
+| Payment cancellation, timeout, retry, redirect, cash on delivery | MISSING | — | Fixture-only work (OrderShop sandbox). |
+| Duplicate payment / order for JS- or API-driven checkout | MISSING | Form resubmission only (`order_journey`) | Fixture variant needed. |
+| Partial cancellation, partial refund, exchange | MISSING | Full cancel and return only | |
+| Inventory: stock decreases after an order, is restored after cancel or return; variant stock | MISSING | — | Fixture-only (authorized test environment). |
+
+### 2.5 REST API (request §8)
+
+| Capability | Status | Evidence | Gap |
+|---|---|---|---|
+| OpenAPI 3 / Swagger 2 import (`$ref` resolved) | VERIFIED | `api_testing.load_spec`, `operations`, `_ref`; `tests/test_api_testing.py` | |
+| Discovery of calls made by the web app | VERIFIED | `api_inventory.py` | |
+| GET / HEAD / OPTIONS; POST / PUT / PATCH with allowed writes; DELETE with explicit permission | VERIFIED | `api_testing.run` (`allow`) | |
+| Status, JSON assertions (eq, contains, gte, all_eq …), response-schema validation | VERIFIED | `run_check`, `schema_problems` | Own schema subset, not a full JSON Schema validator. |
+| Header verification | PARTIAL | Content type recorded | No header assertions. |
+| Auth, dynamic tokens, request chains (`{{name}}`) | VERIFIED | `run(auth=…)`, `_fill` | |
+| Authorization negatives (no token → 401/403) | PARTIAL | `explore_tests(authed=…)` | Not systematic. |
+| Pagination, filtering, sorting | PARTIAL | `all_eq` filter rule | |
+| Required fields, boundaries, negative inputs | PARTIAL | `explore_tests` from documented schemas | |
+| Response time | VERIFIED | `max_ms` | |
+| Idempotency | MISSING | — | Repeat PUT / DELETE; `Idempotency-Key` on POST (fixture). |
+| Webhooks (controlled receiver) | MISSING | — | |
+| Contract testing against the spec | PARTIAL | Documented status and schema checks | No spec diff between versions (`schema_diff.py` is for DB schemas). |
+| UI ↔ API data consistency | MISSING | — | |
+| Requirement traceability | VERIFIED | `ApiTest.proves`, `tests_for_cases`, `to_run_cases` | |
+
+### 2.6 Android and iOS (request §9)
+
+No real device or emulator in this environment. Every Android and iOS row is verified with **fake drivers** (`tests/android_fake_app.py`, `android_fake_site.py`, `ios_fake_app.py`) unless stated otherwise.
+
+| Capability | Status | Evidence | Gap |
+|---|---|---|---|
+| Native Android (Appium UiAutomator2) | IMPLEMENTED | `android.py`, `android_interact.py`, `android_pipeline.py`; `test_android_device.py` is opt-in `BLOWAI_ANDROID_E2E=1` | Real device BLOCKED here. |
+| Hybrid Android / WebView | IMPLEMENTED | `qa_runtime.py` WebView detection; `tests/test_hybrid_android.py` | |
+| Android Chrome | IMPLEMENTED | `android_web.py` | |
+| Native and hybrid iOS (XCUITest) | IMPLEMENTED | `ios.py` (environment check refuses with what is missing: macOS, Xcode, simulator, Appium xcuitest); `tests/test_ios*.py` | Needs macOS: BLOCKED. |
+| Permissions, keyboard, scrolling, gestures, orientation, background / foreground, deep links, screenshots, evidence | IMPLEMENTED | `android_permissions.py`, `android_scroll.py`, `android_interact.py` (rotate, background, hide_keyboard), `android_checks.py` (deep links, cold start), `android_evidence.py` | |
+| Network interruption on device | MISSING | No `set_network_connection` / airplane-mode use | |
+| Device-specific layouts | PARTIAL | `device_matrix.py` | |
+
+### 2.7 Requirements, Jira and Confluence (request §10)
+
+| Capability | Status | Evidence | Gap |
+|---|---|---|---|
+| Connection, project discovery, import, incremental sync | VERIFIED (mock Atlassian) | `atlassian/client.py`, `sync.py`, `connection_status.py`; `tests/atlassian_mock.py` | Live Jira was validated in earlier sessions (QPL-3, `docs/JIRA_EXECUTION_VERIFICATION_2026-11-28.md`); not in this phase. |
+| Acceptance criteria, Confluence linking, version history | VERIFIED | `atlassian/models.py`, `confluence.py` | |
+| Conflict, ambiguity and missing-requirement detection | VERIFIED | `atlassian/analysis.py` | |
+| Coverage, impact (changed since last run) | VERIFIED | `bridge.coverage`, `bridge.impacted`; `RunScope.impacted` | |
+| Test generation, human approval, approved-case preservation | VERIFIED (mocked AI) | `requirement_tests.py`, `approvals.py`, hybrid reservation | |
+| Requirement → test → result traceability, evidence mapping | VERIFIED | Studio "traceability" view; `bridge.collect` | |
+| Defect records: title, steps, expected, actual, severity, environment, evidence, requirement links | VERIFIED | `atlassian/defects.py` (one defect per case and failure signature: **duplicate detection**; lifecycle open / resolved / reopened / dismissed) | |
+| Jira defect write-back with approval | VERIFIED (mock) | `atlassian/writeback.py` (off by default, 4 conditions, idempotent markers, audit) | |
+| Run-time Jira issue creation | Conflict | See D2 | |
+| Priority suggestion | PARTIAL | Severity only | |
+| Linking to an existing Jira issue (search before proposing) | PARTIAL | Marker search for its own writes | No similarity search across existing bugs. |
+
+### 2.8 Test intelligence (request §11)
+
+| Capability | Status | Evidence | Gap |
+|---|---|---|---|
+| Positive and negative cases | VERIFIED | `test_design._variants`, `forms.py` `_check_wrong`, `testdata.py` (accept / reject / either) | |
+| Boundary values | PARTIAL | `testdata.py` (lengths, numbers); `atlassian/analysis.py` | Not labelled as a technique. |
+| Equivalence partitioning, state transitions, decision tables | MISSING | — | Order statuses (`workflow_context.statuses`) could feed a state-transition generator. |
+| Risk-based prioritisation | PARTIAL | `observe.action_risk`, reporter risk; `quality_trends.py` raises the priority of repeated failures | |
+| Duplicate test detection | PARTIAL | Dedup by name and selector in test design | No semantic duplicate detection. |
+| Regression selection | VERIFIED | `bridge.impacted`; incremental mode (`settings.incremental`) | Not by code commit. |
+| Flaky detection | VERIFIED | `TEST_RETRIES`, `metrics.py` (`flaky` verdict) | |
+| Failure clustering and root cause | PARTIAL | `failure_analysis.py` classification; `run_rules.py` | No clustering across tests. |
+| Assertion strength | VERIFIED | `assert_strength.py` (strong / weak / none; a pass with no checks is inconclusive) | |
+| Self-healing never weakens checks | VERIFIED | `self_healing.py`, `healing_policy.py` (locator-only, AST check) | |
+| AI conclusions with confidence and evidence | VERIFIED | `failure_analysis.py` (confidence); `oracle.py` (AI suggestion is a proposal until accepted) | |
+
+### 2.9 Test data and environments (request §12)
+
+| Capability | Status | Evidence | Gap |
+|---|---|---|---|
+| test / staging / production modes with gates | VERIFIED | `RunRequest.environment`, `production_confirmed`, `writes_confirmed`, `allow_actions` | |
+| Named environments with per-environment base URLs | PARTIAL | Saved targets (J3) | No dev / QA / staging profile set per application. |
+| Test accounts and roles | VERIFIED | `TEST_ACCOUNTS`; per-run account fields, never saved | |
+| Synthetic data, isolation, cleanup of own records only | VERIFIED | `data_lifecycle.py` (tagged with the run id; refuses production data) | |
+| Secrets kept out of Git, logs, screenshots, scripts | VERIFIED | `.gitignore`; `safety.clean_env`, redaction; `api_testing.redact`; `auth.py` (password never logged or screenshotted) | |
+| Test data templates | PARTIAL | `testdata.py` field-aware values | No user-defined templates. |
+
+### 2.10 AI providers and budget (request §13)
+
+| Capability | Status | Evidence | Gap |
+|---|---|---|---|
+| OpenAI, Gemini, Anthropic, Ollama (local), Hugging Face | IMPLEMENTED | `llm/__init__.py`; `server.PROVIDERS` | Real calls not verified in this phase (no paid credits). |
+| MCP server | IMPLEMENTED | `mcp_server.py`, `mcp_api.py` | `mcp` package not installed here: 5 tests skipped. |
+| Request-scoped provider and model | VERIFIED | `RunRequest.llm_provider` / `llm_model`; `_worker_ai_settings` | |
+| Capabilities, context windows, rate limits, retries, cost estimate, crash recovery, persistence | VERIFIED (mocked) | `llm/capabilities.py`, `llm/coordination.py`, `cost.py` | Costs are estimates from list prices. |
+| Credential-level budget | VERIFIED (simulated) | `QPILOT_AI_CREDENTIAL_BUDGET_USD` | Scope: one `RUNS_DIR`. |
+| Per-run budget without a restart | VERIFIED | `RunRequest.llm_budget_usd`; profile `custom_limits.llm_budget_usd`; the run's own process gets `LLM_BUDGET_USD` | **Capped** by the installation's `LLM_BUDGET_USD` (`config.resolved_budget`). Going above it needs a restart; this is a deliberate ceiling. |
+| Per-run worker count, self-healing rounds, run timeout | VERIFIED | `profiles.KEYS` (`test_workers`, `max_heal_rounds`, `run_time_limit_min`) via the custom profile | |
+| Per-run max tokens | MISSING | — | |
+| Per-run test retries | MISSING | `TEST_RETRIES` is installation-wide | |
+| Cost estimate **before** the run | MISSING | The profile preview shows the budget only | |
+| Live spending, budget exhausted, deferred and blocked cases | PARTIAL | Studio `costNow` / `costCalls`; final report cost section; deferred and blocked counts | No "remaining" figure or warning threshold during the run. |
+
+### 2.11 Enterprise and CI/CD (request §14)
+
+| Capability | Status | Evidence | Gap |
+|---|---|---|---|
+| GitHub Actions | VERIFIED (files exist) | `.github/workflows/qpilot.yml` (`main.py --exit-code`), `ci.yml`, Android and multi-browser workflows | Not run from here. |
+| GitLab CI, Jenkins | MISSING | — | Template files only (no infrastructure). |
+| Webhook-triggered runs | VERIFIED | `POST /api/hooks/run` (`WEBHOOK_TOKEN`) | |
+| Scheduled runs | VERIFIED | `POST /api/schedules`, `list_schedules` | |
+| Pull request and commit-based selection | PARTIAL | `repo_fix.py`, `repo_publication.py` (reviewed proposals as a PR) | No selection by changed files. |
+| Release gate | VERIFIED | `main.py --exit-code` (verdict "Not Ready" fails the job) | |
+| JUnit XML, JSON, HTML, Excel | VERIFIED | `executor.py` `--junitxml`; `results.json`; `report.html`; `excel.py` | |
+| PDF report | MISSING | — | Playwright `page.pdf()` of `report.html`: no new dependency. |
+| Slack | VERIFIED (mock) | `integrations.send_slack` | |
+| Microsoft Teams, e-mail | MISSING | — | |
+| RBAC, audit log, OIDC SSO, tenants | IMPLEMENTED | `rbac.py` (deny by default), `audit_store.py`, `dashboard_auth.py` (bearer or OIDC), `studio_oidc_callback.py`, `tenancy_store.py`, Postgres tenancy | `rbac.py` says it is an offline helper. Hosted IdP: BLOCKED. |
+| Multi-user workspaces | PARTIAL | Requirements workspaces are tenant-scoped (`requirements_api.py`) | The web run Studio is a single local user (`local_only` middleware). |
+
+### 2.12 Studio UI (request §15)
+
+| Section | Status | Evidence | Gap |
+|---|---|---|---|
+| New run, application type, strategy, provider, model, environment, test account, profile, budget (via the custom profile) | VERIFIED | `frontend/chat.js`, `chat.html`, `workflow.js`; Jira Studio `requirements.html` | |
+| Browser selection | MISSING | | |
+| Android device selection | VERIFIED | `android-workspace.js` | |
+| Requirements, Jira / Confluence, review, approval, traceability, write-back, audit, reports, history | VERIFIED | `requirements.html` views: overview, import, confluence, analysis, builder, reviews, execution, traceability, writeback, audit, reports, history, agents, integrations, explorer | |
+| Live execution, live browser frames, agent activity (real events) | VERIFIED | `execution.js`; `GET /api/runs/{id}/live`, `/events`, `/agents` | |
+| Dependency visualisation | PARTIAL | Prerequisite graph API (`bridge` graph with cycles) | No graph view (3 mentions in `requirements.js`). |
+| Run comparison | PARTIAL | "Compared with the last run" (`chat.js`, change detection) | Only the previous run. |
+| Budget: estimate, remaining, warnings | PARTIAL | See §2.10 | |
+| Security and privacy settings | VERIFIED | `privacy.py`, privacy panel in `chat.html` | |
+| UI quality checks (alignment, console errors) | PARTIAL | `tests/test_frontend_ux.py`, `test_results_layout.py`, previous smoke runs | No full visual audit in this phase. |
+
+### 2.13 Security and privacy (request §17)
+
+| Area | Status | Evidence |
+|---|---|---|
+| Credentials never stored or logged; per-run only | VERIFIED | `RunRequest` (api_key and passwords per run); `safety.clean_env`; `secret_store.py` (DPAPI on Windows, chmod 600 elsewhere) |
+| SSRF: metadata always blocked; private networks blocked for public targets | VERIFIED | `safety.py` `_is_private_ip`, `_is_metadata_address`; `target_check.py` |
+| CSRF / DNS rebinding on the Studio | VERIFIED | `server.local_only`: host allowlist, plus the `X-Agentic-QA` header on every write |
+| Path traversal, link files | VERIFIED | `finalization.private_file`, `_path_is_linked` checks |
+| SQL injection | VERIFIED | Parameterised SQLite; `pg_tenancy` literal fix (previous pass) |
+| Prompt injection | VERIFIED | `llm/prompts/untrusted.txt` added to every request; oracle proposals need acceptance |
+| Payment, delete and logout gates | VERIFIED | `actions.py` `blocked_reason`; conftest `_payment_target` |
+| Generated script execution | VERIFIED | Generated pytest runs in the run folder with a cleaned environment |
+| Setup agent shell | Accepted risk | `agents/setup_agent.py` `_run` and `_start_server` use `shell=True`. The commands come from the operator (`START_CMD`, `--start-cmd`) or fixed detected commands (`npm install`, …); the Studio cannot send one (`RunRequest` has no command field). The risk is the project's **own** install scripts, which run unsandboxed (docstring: "Only use repos you trust"). Proposal: container sandbox (§5, needs approval). |
+
+---
+
+## 3. Local fixtures (request §20)
+
+| Requested fixture | Existing | Proposal |
+|---|---|---|
+| E-commerce | `order_shop.py` (full lifecycle, planted bugs), `classic_shop.py`, `demo_store.py`, `big_store.py` (2,000 products) | Extend OrderShop for payment cancel / timeout, stock, partial refund, JS checkout. |
+| HR management | Live OrangeHRM acceptance (opt-in); `admin_portal.py` (admin controls) | Extend AdminPortal with records, roles and statuses. |
+| Banking-style (synthetic) | None | New small fixture: accounts, transfer arithmetic, statements (planted calculation bug). |
+| SaaS dashboard | `admin_portal.py` | Extend. |
+| Authentication | Login in every shop fixture | Extend DemoStore: logout, session expiry, remember me, lockout, reset with a local mailbox. |
+| REST API | `tests/test_api_testing.py` local server | Add idempotency and a webhook receiver. |
+| Responsive, accessibility | None dedicated | One fixture with planted overflow, focus traps, contrast and label defects. |
+| Multi-role | DemoStore roles | Reuse. |
+| Payment sandbox simulation | OrderShop sandbox | Reuse. |
+| Non-shop domain | `travel_site.py` (flight booking) | Reuse. |
+
+---
+
+## 4. Design review of P1–P4 (needs your approval before implementation)
+
+### P1 — Dependency-aware parallel agent stages
+
+**Correction to the earlier proposal (D4).** The true data dependencies of the web graph are:
+
+```
+setup → discovery ─┬─ change_detection → test_design → review_gate → script_generator → execution → …
+                   └─ visual_check ──────────────────────────────────────┘ (join before report)
+```
+
+- `test_design` needs `changes` (incremental mode), so it must follow `change_detection`.
+- `visual_check` writes only `visual`. It can run in parallel with change detection and test design, and must join before `report` (the report shows it), not before scripts.
+
+**Design.**
+1. Add a reducer for `log` in `QAState`: `Annotated[list, merge_log]`. It appends only the entries that are new to a branch, so the agents' existing `log + [...]` return style keeps working without double entries.
+2. Fan out `visual_check` from `discovery`, and join it at `report` with a LangGraph join (`add_edge([a, b], "report")`).
+3. Worker limit: visual check uses its own browser, so the combined browsers are capped (`QPILOT_STAGE_PARALLEL=1` to enable; default off = today's sequential graph).
+
+**Benefit:** the visual check (often minutes on large sites) leaves the critical path.
+**Risk:** low to medium. The change is confined to `graph.py` and `state.py`. Each agent's code is unchanged.
+**Fallback:** the flag off gives exactly today's graph.
+**Tests:** graph-shape tests, a log-reducer unit test, and a real fixture run comparing outputs with the flag on and off.
+
+### P2 — Streaming generation and execution
+
+- **Today:** `script_generator` writes every script, then `executor` runs one pytest-xdist session.
+- **Design:** a bounded work queue (reuse `swarm_queue.py`: leases, idempotency keys, a durable SQLite in the run folder).
+  - Test design emits cases.
+  - The script generator validates each script (the existing syntax / AST checks and `assert_strength`) and enqueues it.
+  - A pool of executor workers runs ready scripts in batches.
+  - Failure analysis consumes results as they arrive.
+- **Backpressure:** the queue size cap pauses generation.
+- **Resume:** done keys are skipped.
+- **Determinism:** each result records the script hash.
+
+**Risk:** **high**. It replaces the single pytest session that the conftest sandbox, xdist groups, budgets and metrics all rely on.
+**Recommendation:** do P1, P3 and P4 first. Then decide on P2 with measurements of where run time is actually spent (`scheduling.record_phase` already records it).
+
+### P3 — Account-isolated parallel workflows
+
+- **Today:** one test account, so cart and order tests are serialised (`xdist_group("cart")`). This is correct.
+- **Design:**
+  - An `AccountPool`: a SQLite lease table in the run folder. It is fed by `TEST_ACCOUNTS`, extended with a `pool` role.
+  - Each xdist worker leases one account at session start (`worker_id → account`) and logs in into its own context and `storage_state`.
+  - The cart group becomes `cart-<account>`.
+  - With N accounts, up to N cart workers run; with one account, today's serial group is used.
+  - Leases are released at teardown and expire if a worker crashes.
+  - Accounts are never created automatically. Passwords stay redacted (`safety.py` already redacts `TEST_ACCOUNTS`).
+
+**Risk:** medium. It touches the conftest login fixture and the xdist grouping.
+**Tests:** a fixture with 3 accounts and 6 cart tests must give no cross-cart contamination, and every lease must be released.
+
+### P4 — Dependency-aware execution for every strategy
+
+- **Today:** requirement cases have a persistent prerequisite graph with cycle detection and Blocked propagation (`atlassian/prerequisites.py`, `bridge.collect`). Prerequisite steps are **inlined** into the dependant, so each test stays isolated.
+- **Design:**
+  - Reuse `prerequisites.cycles` / `closure` as a general DAG utility.
+  - Add an optional `depends_on` to the test cases of the **autonomous** suite. Example: login → product → cart, where a dependant is skipped as "Blocked by prerequisite" when its prerequisite failed in the same run.
+  - Apply the existing `collect` rule to all results (`metrics.py`).
+  - Selective rerun: `recheck` of a case also reruns its failed prerequisites.
+  - Approval boundaries stay: a prerequisite that is not approved is listed as skipped, never run (as `closure` does today).
+
+**Risk:** low.
+
+---
+
+## 5. Prioritised roadmap
+
+**Wave 0 — confirmed defects (isolated).**
+- D1: real LCP and CLS.
+- D2: run-time Jira writes become proposals (after Q2).
+- D3: per your answer to Q3.
+
+**Wave 1 — backward-compatible functional gaps, each its own validated phase and commit.**
+
+| # | Phase | Main files (reused) | Verification |
+|---|---|---|---|
+| W1 | Browser choice: `BROWSER` = chromium / firefox / webkit / chrome / msedge for generated tests; Studio select; browser shown in results | `templates/conftest.py` launch; `RunRequest`; `chat.js` | Chromium real. Firefox and WebKit only if they can be installed here; otherwise reported as not verified. |
+| W2 | Viewports: desktop / laptop / tablet / phone and landscape, plus custom; the existing overflow / cut-off checks per viewport | `discovery.py` phone pass generalised | Planted responsive-defect fixture page |
+| W3 | Accessibility: keyboard focus order, visible focus, keyboard trap, heading order, contrast, labels; automated vs manual-review separated | New `a11y_checks.py` (in-page JS) or vendored axe-core (Q4) | Planted a11y fixture |
+| W4 | Performance: Navigation Timing, LCP, CLS, slow and failed requests, thresholds; labelled "lab" | `discovery.py`, `portfolio_capture.py` | Fixture with a planted slow resource and layout shift |
+| W5 | Network: offline and slow-network (CDP), interrupted request and recovery, on staging or fixtures only | `browser_controls.py`, `env_controls.py` | Fixture |
+| W6 | Dialogs, upload journey, drag and drop, hover | `script_generator` | Fixture pages |
+| W7 | Auth: logout + protected page after logout, session expiry, remember me, lockout (local fixture only), reset through a local mailbox fixture | `script_generator._journey_test`, `auth.py` | DemoStore extended |
+| W8 | E-commerce: payment cancel / timeout / retry, COD, JS / API checkout duplicate check, partial cancel and refund, exchange, stock decrease and restore, variant price, comparison, persistence after re-login | `order_journey.py`, `tests/order_shop.py` | Planted defects on OrderShop |
+| W9 | API: idempotency, webhook receiver, header assertions, systematic 401 / 403 checks, boundary inputs from schema, UI↔API consistency | `api_testing.py` | Local API fixture |
+| W10 | Test-design techniques labelled: boundary, equivalence class, state transitions (order statuses), decision tables from declared rules | `test_design.py`, `testdata.py` | Unit tests plus fixture |
+| W11 | Per-run budget: max tokens, retries, pre-run cost **range** estimate, live remaining and warning in the Studio; backend-enforced | `profiles.KEYS`, `llm/__init__.py`, `cost.py`, `chat.js` | Mocked AI |
+| W12 | Reports and CI: PDF via Playwright, Teams webhook and SMTP e-mail (opt-in, no secrets logged), GitLab CI and Jenkinsfile templates | `integrations.py`, `main.py` | Mock servers |
+| W13 | New fixtures: banking-style (synthetic), dependency-graph view in the Studio | `tests/`, `requirements.js` | Real browser |
+
+**Wave 2 — architecture, after your approval of §4:** P1 → P4 → P3 → (measure) → P2.
+
+**Proposals only (external infrastructure):**
+- container sandbox for the setup agent;
+- hosted SSO;
+- multi-user web Studio;
+- hosted browser and device farms;
+- real-device and macOS validation.
+
+---
+
+## 6. Decisions needed from you
+
+| Question | Recommendation |
+|---|---|
+| **Q1.** Approve the corrected P1 design, P4 and P3 (in that order)? P2 waits for measurements. | Approve P1, P4, P3. |
+| **Q2.** D2: make the run-time Jira issue creation propose-only, going through the existing approval queue? This changes behaviour for anyone who set `JIRA_PROJECT`. | Yes. It matches your rule. |
+| **Q3.** D3: remove `VISUAL_AUTO_APPROVE`, or keep it with a named approver recorded in the audit log? | Keep, but require a named approver. |
+| **Q4.** Accessibility engine: vendor **axe-core** (MPL-2.0, one JS file, an established WCAG rule set), or Qpilot's own smaller checks (no dependency, fewer rules)? | axe-core for the rule checks, plus own keyboard and focus checks. |
+| **Q5.** Firefox and WebKit verification: may I try to install them in this container (`playwright install firefox webkit`, about 200 MB from Playwright's CDN)? If the network blocks it, they are reported as not verified. | Yes. |
+
+## 7. What is not claimed
+
+- No live site, real device, macOS, Windows, real AI, live Jira or Confluence, or real payment was used for this audit.
+- "VERIFIED" means local automated tests or fixtures.
+- Qpilot does not test every application completely. Coverage depends on credentials, authorization, requirements and a suitable test environment, and the reports show discovered, tested, deferred, blocked and skipped separately.

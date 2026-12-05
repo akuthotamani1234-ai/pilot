@@ -2,6 +2,8 @@
 
 **Status: proposal, awaiting approval. Nothing in this document is implemented** beyond what "Current architecture" describes.
 
+**Correction (5 December 2026):** P1 below is unsafe as written. `test_design` reads `change_detection`'s output, and parallel branches need a merge rule for `log`. The corrected design is in [FEATURE_GAP_AUDIT.md §4](FEATURE_GAP_AUDIT.md).
+
 ## Current architecture (verified in the source, 3 December 2026)
 
 **Lead orchestration.** `backend/graph.py` `build_graph` is a LangGraph state machine. The agents run in a fixed order with conditional edges:
