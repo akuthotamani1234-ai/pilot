@@ -442,14 +442,29 @@ def control_cases(p: dict) -> list[dict]:
                         "expected": "The page clears the box or says the file type is not allowed",
                         "selector": i["selector"], "accept": i.get("accept") or ""})
     drags, drops = p.get("draggables") or [], p.get("droppables") or []
-    src = next((d for d in drags if d.get("selector")), None)
-    dst = next((d for d in drops if d.get("selector") and src and d["selector"] != src["selector"]), None) \
-        or next((d for d in drags[1:] if d.get("selector") and src and d["selector"] != src["selector"]), None)
+    # (R2) a list of 3+ draggable items side by side is sortable: the first one dragged onto the last reorders it
+    lists = list(dict.fromkeys(d.get("group") for d in drags if d.get("group") and (d.get("siblings") or 0) >= 3))
+    for g in lists[:2]:
+        first = next(d for d in drags if d.get("group") == g)
+        out.append({"id": key("reorder", label(first)), "kind": "drag_reorder", "type": "positive", "priority": "medium",
+                    "title": f"Dragging '{label(first)}' to the end of its list reorders it", "test_data": "",
+                    "steps": [f"Open {page}", f"Drag '{label(first)}' onto the last item of its list"],
+                    "expected": "The order changes; every item is still in the list exactly once",
+                    "selector": first["selector"], "group": g})
+    in_list = {d.get("selector") for d in drags if d.get("group") in lists}
+    src = next((d for d in drags if d.get("selector") and (d["selector"] not in in_list or drops)), None)
+    dst = next((d for d in drops if d.get("selector") and src and d["selector"] != src["selector"]
+                and d["selector"] != src.get("group")), None) \
+        or next((d for d in drags[1:] if d.get("selector") and src and d["selector"] != src["selector"]
+                 and d["selector"] not in in_list), None)
     if src and dst:
+        dropzone = dst in drops
         out.append({"id": key("drag", label(src)), "kind": "drag", "type": "positive", "priority": "medium",
                     "title": f"'{label(src)}' can be dragged onto '{label(dst)}'", "test_data": "",
                     "steps": [f"Open {page}", f"Drag '{label(src)}' onto '{label(dst)}'"],
-                    "expected": "The item moves (the page changes)", "selector": src["selector"], "target": dst["selector"]})
+                    "expected": ("The item lands in the drop area and is not lost" if dropzone
+                                 else "The item moves (the page changes) and is not lost"),
+                    "selector": src["selector"], "target": dst["selector"], "dropzone": dropzone})
     for h in [h for h in p.get("hovers") or [] if h.get("selector")][:4]:
         name = (h.get("name") or label(h))[:40]  # (its steady words: the cart menu '2 ITEMS - $59.00' -> 'ITEMS')
         out.append({"id": key("hover", name), "kind": "hover", "type": "positive", "priority": "low",
@@ -937,7 +952,8 @@ CHECK_FEATURE = {"search_finds_item": "Search", "search_no_results": "Search", "
                  "quantity_plus_minus": "Quantity", "buttons_click": "Buttons (click only)"}
 KIND_FEATURE = {"dropdown": "Dropdown", "radio": "Choices (radio buttons)", "checkbox": "Checkbox", "tabs": "Tabs",
                 "opens": "Opens a list / panel", "modal": "Popup", "dialog": "Alert box", "sort": "Table sorting",
-                "next": "Pagination", "hover": "Menu", "drag": "Drag and drop", "slider": "Slider",
+                "next": "Pagination", "hover": "Menu", "drag": "Drag and drop", "drag_reorder": "Drag and drop",
+                "slider": "Slider",
                 "upload": "File upload", "upload_wrong_type": "File upload", "dialog_cancel": "Alert box",
                 "login_wrong": "Login", "login_ok": "Login"}
 

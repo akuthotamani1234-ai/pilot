@@ -314,6 +314,13 @@ files are not allowed - a wrong-type file that must be refused. A wrong file kep
 sure?" (seen while exploring) is clicked and the question answered **Cancel**: the page must stay as it was. The
 uploaded files are tiny built-in samples (a 1×1 PNG, a one-page PDF, a text line).
 
+### Drag and drop
+An item that can be dragged (`draggable`, or the markers drag libraries use) is dragged onto a drop area seen on the
+page: the item must **land there** and must **not vanish**. A list of three or more draggable items is treated as
+sortable: its first item is dragged onto the last, and the order must change with **every item still there exactly
+once** (none lost, none duplicated). HTML5 drag events are used first; when nothing moved, a slow pointer drag in
+small steps follows, as libraries that follow the pointer need. Nothing is sent: only the page itself changes.
+
 ### Authentication checks (opt-in)
 `AUTH_CHECKS=true`, after the crawler signed in with the test account, checks - each in its own fresh browser, never
 the crawler's session: **logout** (the protected page must ask to sign in again), a **dropped session** (cookies and

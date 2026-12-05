@@ -580,9 +580,13 @@ EXTRACT_JS = r"""
     }))).slice(0, 150);
 
   // drag and drop: things that can be dragged, and places to drop them
-  const draggables = [...document.querySelectorAll('[draggable=true]')].filter(visible).slice(0, 10)
-    .map(e => ({ text: nameOf(e), selector: sel(e) }));
-  const droppables = [...document.querySelectorAll('[ondrop], [id*=drop i], [class*=drop i]')]
+  // (R2: also the markers drag libraries use; each item's list - its parent - so a sortable list can be reordered)
+  const DRAG = '[draggable=true], [aria-grabbed], [data-draggable], [data-sortable-item], .draggable, .sortable-item';
+  const draggables = [...document.querySelectorAll(DRAG)].filter(visible).slice(0, 10)
+    .map(e => ({ text: nameOf(e), selector: sel(e),
+                 group: e.parentElement && e.parentElement !== document.body ? sel(e.parentElement) : '',
+                 siblings: e.parentElement ? [...e.parentElement.children].filter(c => c.matches(DRAG) && visible(c)).length : 0 }));
+  const droppables = [...document.querySelectorAll('[ondrop], [id*=drop i], [class*=drop i], [aria-dropeffect], [data-droppable]')]
     .filter(e => visible(e) && !e.matches('select, [class*=dropdown i], [id*=dropdown i]')).slice(0, 5)
     .map(e => ({ text: nameOf(e), selector: sel(e) }));
   // hover menus: a menu item whose sub-menu is hidden until you point at it

@@ -447,8 +447,42 @@ def _hover_test(cid, title, c):
 
 
 def _drag_test(cid, title, c):
-    return _changes_test(cid, title, c, [f"    el.drag_to(page.locator({c['target']!r}).first, timeout=10000)"],
-                         "Dragging it changed nothing on the page")
+    """R2: the page must change, the dragged item must still be on the page, and a drop area must receive it."""
+    lines = _changes_test(cid, title, c, [
+        f"    target = page.locator({c['target']!r}).first",
+        "    name = _qa_item_name(el)",
+        "    target_before = target.inner_text()",
+        "    _qa_drag(page, el, target, lambda: page.locator('body').inner_text() != before)"],
+        "Dragging it changed nothing on the page")
+    check = ["    now = page.locator('body').inner_text()",
+             "    if name:",
+             "        assert name in now, f'The dragged item {name!r} vanished from the page'"]
+    if c.get("dropzone"):
+        check += ["    landed = target.evaluate('(t, n) => (t.innerText || \"\").includes(n)', name) if name else False",
+                  "    assert landed or target.inner_text() != target_before, \\",
+                  "        f'The item {name!r} was dragged onto the drop area, but the drop area did not receive it'"]
+    at = next(i for i, ln in enumerate(lines) if ln.startswith("    assert page.locator('body').inner_text() != before"))
+    return lines[:at + 1] + check + lines[at + 1:]
+
+
+def _drag_reorder_test(cid, title, c):
+    """R2: a sortable list - the first item dragged onto the last: the order changes, nothing lost or duplicated."""
+    return _head(cid, title, "console_errors") + [
+        "    errors_before = len(console_errors)",
+        f"    box = page.locator({c['group']!r}).first",
+        "    expect(box, 'the list should be visible').to_be_visible()",
+        "    items = lambda: box.evaluate(QA_LIST_ITEMS_JS)",
+        "    before = items()",
+        "    assert len(before) >= 3, f'The list shows {len(before)} item(s) - while exploring it had 3 or more'",
+        "    kids = box.locator(':scope > *')",
+        "    first = kids.filter(has_text=before[0]).first",
+        "    last = kids.filter(has_text=before[-1]).last",
+        "    _qa_drag(page, first, last, lambda: items() != before)",
+        "    after = items()",
+        "    assert sorted(after) == sorted(before), \\",
+        "        f'Reordering lost or duplicated items: before {before}, after {after}'",
+        "    assert after != before, 'Dragging the first item onto the last did not change the order'",
+    ] + _no_new_errors("It")
 
 
 def _slider_test(cid: str, title: str, c: dict) -> list[str]:
@@ -641,7 +675,8 @@ def _login_ok_test(cid: str, title: str, c: dict) -> list[str]:
 CONTROL_TESTS = {"dropdown": _dropdown_test, "radio": _radio_test, "checkbox": _checkbox_test,
                  "textbox": _textbox_test, "opens": _opens_test,
                  "tabs": _tabs_test, "modal": _modal_test, "dialog": _dialog_test, "sort": _sort_test,
-                 "next": _next_test, "hover": _hover_test, "drag": _drag_test, "slider": _slider_test,
+                 "next": _next_test, "hover": _hover_test, "drag": _drag_test, "drag_reorder": _drag_reorder_test,
+                 "slider": _slider_test,
                  "upload": _upload_test, "upload_wrong_type": _upload_wrong_type_test,
                  "dialog_cancel": _dialog_cancel_test, "login_wrong": _login_wrong_test, "login_ok": _login_ok_test,
                  "table_search": _table_search_test, "page_size": _page_size_test, "download": _download_test}
@@ -1822,6 +1857,37 @@ def _inconclusive(reason):
     """The expected result could not be established: reported as INCONCLUSIVE with the reason - never as passed,
     never as a website bug."""
     print(f'[qa-inconclusive] {reason}')
+
+
+# drag and drop (R2): Playwright's drag (HTML5 drag events in every engine), then - when nothing moved - a slow pointer
+# drag in small steps, as drag libraries that follow the pointer (not HTML5 events) need
+QA_LIST_ITEMS_JS = (
+    "el => { const M = '[draggable=true], [aria-grabbed], [data-draggable], [data-sortable-item], .draggable, "
+    ".sortable-item'; let kids = [...el.children].filter(c => c.matches(M)); if (!kids.length) kids = [...el.children]; "
+    "return kids.filter(c => c.offsetParent !== null).map(c => (c.innerText || '').trim()); }")
+
+
+def _qa_item_name(el):
+    try:
+        return (el.inner_text() or "").strip().splitlines()[0][:60]
+    except Exception:
+        return ""
+
+
+def _qa_drag(page, src, dst, moved):
+    src.drag_to(dst, timeout=10000)
+    page.wait_for_timeout(600)
+    if moved():
+        return
+    a, b = src.bounding_box(), dst.bounding_box()
+    if not a or not b:
+        return
+    page.mouse.move(a['x'] + a['width'] / 2, a['y'] + a['height'] / 2)
+    page.mouse.down()
+    page.mouse.move(a['x'] + a['width'] / 2 + 5, a['y'] + a['height'] / 2 + 5, steps=3)
+    page.mouse.move(b['x'] + b['width'] / 2, b['y'] + b['height'] / 2 + 2, steps=15)
+    page.mouse.up()
+    page.wait_for_timeout(600)
 
 
 # a page saying a chosen file is of the wrong type (W6)
