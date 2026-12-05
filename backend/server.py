@@ -608,8 +608,12 @@ def _live_cost(d: Path | None) -> dict:
                 calls.append(json.loads(line))
             except ValueError:
                 pass
-    return {"calls": len(calls), "tokens": sum(c["tokens_in"] + c["tokens_out"] for c in calls),
-            "cost_usd": round(sum(c["cost_usd"] for c in calls), 6)}
+    out = {"calls": len(calls), "tokens": sum(c["tokens_in"] + c["tokens_out"] for c in calls),
+           "cost_usd": round(sum(c["cost_usd"] for c in calls), 6)}
+    if d is not None and not _run_path_is_linked(RUNS, d / "ai_limits.json"):
+        from .cost import live_limits  # (W11: what is left of the run's AI caps, and a warning near them)
+        out.update(live_limits(d, out["cost_usd"]))
+    return out
 
 
 def _read_jsonl(path: Path) -> list[dict]:
@@ -3472,17 +3476,29 @@ class ProfileBody(BaseModel):
     profile: Literal["quick", "standard", "thorough", "large", "custom"] = "standard"
     custom_limits: dict[str, Any] | None = None
     target_type: Literal["web", "android", "api", "ios"] = "web"
+    provider: str | None = Field(default=None, max_length=40)  # (W11: the AI the run would use, for its estimate)
+    model: str | None = Field(default=None, max_length=120)
 
 
 @app.post("/api/profiles/resolve")
 def resolve_profile(body: ProfileBody):
     """The preview of a run's limits: requested, effective (after the installation's hard caps) and why - the very
-    resolver the run uses (backend/profiles.py). Nothing secret: limits only."""
-    from . import profiles
+    resolver the run uses (backend/profiles.py) - and (W11) the run's likely AI use as a range. Nothing secret."""
+    from . import cost, profiles
+    from .config import resolved_model, settings
     try:
-        return profiles.resolve(body.profile, body.custom_limits, body.target_type)
+        out = profiles.resolve(body.profile, body.custom_limits, body.target_type)
     except ValueError as error:
         raise HTTPException(400, str(error)) from error
+    eff = out.get("effective") or {}
+    provider = body.provider or settings.llm_provider
+    out["ai_estimate"] = cost.estimate_range(
+        test_cases=int(eff.get("max_test_cases") or settings.max_test_cases), provider=provider,
+        model=body.model or resolved_model(provider, None), budget_usd=eff.get("llm_budget_usd"),
+        token_budget=settings.llm_max_tokens_run or None)
+    out["ai_caps"] = {"budget_usd": eff.get("llm_budget_usd"), "token_budget": settings.llm_max_tokens_run or None,
+                      "retry_cap": settings.llm_max_retries_run or None}
+    return out
 
 
 @app.get("/api/browsers")

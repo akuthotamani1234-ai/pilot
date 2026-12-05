@@ -496,6 +496,12 @@ Every AI call is logged with its tokens (`runs/<run>/llm_usage.jsonl`); `cost.js
   of this installation. Both are enforced before each call, across parallel runs. A call whose worker crashed stays
   charged at its upper estimate. The ledger is `RUNS_DIR/.ai_coordination.sqlite`: a different `RUNS_DIR` starts a new
   ledger from $0. These are Qpilot's estimates, never your provider's bill: check the provider's usage page too.
+- **Per-run caps (W11):** `LLM_MAX_TOKENS_RUN` (tokens used or reserved - it also caps a model whose price is
+  unknown) and `LLM_MAX_RETRIES_RUN` (busy / timed-out retries in all). Both are enforced in the same shared ledger,
+  so parallel workers cannot together pass them; when a cap is reached the run continues with its built-in rules.
+- **Before the run** the Studio's limits preview shows the likely AI use as a **range** (calls, tokens, cost): from
+  clip the high end. It is an estimate, not a quote. **During the run** the AI cost box shows what is left of each cap
+  and warns at 80 %. `cost.json` keeps measured (provider-reported) and estimated usage apart.
 
 ## 8. Safety rules
 - Only test sites you own or may test (confirmed before every test). Only the website's own host is opened

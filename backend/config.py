@@ -93,6 +93,11 @@ class Settings:
     trace_failures: bool = os.getenv("TRACE_FAILURES", "true").lower() != "false"
     test_retries: int = int(os.getenv("TEST_RETRIES", "0"))        # optional re-runs of failed tests (0 = once only)
     llm_budget_usd: float = float(os.getenv("LLM_BUDGET_USD", "2"))  # AI cost limit per run; then built-in rules
+    # (W11) per-run caps the coordinator enforces next to the cost budget (0 = no cap): the AI tokens one run may
+    # use or reserve (input + reserved output - also for a model without a known price), and the retries of busy /
+    # timed-out AI calls one run may make in all
+    llm_max_tokens_run: int = int(os.getenv("LLM_MAX_TOKENS_RUN", "0"))
+    llm_max_retries_run: int = int(os.getenv("LLM_MAX_RETRIES_RUN", "0"))
     headless: bool = os.getenv("HEADLESS", "true").lower() != "false"
     # the browser and screen size the generated tests run in (backend/browsers.py): chromium | firefox | webkit | chrome |
     # msedge; desktop | tablet | mobile | WIDTHxHEIGHT. WebKit is Playwright's WebKit build, not Safari.

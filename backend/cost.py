@@ -98,6 +98,57 @@ def set_run_dir(run_dir: Path, resume: bool = False) -> None:
     _calls.clear()
     if resume:
         _calls.extend(read_usage(run_dir))
+    write_limits(run_dir)
+
+
+WARN_AT = 0.8  # (W11) the Studio warns when 80 % of a cap is used or held
+
+
+def write_limits(run_dir) -> None:
+    """ai_limits.json: this run's AI caps (cost budget, token cap, retry cap) - the Studio shows what is left of each
+    while the run goes (server._live_cost). Limits only: nothing secret."""
+    from .finalization import write_text_unless_linked
+    try:
+        write_text_unless_linked(Path(run_dir), "ai_limits.json", json.dumps({
+            "budget_usd": settings.llm_budget_usd or None, "token_budget": settings.llm_max_tokens_run or None,
+            "retry_cap": settings.llm_max_retries_run or None, "provider": settings.llm_provider}))
+    except OSError:
+        pass
+
+
+def live_limits(run_dir, spent_usd: float) -> dict:
+    """What is left of this run's caps, from the coordinator (reservations in flight count) - and a warning at
+    WARN_AT. {} when the run recorded no limits."""
+    path = Path(run_dir) / "ai_limits.json"
+    try:
+        lim = json.loads(path.read_text(encoding="utf-8")) if path.is_file() and not path.is_symlink() else {}
+    except (OSError, ValueError):
+        return {}
+    if not lim or lim.get("provider") in (None, "none"):
+        return {}
+    from .llm import coordination
+    try:
+        u = coordination.usage(Path(run_dir).name, lim.get("budget_usd"), lim.get("token_budget"), lim.get("retry_cap"))
+    except Exception:  # (the live view never fails on it)
+        return {}
+    out, warn = {}, []
+    if lim.get("budget_usd"):
+        used = max(spent_usd, u["estimated_cost_usd"])
+        out.update(budget_usd=lim["budget_usd"], budget_remaining_usd=round(max(0.0, lim["budget_usd"] - used), 6))
+        if used >= WARN_AT * lim["budget_usd"]:
+            warn.append(f"{used / lim['budget_usd']:.0%} of the AI budget (${lim['budget_usd']:g}) is used")
+    if lim.get("token_budget"):
+        out.update(token_budget=lim["token_budget"], tokens_remaining=u["tokens_remaining"])
+        if u["tokens_used_or_held"] >= WARN_AT * lim["token_budget"]:
+            warn.append(f"{u['tokens_used_or_held'] / lim['token_budget']:.0%} of the AI token cap "
+                        f"({lim['token_budget']}) is used or reserved")
+    if lim.get("retry_cap"):
+        out.update(retry_cap=lim["retry_cap"], retries_remaining=u["retries_remaining"])
+        if u["retries"] >= WARN_AT * lim["retry_cap"]:
+            warn.append(f"{u['retries']} of the {lim['retry_cap']} AI retries are used")
+    if warn:
+        out["warning"] = "; ".join(warn) + " - when a cap is reached the run continues with its built-in rules"
+    return out
 
 
 def _usage_file(run_dir: Path) -> Path | None:
@@ -239,7 +290,9 @@ def write_report(run_dir: Path, cases: list[dict], results: list[dict] | None) -
                           + report["note"])
     try:  # (the cross-process coordinator's view of this run: reservations, retries, rate limits, budget left)
         from .llm import coordination
-        report["coordination"] = coordination.usage(Path(run_dir).name, config.llm_budget_usd or None)
+        report["coordination"] = coordination.usage(Path(run_dir).name, config.llm_budget_usd or None,
+                                                    getattr(config, "llm_max_tokens_run", 0) or None,
+                                                    getattr(config, "llm_max_retries_run", 0) or None)
     except Exception as error:  # (the report never fails on it)
         report["coordination"] = {"error": type(error).__name__}
     from .finalization import folder_is_linked
@@ -251,3 +304,69 @@ def write_report(run_dir: Path, cases: list[dict], results: list[dict] | None) -
 
 def fmt_usd(x: float) -> str:
     return "$0.00" if not x else (f"${x:.4f}" if x < 0.01 else f"${x:.2f}")
+
+
+# ---------------------------------------------------------------- (W11) a cost RANGE before the run starts
+# Without history: per test case 0.05 - 0.8 AI calls, per call 2,000 - 25,000 input and 300 - 2,500 output tokens.
+# These are Qpilot's assumptions (a run with few AI steps / one that designs, writes and heals with AI), not a quote.
+ASSUMED = {"calls_per_case": (0.05, 0.8), "in_per_call": (2000, 25000), "out_per_call": (300, 2500)}
+
+
+def _history(runs_dir: Path, limit: int = 50) -> list[dict]:
+    out = []
+    try:
+        files = sorted(Path(runs_dir).glob("*/cost.json"), key=lambda f: f.stat().st_mtime, reverse=True)[:200]
+    except OSError:
+        return []
+    for f in files:
+        if f.is_symlink():
+            continue
+        try:
+            d = json.loads(f.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if (d.get("calls") or 0) > 0 and (d.get("test_cases") or 0) > 0 and d.get("tokens_in"):
+            out.append({"calls_per_case": d["calls"] / d["test_cases"], "in_per_call": d["tokens_in"] / d["calls"],
+                        "out_per_call": (d.get("tokens_out") or 0) / d["calls"]})
+        if len(out) >= limit:
+            break
+    return out
+
+
+def estimate_range(*, test_cases: int, provider: str | None = None, model: str | None = None,
+                   budget_usd: float | None = None, token_budget: int | None = None,
+                   runs_dir: Path | None = None) -> dict:
+    """The likely AI use of a run of up to `test_cases` cases: calls, tokens and cost as a LOW - HIGH range, from this
+    installation's earlier runs (>= 3 with AI use) or else from stated assumptions. The caps clip the high end: the
+    run never spends more than its budget / token cap (it continues with built-in rules)."""
+    provider = provider or settings.llm_provider
+    if provider in (None, "", "none"):
+        return {"ai": False, "note": "AI is off: built-in rules only, no AI cost."}
+    hist = _history(Path(runs_dir or settings.runs_dir))
+    if len(hist) >= 3:
+        rng = {k: (min(h[k] for h in hist), max(h[k] for h in hist)) for k in ASSUMED}
+        basis = f"the AI use of this installation's last {len(hist)} runs with AI (per test case and per call)"
+    else:
+        rng, basis = ASSUMED, "Qpilot's assumptions (fewer than 3 earlier runs with AI use to learn from)"
+    n = max(1, int(test_cases or 0))
+    calls = (max(1, round(n * rng["calls_per_case"][0])), max(1, round(n * rng["calls_per_case"][1])))
+    tin = (round(calls[0] * rng["in_per_call"][0]), round(calls[1] * rng["in_per_call"][1]))
+    tout = (round(calls[0] * rng["out_per_call"][0]), round(calls[1] * rng["out_per_call"][1]))
+    out = {"ai": True, "provider": provider, "model": model or settings.llm_model or "", "basis": basis,
+           "calls": list(calls), "input_tokens": list(tin), "output_tokens": list(tout),
+           "note": "An estimate range before the run - not a quote and not the provider's invoice."}
+    if token_budget and tin[1] + tout[1] > token_budget:
+        out["token_cap_limits"] = f"the high end is above the token cap ({token_budget}): the run stops using AI there"
+    if pricing(provider, model) == "unknown":
+        out["cost_usd"] = None
+        out["pricing"] = "unknown: no list price of this model is known, so its cost cannot be estimated"
+        return out
+    p_in, p_out = price(provider, model)
+    cost_lo = (tin[0] * p_in + tout[0] * p_out) / 1_000_000
+    cost_hi = (tin[1] * p_in + tout[1] * p_out) / 1_000_000
+    if budget_usd and cost_hi > budget_usd:
+        out["budget_limits"] = f"the high end is above the AI budget (${budget_usd:g}): the run stops using AI there"
+        cost_hi = budget_usd
+        cost_lo = min(cost_lo, budget_usd)
+    out["cost_usd"] = [round(cost_lo, 4), round(cost_hi, 4)]
+    return out

@@ -499,7 +499,8 @@ def ask_llm(prompt: str, system: str = "", temperature: float = 0.2,
                     schema_args["timeout_s"] = min(settings.llm_timeout, remaining)
                 text, t_in, t_out = _coordinated_ask(prompt, system, temperature, images or [], schema_args,
                                                      budget=settings.llm_budget_usd or None, deadline=deadline,
-                                                     retries=attempt)
+                                                     retries=attempt,
+                                                     token_budget=getattr(settings, "llm_max_tokens_run", 0) or None)
             measured = bool(t_in)
             if not t_in:  # provider sent no usage numbers -> estimate (~4 characters per token)
                 t_in, t_out = (len(system) + len(prompt)) // 4, len(text) // 4
@@ -526,6 +527,14 @@ def ask_llm(prompt: str, system: str = "", temperature: float = 0.2,
             retry_allowed = (attempt + 1 < attempts and wait <= 60 and not runctl.stopping()
                              and (deadline is None or time.monotonic() + wait < deadline))
             retryable = (busy and diagnostics.get("classification") != "quota") or (timed_out and attempt == 0)
+            retry_cap = getattr(settings, "llm_max_retries_run", 0)
+            if retry_allowed and retryable and retry_cap:  # (W11: the run's retries in all, across its processes)
+                from . import coordination
+                execution = coordination.execution_id()
+                if execution and coordination.retries_used(execution) >= retry_cap:
+                    retry_allowed = False
+                    print(f"  [llm] no retry: this run's {retry_cap} AI retries are used up (LLM_MAX_RETRIES_RUN)",
+                          flush=True)
             if not (retry_allowed and retryable):
                 if log and diagnostics:
                     log.emit(str(e), "blocked", provider=settings.llm_provider, diagnostics=diagnostics)
@@ -549,7 +558,7 @@ def ask_llm(prompt: str, system: str = "", temperature: float = 0.2,
 
 def _coordinated_ask(prompt: str, system: str, temperature: float, images, schema_args: dict, *, config=None,
                      budget: float | None = None, deadline: float | None = None, retries: int = 0,
-                     execution: str | None = None):
+                     execution: str | None = None, token_budget: int | None = None):
     """_ask_once through the cross-process coordinator (llm/coordination.py): a slot of this CREDENTIAL, the run's
     budget admitted by reservation before sending, the reported (measured) or estimated usage recorded after."""
     from .. import cost, runctl
@@ -572,7 +581,7 @@ def _coordinated_ask(prompt: str, system: str, temperature: float, images, schem
                                max_in_flight=int(os.getenv("QPILOT_AI_MAX_IN_FLIGHT_PER_CREDENTIAL")
                                                  or config.llm_max_in_flight),
                                ttl_s=float(timeout) + 60, deadline=deadline, retries=retries,
-                               stopping=runctl.stopping) as result:
+                               stopping=runctl.stopping, token_budget=token_budget) as result:
             try:
                 text, t_in, t_out = _ask_once(prompt, system, temperature, images or [], **explicit, **schema_args)
             except LLMError as error:

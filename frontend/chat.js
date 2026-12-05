@@ -820,6 +820,7 @@
       renderMobileTodo(result.stages || {});
       $("costNow").textContent = usd((result.cost || {}).cost_usd);
       $("costCalls").textContent = `${(result.cost || {}).calls || 0} AI calls`;
+      showAiLimits(result.cost);
       since = result.next;
       psince = result.pnext || psince;
       (result.live_pages || []).forEach((page) => {
@@ -1264,6 +1265,37 @@
     }
     return { profile, custom_limits: custom };
   }
+  // (W11) the run's likely AI use before it starts: a range, its basis, and which cap would stop it
+  function aiEstimateText(est, caps) {
+    if (!est) return "";
+    if (!est.ai) return " " + est.note;
+    const range = (a) => a[0] === a[1] ? String(a[0]) : a[0] + "–" + a[1];
+    const money = est.cost_usd ? "$" + est.cost_usd[0].toFixed(2) + "–$" + est.cost_usd[1].toFixed(2) : "cost unknown (" + est.pricing + ")";
+    const capBits = [];
+    if (caps && caps.token_budget) capBits.push("token cap " + caps.token_budget);
+    if (caps && caps.retry_cap) capBits.push("retry cap " + caps.retry_cap);
+    return " AI estimate before the run: " + money + ", " + range(est.calls) + " AI calls, " +
+      range([est.input_tokens[0] + est.output_tokens[0], est.input_tokens[1] + est.output_tokens[1]]) + " tokens - from " + est.basis + "." +
+      (est.budget_limits ? " Note: " + est.budget_limits + "." : "") + (est.token_cap_limits ? " Note: " + est.token_cap_limits + "." : "") +
+      (capBits.length ? " Caps: " + capBits.join(", ") + "." : "") + " " + est.note;
+  }
+
+  // (W11) live: what is left of the run's AI caps, and a warning near them
+  function aiLimitsText(c) {
+    const bits = [];
+    if (c.budget_usd) bits.push(usd(c.budget_remaining_usd) + " of $" + c.budget_usd + " budget left");
+    if (c.token_budget) bits.push(c.tokens_remaining + " of " + c.token_budget + " tokens left");
+    if (c.retry_cap) bits.push(c.retries_remaining + " of " + c.retry_cap + " retries left");
+    return bits.join(" · ");
+  }
+  function showAiLimits(c) {
+    const box = $("costLimits");
+    if (!box) return;
+    const text = aiLimitsText(c || {});
+    box.textContent = text + (c && c.warning ? (text ? " — " : "") + "⚠ " + c.warning : "");
+    box.classList.toggle("warn", !!(c && c.warning));
+  }
+
   let previewSeq = 0;
   async function updateProfilePreview() {
     const box = $("aiProfilePreview");
@@ -1271,7 +1303,8 @@
     const seq = ++previewSeq;
     try {
       const res = await fetch("/api/profiles/resolve", { method: "POST", headers: { "Content-Type": "application/json", "X-Agentic-QA": "1" },
-        body: JSON.stringify({ ...profileRequest(), target_type: "web" }) });
+        body: JSON.stringify({ ...profileRequest(), target_type: "web", provider: chosen || null,
+                               model: ($("aiModel") && $("aiModel").value) || null }) });
       const r = await res.json();
       if (seq !== previewSeq) return;  // (only the newest answer is drawn)
       if (!res.ok) { box.textContent = (r && r.detail) || "The limits could not be resolved."; return; }
@@ -1281,7 +1314,7 @@
         e.max_test_cases + " test cases, " + e.run_time_limit_min + " min run time, AI budget $" + e.llm_budget_usd +
         (e.continuation_rounds ? ", " + e.continuation_rounds + " coverage-continuation round(s)" : "") + "." +
         ((cut) => cut.length ? " Limited: " + cut.map((x) => x.key.replace(/_/g, " ") + " " + x.requested + " → " + x.effective + " (" + x.why + ")").join("; ") + "." : "")(
-          r.limits.filter((x) => x.requested !== x.effective));
+          r.limits.filter((x) => x.requested !== x.effective)) + aiEstimateText(r.ai_estimate, r.ai_caps);
     } catch (e) { if (seq === previewSeq) box.textContent = "The limits could not be previewed (the Studio may be offline)."; }
   }
 
@@ -1718,6 +1751,7 @@
     const c = d.cost || {};
     $("costNow").textContent = usd(c.cost_usd);
     $("costCalls").textContent = `${c.calls || 0} AI calls · ${c.tokens || 0} tokens`;
+    showAiLimits(c);
 
     // AI timeouts / failures -> one friendly warning, updated as they happen
     const warn = (d.lines || []).filter((l) => /LLM failed|did not answer in time|AI advice skipped|explanation skipped/.test(l)).length;

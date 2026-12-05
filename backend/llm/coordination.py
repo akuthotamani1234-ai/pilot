@@ -18,7 +18,10 @@ step) shared by the processes of one installation:
               estimate (input + every reserved output token) stays charged. A worker that releases late still records
               the usage the provider reported, which then replaces the estimate.
   usage()     per run: requests, measured vs estimated tokens, estimated cost, unknown-priced requests, retries,
-              rate-limit events, budget consumed / remaining. Estimates are Qpilot's, never the provider's invoice.
+              rate-limit events, budget consumed / remaining, and (W11) the token cap / retry cap left.
+  token cap   (W11) LLM_MAX_TOKENS_RUN: like the budget, by reservation in the same transaction - the run's tokens
+              used or held + this request's input and reserved output must fit; it also caps a model whose price
+              is unknown (whose cost cannot be budgeted). Estimates are Qpilot's, never the provider's invoice.
 """
 from __future__ import annotations
 
@@ -41,6 +44,22 @@ CREATE TABLE IF NOT EXISTS ai_requests (
 CREATE INDEX IF NOT EXISTS ai_requests_active ON ai_requests (credential, state);
 CREATE INDEX IF NOT EXISTS ai_requests_exec ON ai_requests (execution);
 """
+
+
+# tokens used (finished: reported or estimated) or held (in flight / expired: input + every reserved output token)
+RUN_TOKENS_SQL = ("SELECT COALESCE(SUM(CASE WHEN state = 'done' AND in_tokens IS NOT NULL THEN in_tokens + "
+                  "COALESCE(out_tokens, 0) ELSE est_in + reserved_out END), 0) FROM ai_requests WHERE execution = ? "
+                  "AND state IN ('active', 'done', 'expired')")
+
+
+def retries_used(execution: str) -> int:
+    """The retries this run has made (a request that was a retry of an earlier attempt counts once)."""
+    db = _connect()
+    try:
+        return db.execute("SELECT COUNT(*) FROM ai_requests WHERE execution = ? AND retries > 0",
+                          (execution,)).fetchone()[0]
+    finally:
+        db.close()
 
 
 class AdmissionRefused(Exception):
@@ -117,9 +136,9 @@ def _expire(db, now: float) -> int:
 
 def reserve(*, provider: str, model: str, credential: str, execution: str, est_in: int, reserved_out: int,
             est_cost: float | None, budget_usd: float | None, max_in_flight: int, ttl_s: float,
-            deadline: float | None = None, stopping=lambda: False) -> str:
-    """A reservation id once a slot is free and the budget admits the request; raises AdmissionRefused (budget) or
-    TimeoutError (no slot before the deadline)."""
+            deadline: float | None = None, stopping=lambda: False, token_budget: int | None = None) -> str:
+    """A reservation id once a slot is free and the budget admits the request; raises AdmissionRefused (budget or the
+    run's token cap) or TimeoutError (no slot before the deadline)."""
     rid = uuid.uuid4().hex
     db = _connect()
     try:
@@ -139,6 +158,13 @@ def reserve(*, provider: str, model: str, credential: str, execution: str, est_i
                         raise AdmissionRefused(
                             f"AI budget of ${budget_usd:g} for this run cannot take another request (used or reserved "
                             f"${spent:.4f}, this one ~${est_cost:.4f})")
+                if token_budget:  # (W11: the run's token cap - counted even when the model's price is unknown)
+                    tokens = db.execute(RUN_TOKENS_SQL, (execution,)).fetchone()[0]
+                    if tokens + est_in + reserved_out > token_budget:
+                        db.execute("COMMIT")
+                        raise AdmissionRefused(
+                            f"AI token cap of {token_budget} for this run cannot take another request (used or "
+                            f"reserved {tokens}, this one up to {est_in + reserved_out}) - LLM_MAX_TOKENS_RUN")
                 cap = credential_budget()
                 if cap:  # the KEY's total across every run of this installation (e.g. a prepaid $5 balance)
                     if est_cost is None:
@@ -201,7 +227,8 @@ def slot(**kw):
                 rate_limited=bool(result.get("rate_limited")))
 
 
-def usage(execution: str, budget_usd: float | None = None) -> dict:
+def usage(execution: str, budget_usd: float | None = None, token_budget: int | None = None,
+          retry_cap: int | None = None) -> dict:
     db = _connect()
     try:
         rows = [dict(r) for r in db.execute("SELECT * FROM ai_requests WHERE execution = ?", (execution,))]
@@ -217,9 +244,19 @@ def usage(execution: str, budget_usd: float | None = None) -> dict:
            "estimated_requests": sum(1 for r in done if not r["measured"]),
            "input_tokens": sum(r["in_tokens"] or 0 for r in done), "output_tokens": sum(r["out_tokens"] or 0 for r in done),
            "unknown_price_requests": sum(1 for r in rows if not r["priced"]),
-           "estimated_cost_usd": round(cost, 6), "expired_estimate_usd": round(held, 6), "retries": sum(r["retries"] for r in rows),
+           "estimated_cost_usd": round(cost, 6), "expired_estimate_usd": round(held, 6),
+           # (each attempt is its own row: a row with retries=k is the k-th retry - counted once, not k times)
+           "retries": sum(1 for r in rows if r["retries"]),
+           "tokens_used_or_held": sum((r["in_tokens"] + (r["out_tokens"] or 0)) if r["state"] == "done"
+                                      and r["in_tokens"] is not None else r["est_in"] + r["reserved_out"]
+                                      for r in rows if r["state"] in ("active", "done", "expired")),
            "rate_limit_events": sum(r["rate_limited"] for r in rows),
            "note": "Qpilot's estimate from list prices and reported usage - not the provider's invoice."}
     if budget_usd:
         out.update(budget_usd=budget_usd, budget_remaining_usd=round(max(0.0, budget_usd - cost), 6))
+    if token_budget:
+        out.update(token_budget=token_budget,
+                   tokens_remaining=max(0, token_budget - out["tokens_used_or_held"]))
+    if retry_cap:
+        out.update(retry_cap=retry_cap, retries_remaining=max(0, retry_cap - out["retries"]))
     return out
