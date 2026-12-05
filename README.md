@@ -291,6 +291,13 @@ page's first data request (fetch / XHR) fails - and that a reload recovers. A pa
 or throws uncaught errors is a finding (crawl issues + `network.json`). Only page loads happen (nothing is clicked or
 sent); the delays and failures are made inside the test browser, and the checks never run on production.
 
+### Upload and confirmation-dialog checks
+A file box that says which types it takes (`accept=".png,image/*"`) gets a file of an allowed type, and - when text
+files are not allowed - a wrong-type file that must be refused. A wrong file kept without a word is reported as
+*inconclusive* (the site may check only when the form is sent), never as a pass. A safe control that asks "Are you
+sure?" (seen while exploring) is clicked and the question answered **Cancel**: the page must stay as it was. The
+uploaded files are tiny built-in samples (a 1×1 PNG, a one-page PDF, a text line).
+
 ### Accessibility checks
 While exploring, the first `A11Y_MAX_PAGES` pages (default 25) are checked with **axe-core 4.14.1** (bundled in
 `backend/vendor/axe-core`, MPL-2.0, its SHA-256 checked before every use) for the WCAG 2.0/2.1/2.2 A and AA rules,

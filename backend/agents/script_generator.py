@@ -468,10 +468,56 @@ def _slider_test(cid: str, title: str, c: dict) -> list[str]:
 def _upload_test(cid: str, title: str, c: dict) -> list[str]:
     return _head(cid, title) + [
         f"    box = page.locator({c['selector']!r}).first",
-        "    box.set_input_files({'name': 'agentic-qa-test.txt', 'mimeType': 'text/plain', 'buffer': b'Agentic QA test file'})",
+        "    pick = _qa_upload_file(box.get_attribute('accept') or '')  # (a file of a type the box itself lists)",
+        "    box.set_input_files({'name': pick['name'], 'mimeType': pick['mimeType'], 'buffer': pick['buffer']})",
         "    names = box.evaluate('el => [...el.files].map(f => f.name)')",
-        "    assert names == ['agentic-qa-test.txt'], f'The file was not accepted (box has: {names})'",
+        "    assert names == [pick['name']], f'The file was not accepted (box has: {names})'",
         "    # (the file is never sent: nothing is submitted)",
+        "",
+    ]
+
+
+def _upload_wrong_type_test(cid: str, title: str, c: dict) -> list[str]:
+    return _head(cid, title) + [
+        f"    box = page.locator({c['selector']!r}).first",
+        "    before = page.locator('body').inner_text()",
+        "    box.set_input_files({'name': 'agentic-qa-wrong-type.exe', 'mimeType': 'application/x-msdownload',",
+        "                         'buffer': b'MZ agentic qa test - not a program'})",
+        "    page.wait_for_timeout(700)",
+        "    kept = box.evaluate('el => [...el.files].map(f => f.name)')",
+        "    said = page.locator('body').inner_text()",
+        "    told = (said != before and re.search(QA_WRONG_TYPE_RX, said)) or page.locator(",
+        "        '[role=alert]:visible, [aria-invalid=true]').count() or box.evaluate('el => !el.validity.valid')",
+        "    if kept and not told:",
+        "        _inconclusive('The box kept a file type its own list does not take (' + (box.get_attribute('accept') or '')",
+        "                      + ') and the page said nothing - it may check only when the form is sent (not sent here)')",
+        "        return",
+        "    assert not kept or told, 'The box kept the wrong file type without a word'",
+        "",
+    ]
+
+
+def _dialog_cancel_test(cid: str, title: str, c: dict) -> list[str]:
+    return _head(cid, title) + [
+        "    seen = []",
+        "",
+        "    def on_dialog(d):",
+        "        seen.append((d.type, d.message))",
+        "        d.dismiss()  # (Cancel)",
+        "",
+        "    page.on('dialog', on_dialog)",
+        "    before, url = page.locator('body').inner_text(), page.url",
+        "    page.wait_for_timeout(1000)",
+        "    if page.locator('body').inner_text() != before:  # (the page changes by itself: Cancel can't be judged)",
+        "        _inconclusive('The page changes by itself (a clock, a ticker), so the effect of Cancel cannot be told')",
+        "        return",
+        f"    page.locator({c['selector']!r}).first.click(timeout=5000)",
+        "    page.wait_for_timeout(1500)",
+        "    assert seen, 'No confirm box appeared'",
+        "    assert seen[0][0] == 'confirm', f'A {seen[0][0]} box appeared - while exploring it was a confirm box'",
+        "    after = page.locator('body').inner_text()",
+        "    assert page.url == url, f'Cancel was pressed, but the page went to {page.url}'",
+        "    assert after == before, 'Cancel was pressed, but the page changed anyway (the action ran without a yes)'",
         "",
     ]
 
@@ -596,7 +642,8 @@ CONTROL_TESTS = {"dropdown": _dropdown_test, "radio": _radio_test, "checkbox": _
                  "textbox": _textbox_test, "opens": _opens_test,
                  "tabs": _tabs_test, "modal": _modal_test, "dialog": _dialog_test, "sort": _sort_test,
                  "next": _next_test, "hover": _hover_test, "drag": _drag_test, "slider": _slider_test,
-                 "upload": _upload_test, "login_wrong": _login_wrong_test, "login_ok": _login_ok_test,
+                 "upload": _upload_test, "upload_wrong_type": _upload_wrong_type_test,
+                 "dialog_cancel": _dialog_cancel_test, "login_wrong": _login_wrong_test, "login_ok": _login_ok_test,
                  "table_search": _table_search_test, "page_size": _page_size_test, "download": _download_test}
 
 # the helpers of the stronger checks (Step 6), in every steps module
@@ -1775,6 +1822,32 @@ def _inconclusive(reason):
     """The expected result could not be established: reported as INCONCLUSIVE with the reason - never as passed,
     never as a website bug."""
     print(f'[qa-inconclusive] {reason}')
+
+
+# a page saying a chosen file is of the wrong type (W6)
+QA_WRONG_TYPE_RX = (r"(?i)not (allowed|supported|accepted|permitted)|invalid (file|type|format)|wrong (file )?type|"
+                    r"only .{0,40}(files?|images?|pdfs?|documents?) (are )?(allowed|accepted)|unsupported|file type")
+_QA_PNG = bytes.fromhex("89504e470d0a1a0a0000000d4948445200000001000000010806000000"
+                        "1f15c4890000000d49444154789c6360000002000154a24f5d0000000049454e44ae426082")
+_QA_PDF = b"%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n"
+
+
+def _qa_upload_file(accept):
+    """A small file of a type the box's own accept list takes (a real PNG for images, a PDF for .pdf, ...)."""
+    tokens = [t.strip().lower() for t in (accept or "").split(",") if t.strip()]
+    if not tokens or any(t in ("*", "*/*", ".txt", "text/*", "text/plain") for t in tokens):
+        return {'name': 'agentic-qa-test.txt', 'mimeType': 'text/plain', 'buffer': b'Agentic QA test file'}
+    for t in tokens:
+        if t in (".png", "image/png", "image/*") or t.startswith("image/"):
+            return {'name': 'agentic-qa-test.png', 'mimeType': 'image/png', 'buffer': _QA_PNG}
+        if t in (".pdf", "application/pdf"):
+            return {'name': 'agentic-qa-test.pdf', 'mimeType': 'application/pdf', 'buffer': _QA_PDF}
+        if t in (".csv", "text/csv"):
+            return {'name': 'agentic-qa-test.csv', 'mimeType': 'text/csv', 'buffer': b'name,value\nqa,1\n'}
+        if t in (".json", "application/json"):
+            return {'name': 'agentic-qa-test.json', 'mimeType': 'application/json', 'buffer': b'{"qa": 1}'}
+    ext = next((t for t in tokens if t.startswith(".")), ".bin")  # (another type: its name, small content)
+    return {'name': 'agentic-qa-test' + ext, 'mimeType': 'application/octet-stream', 'buffer': b'Agentic QA test'}
 
 
 def _norm(text):

@@ -370,6 +370,13 @@ def control_cases(p: dict) -> list[dict]:
                                                                f"('{(beh.get(b['selector']) or {}).get('message', '')[:60]}')"
                                                                if (beh.get(b["selector"]) or {}).get("message") else ""),
                     "selector": b["selector"], "said": (beh.get(b["selector"]) or {}).get("message") or ""})
+    for b in [b for b in controls if ((beh.get(b["selector"]) or {}).get("message") or "").startswith("confirm: ")][:4]:
+        # (W6: exploring saw this control ask a yes / no question - pressing Cancel must leave the page as it was)
+        out.append({"id": key("alert_cancel", label(b)), "kind": "dialog_cancel", "type": "negative",
+                    "priority": "medium", "title": f"Cancel on the question of '{label(b)}' changes nothing",
+                    "test_data": "", "steps": [f"Open {page}", f"Click '{label(b)}'", "Press Cancel"],
+                    "expected": "The question box appears; after Cancel the page and its address are unchanged",
+                    "selector": b["selector"], "said": beh[b["selector"]]["message"]})
     for b in [b for b in controls if b.get("kind") == "sort"][:6]:  # (a bug often hides in the 4th column: Score)
         out.append({"id": key("sort", label(b)), "kind": "sort", "type": "positive", "priority": "medium",
                     "title": f"Clicking the '{label(b)}' column sorts the table", "test_data": "",
@@ -425,7 +432,15 @@ def control_cases(p: dict) -> list[dict]:
         out.append({"id": key("upload", name), "kind": "upload", "type": "positive", "priority": "medium",
                     "title": f"'{name}' accepts a file", "test_data": "agentic-qa-test.txt (small text file)",
                     "steps": [f"Open {page}", f"Choose a small text file in '{name}' (it is not sent)"],
-                    "expected": "The file is accepted by the box", "selector": i["selector"]})
+                    "expected": "The file is accepted by the box", "selector": i["selector"],
+                    "accept": i.get("accept") or ""})
+        if _accept_excludes_text(i.get("accept") or ""):  # (W6: the box names the file types it takes)
+            out.append({"id": key("upload_type", name), "kind": "upload_wrong_type", "type": "negative",
+                        "priority": "medium", "title": f"'{name}' refuses a file type it does not take",
+                        "test_data": f"agentic-qa-wrong-type.exe (its list: {i.get('accept')})",
+                        "steps": [f"Open {page}", f"Choose a .exe file in '{name}' (it is not sent)"],
+                        "expected": "The page clears the box or says the file type is not allowed",
+                        "selector": i["selector"], "accept": i.get("accept") or ""})
     drags, drops = p.get("draggables") or [], p.get("droppables") or []
     src = next((d for d in drags if d.get("selector")), None)
     dst = next((d for d in drops if d.get("selector") and src and d["selector"] != src["selector"]), None) \
@@ -909,12 +924,20 @@ def _short(p: dict) -> str:
     return p["title"].split(" | ")[0].split(" – ")[0].split(" - ")[0].strip()[:40]
 
 
+def _accept_excludes_text(accept: str) -> bool:
+    """A file box whose accept list (e.g. 'image/*,.pdf') does not take a plain text / .exe file."""
+    tokens = [t.strip().lower() for t in accept.split(",") if t.strip()]
+    return bool(tokens) and not any(t in ("*", "*/*", ".txt", ".exe", "text/*", "text/plain", "application/*",
+                                          "application/octet-stream") for t in tokens)
+
+
 CHECK_FEATURE = {"search_finds_item": "Search", "search_no_results": "Search", "add_to_cart": "Add to cart",
                  "quantity_plus_minus": "Quantity", "buttons_click": "Buttons (click only)"}
 KIND_FEATURE = {"dropdown": "Dropdown", "radio": "Choices (radio buttons)", "checkbox": "Checkbox", "tabs": "Tabs",
                 "opens": "Opens a list / panel", "modal": "Popup", "dialog": "Alert box", "sort": "Table sorting",
                 "next": "Pagination", "hover": "Menu", "drag": "Drag and drop", "slider": "Slider",
-                "upload": "File upload", "login_wrong": "Login", "login_ok": "Login"}
+                "upload": "File upload", "upload_wrong_type": "File upload", "dialog_cancel": "Alert box",
+                "login_wrong": "Login", "login_ok": "Login"}
 
 
 def _check_feature(s: dict) -> str:

@@ -619,6 +619,7 @@ EXTRACT_JS = r"""
   const inputs = deepAll('input, textarea, select')
     .filter(i => !['hidden', 'submit', 'button'].includes(i.type)).filter(visible).slice(0, 60).map(i => ({ ...shadowOf(i),
       tag: i.tagName.toLowerCase(), type: i.type || '', name: i.name || '', id: i.id || '',
+      accept: i.type === 'file' ? (i.getAttribute('accept') || '').slice(0, 200) : '',
       selector: sel(i), label: labelFor(i).slice(0, 80), accname: accName(i), role: roleOf(i),
       required: reqOf(i), placeholder: i.placeholder || '', autocomplete: i.getAttribute('autocomplete') || '',
       min: i.getAttribute('min'), max: i.getAttribute('max'),
