@@ -240,6 +240,19 @@ class Settings:
     # Slack: one message when a run finds an application defect at or above SLACK_MIN_SEVERITY (or is 'Not Ready')
     slack_webhook_url: str = os.getenv("SLACK_WEBHOOK_URL", "")
     slack_min_severity: str = os.getenv("SLACK_MIN_SEVERITY", "high").lower()
+    # (W12) Microsoft Teams: the same message to an incoming-webhook URL (https; its own TEAMS_MIN_SEVERITY)
+    teams_webhook_url: str = os.getenv("TEAMS_WEBHOOK_URL", "")
+    teams_min_severity: str = os.getenv("TEAMS_MIN_SEVERITY", os.getenv("SLACK_MIN_SEVERITY", "high")).lower()
+    # (W12) e-mail through YOUR SMTP server: TLS required (STARTTLS, or SMTPS on port 465) except to this PC
+    smtp_host: str = os.getenv("SMTP_HOST", "")
+    smtp_port: int = int(os.getenv("SMTP_PORT", "587"))
+    smtp_user: str = os.getenv("SMTP_USER", "")
+    smtp_password: str = os.getenv("SMTP_PASSWORD", "")
+    smtp_from: str = os.getenv("SMTP_FROM", "")
+    notify_email_to: str = os.getenv("NOTIFY_EMAIL_TO", "")            # comma-separated
+    email_min_severity: str = os.getenv("EMAIL_MIN_SEVERITY", os.getenv("SLACK_MIN_SEVERITY", "high")).lower()
+    # (W12) report.pdf next to report.html at the end of a run (Chromium's print to PDF; nothing is fetched)
+    report_pdf: bool = os.getenv("REPORT_PDF", "false").lower() == "true"
     # Jira: one issue per application defect at or above JIRA_MIN_SEVERITY (steps, expected / actual, screenshot)
     jira_url: str = os.getenv("JIRA_URL", "").rstrip("/")    # https://your-company.atlassian.net
     jira_email: str = os.getenv("JIRA_EMAIL", "")

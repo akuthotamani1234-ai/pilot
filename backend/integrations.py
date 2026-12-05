@@ -7,6 +7,9 @@
          to reproduce, expected / actual, the failure class, the next action, the screenshot (path + SHA-256). NOTHING
          is written to Jira by a run: each proposal waits in the write-back approval queue (atlassian/writeback.py) for
          a named reviewer. A problem already proposed or reported is not proposed again (baseline/<site>/jira.json).
+  Teams  TEAMS_WEBHOOK_URL (W12): the same message as Slack, as a Teams incoming-webhook card (TEAMS_MIN_SEVERITY).
+  E-mail SMTP_HOST + SMTP_FROM + NOTIFY_EMAIL_TO (W12): the same message as plain text through your SMTP server, with
+         TLS (STARTTLS, or SMTPS on 465) - a server on this PC only may go without. The password is never logged.
 Only APPLICATION DEFECTS are proposed / sent - never a test-script / automation problem, an inconclusive result or a visual
 change. Whatever happens (no network, a wrong token), the run is not affected: the outcome is in integrations.json.
 
@@ -73,10 +76,10 @@ def _title(f: dict) -> str:
 
 # ------------------------------------------------------------------ Slack
 
-def slack_message(state: QAState, found: list[dict]) -> str:
+def slack_message(state: QAState, found: list[dict], minimum: str | None = None) -> str:
     run_dir = Path(state["run_dir"])
     lines = [f"*Qpilot* tested {state.get('url')}: *{state.get('verdict')}*",
-             f"{len(found)} application defect(s) at or above '{settings.slack_min_severity}'"]
+             f"{len(found)} application defect(s) at or above '{minimum or settings.slack_min_severity}'"]
     for f in found[:5]:
         lines.append(f"• [{f.get('severity')}] {_title(f)} - {f.get('page_url') or ''}")
     if len(found) > 5:
@@ -99,6 +102,87 @@ def send_slack(state: QAState, failures: list[dict]) -> dict:
     if r.status_code >= 300:
         return {"sent": False, "why": f"Slack answered HTTP {r.status_code}: {redact(r.text[:150])}"}
     return {"sent": True, "defects": len(found)}
+
+
+# ------------------------------------------------------------------ Teams and e-mail (W12)
+
+def _worth_sending(state: QAState, failures: list[dict], minimum: str) -> list[dict] | None:
+    """The defects to tell about, or None when there is nothing to tell (the same rule as Slack)."""
+    found = defects(failures, minimum)
+    return found if found or state.get("verdict") == "Not Ready" else None
+
+
+def teams_card(state: QAState, found: list[dict]) -> dict:
+    """A Teams incoming-webhook message (MessageCard: accepted by Teams and by Power Automate workflows)."""
+    text = slack_message(state, found, settings.teams_min_severity).replace("*", "**")
+    return {"@type": "MessageCard", "@context": "https://schema.org/extensions",
+            "summary": f"Qpilot: {state.get('verdict')}", "themeColor": "D13438" if found else "FFB900",
+            "title": f"Qpilot: {state.get('verdict')}", "text": text.replace("\n", "<br>")}
+
+
+def send_teams(state: QAState, failures: list[dict]) -> dict:
+    found = _worth_sending(state, failures, settings.teams_min_severity)
+    if found is None:
+        return {"sent": False, "why": f"no application defect at or above '{settings.teams_min_severity}'"}
+    if not _url_ok(settings.teams_webhook_url):
+        return {"sent": False, "why": "TEAMS_WEBHOOK_URL must start with https://"}
+    r = requests.post(settings.teams_webhook_url, json=teams_card(state, found), timeout=20)
+    if r.status_code >= 300:
+        return {"sent": False, "why": f"Teams answered HTTP {r.status_code}: {redact(r.text[:150])}"}
+    return {"sent": True, "defects": len(found)}
+
+
+def _local_host(host: str) -> bool:
+    return host in ("127.0.0.1", "localhost", "::1")
+
+
+def email_message(state: QAState, found: list[dict]):
+    from email.message import EmailMessage
+    msg = EmailMessage()
+    msg["Subject"] = f"Qpilot: {state.get('verdict')} - {urlparse(state.get('url') or '').hostname or 'a website'}"
+    msg["From"] = settings.smtp_from
+    msg["To"] = ", ".join(a.strip() for a in settings.notify_email_to.split(",") if a.strip())
+    msg.set_content(slack_message(state, found, settings.email_min_severity).replace("*", "") +
+                    "\n\n(Sent by Qpilot. Nothing in this message is a password or key.)")
+    return msg
+
+
+def send_email(state: QAState, failures: list[dict]) -> dict:
+    import smtplib
+    import ssl
+    found = _worth_sending(state, failures, settings.email_min_severity)
+    if found is None:
+        return {"sent": False, "why": f"no application defect at or above '{settings.email_min_severity}'"}
+    host, port = settings.smtp_host.strip(), settings.smtp_port
+    to = [a.strip() for a in settings.notify_email_to.split(",") if a.strip()]
+    if not (host and settings.smtp_from and to):
+        return {"sent": False, "why": "SMTP_HOST, SMTP_FROM and NOTIFY_EMAIL_TO are all needed"}
+    if any(not re.fullmatch(r"[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+", a) for a in to + [settings.smtp_from]):
+        return {"sent": False, "why": "NOTIFY_EMAIL_TO / SMTP_FROM must be plain e-mail addresses"}
+    msg = email_message(state, found)
+    context = ssl.create_default_context()
+    try:
+        if port == 465:
+            server = smtplib.SMTP_SSL(host, port, timeout=20, context=context)
+        else:
+            server = smtplib.SMTP(host, port, timeout=20)
+        with server:
+            server.ehlo()
+            if port != 465:
+                if server.has_extn("starttls"):
+                    server.starttls(context=context)
+                    server.ehlo()
+                elif not _local_host(host):  # (never a password or a report over plain text to another machine)
+                    return {"sent": False, "why": f"{host} offers no STARTTLS: not sent without encryption"}
+            if settings.smtp_user:
+                if not (port == 465 or server.sock.__class__.__name__ == "SSLSocket" or _local_host(host)):
+                    return {"sent": False, "why": "not signing in without encryption"}
+                server.login(settings.smtp_user, settings.smtp_password)
+            server.send_message(msg)
+    except (OSError, smtplib.SMTPException) as e:
+        detail = redact(str(e).replace(settings.smtp_password, "***") if settings.smtp_password else str(e))
+        return {"sent": False, "why": f"{type(e).__name__}: {detail[:150]}"}
+    return {"sent": True, "defects": len(found), "to": len(to)}
 
 
 # ------------------------------------------------------------------ Jira
@@ -206,18 +290,26 @@ def create_jira_issues(state: QAState, failures: list[dict], db_path=None) -> di
 def configured() -> dict:
     from .privacy import runtime_mode
     if runtime_mode() == "local":
-        return {"slack": False, "jira": False}
-    return {"slack": bool(settings.slack_webhook_url),
+        return {"slack": False, "teams": False, "email": False, "jira": False}
+    return {"slack": bool(settings.slack_webhook_url), "teams": bool(settings.teams_webhook_url),
+            "email": bool(settings.smtp_host and settings.notify_email_to),
             "jira": all((settings.jira_url, settings.jira_email, settings.jira_api_token, settings.jira_project))}
 
 
 def integrations_agent(state: QAState) -> QAState:
+    pdf_note = []
+    if settings.report_pdf:  # (W12: a local file - not an integration; also in local privacy mode)
+        from .report_pdf import export
+        got = export(Path(state["run_dir"]))
+        pdf_note = [f"PDF report: {got['path']}" if got.get("ok") else f"PDF report not written: {got['why']}"]
+        print(f"  [report] {pdf_note[0]}", flush=True)
     on = configured()
     if not any(on.values()):
-        return {"log": state.get("log", [])}
+        return {"log": state.get("log", []) + pdf_note}
     failures = state.get("failures", [])
     out = {}
-    for name, send in (("slack", send_slack), ("jira", create_jira_issues)):
+    for name, send in (("slack", send_slack), ("teams", send_teams), ("email", send_email),
+                       ("jira", create_jira_issues)):
         if not on[name]:
             continue
         try:
@@ -227,9 +319,10 @@ def integrations_agent(state: QAState) -> QAState:
     from .finalization import write_text_unless_linked
     write_text_unless_linked(Path(state["run_dir"]), "integrations.json", json.dumps(out, indent=1))
     notes = []
-    if "slack" in out:
-        notes.append("Slack: message sent" if out["slack"].get("sent") else
-                     f"Slack: not sent ({out['slack'].get('why') or out['slack'].get('error')})")
+    for name, label in (("slack", "Slack"), ("teams", "Teams"), ("email", "E-mail")):
+        if name in out:
+            notes.append(f"{label}: message sent" if out[name].get("sent") else
+                         f"{label}: not sent ({out[name].get('why') or out[name].get('error')})")
     if "jira" in out:
         j = out["jira"]
         notes.append(f"Jira: {len(j.get('proposed', []))} defect proposal(s) waiting for approval (nothing sent)"
@@ -239,4 +332,4 @@ def integrations_agent(state: QAState) -> QAState:
                      + (f" - {j['error']}" if j.get("error") else "") + (f" - {j['why']}" if j.get("why") else ""))
     for n in notes:
         print(f"  [integrations] {n}", flush=True)
-    return {"log": state.get("log", []) + notes}
+    return {"log": state.get("log", []) + pdf_note + notes}

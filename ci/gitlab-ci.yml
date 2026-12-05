@@ -1,0 +1,43 @@
+# Qpilot in GitLab CI (W12 template) - copy to .gitlab-ci.yml in your project, or `include:` it.
+#
+# Set up once (Settings -> CI/CD -> Variables; mark the keys and passwords "Masked" and "Protected"):
+#   QA_URL                     the website to test (a staging copy for anything that writes)
+#   LLM_PROVIDER / LLM_MODEL   optional (default none = built-in rules only, no AI cost)
+#   OPENAI_API_KEY ...         optional, masked
+#   TEST_USERNAME / TEST_PASSWORD   optional test account, masked
+#   SLACK_WEBHOOK_URL / TEAMS_WEBHOOK_URL   optional, masked
+# The job fails when the verdict is 'Not Ready' or 'Insufficient Evidence' (main.py --exit-code). The report, the
+# Excel test cases and the evidence are kept as job artifacts for 14 days. No secret is written into this file.
+
+qpilot:
+  image: mcr.microsoft.com/playwright/python:v1.64.0-noble
+  stage: test
+  timeout: 2h
+  rules:
+    - if: '$QA_URL == null || $QA_URL == ""'
+      when: never
+    - if: '$CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "trigger"'
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+  variables:
+    HEADLESS: "true"
+    PYTHONUTF8: "1"
+  cache:
+    key: qpilot-baseline
+    paths:
+      - baseline/
+  script:
+    - python -m pip install -r requirements.txt
+    - python -m playwright install chromium
+    - python main.py "$QA_URL" --no-open --exit-code
+  artifacts:
+    when: always
+    expire_in: 14 days
+    paths:
+      - runs/*/report.html
+      - runs/*/summary.json
+      - runs/*/failures.json
+      - runs/*/visual.json
+      - runs/*/test_cases.xlsx
+      - runs/*/screenshots/
+      - runs/*/failure_screenshots/
+      - runs/*/visual/

@@ -23,9 +23,10 @@ REDACTED = "[REDACTED]"
 # environment variables whose values are secrets (never printed, never given to generated tests or started apps)
 SECRET_ENV = ("TEST_PASSWORD", "OPENAI_API_KEY", "GEMINI_API_KEY", "ANTHROPIC_API_KEY", "GITHUB_TOKEN",
               "SLACK_WEBHOOK_URL", "JIRA_API_TOKEN", "JIRA_READ_API_TOKEN", "CONFLUENCE_API_TOKEN", "WEBHOOK_TOKEN",
-              "TEST_TOTP_SECRET")
+              "TEST_TOTP_SECRET", "TEAMS_WEBHOOK_URL", "SMTP_PASSWORD", "API_WEBHOOK_SECRET")
 API_KEY_ENV = ("OPENAI_API_KEY", "GEMINI_API_KEY", "ANTHROPIC_API_KEY", "GITHUB_TOKEN", "SLACK_WEBHOOK_URL",
-               "JIRA_API_TOKEN", "JIRA_READ_API_TOKEN", "CONFLUENCE_API_TOKEN", "WEBHOOK_TOKEN", "TEST_TOTP_SECRET")
+               "JIRA_API_TOKEN", "JIRA_READ_API_TOKEN", "CONFLUENCE_API_TOKEN", "WEBHOOK_TOKEN", "TEST_TOTP_SECRET",
+               "TEAMS_WEBHOOK_URL", "SMTP_PASSWORD", "API_WEBHOOK_SECRET")
 # Atlassian read credentials may have any name in this namespace (backend/atlassian/models.py READ_SECRET_NAME):
 # every such variable is a secret, even one this process has never seen in a saved connection.
 ATLASSIAN_SECRET_NAME = re.compile(r"^(?:JIRA|CONFLUENCE|ATLASSIAN)_[A-Z0-9_]*(?:TOKEN|SECRET|KEY)$")

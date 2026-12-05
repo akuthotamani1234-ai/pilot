@@ -422,7 +422,7 @@
     $("statusPill").hidden = true;
     $("costBox").hidden = true;
     $("todoActions").hidden = true;
-    ["actExcel", "actReport", "actComponents", "actSite"].forEach((id) => ($(id).hidden = true));
+    ["actExcel", "actReport", "actPdf", "actComponents", "actSite"].forEach((id) => ($(id) && ($(id).hidden = true)));
     document.querySelectorAll(".recent .item").forEach((b) => b.classList.remove("on"));
     shownPast = null;
     renderTodo({}, false);
@@ -2202,6 +2202,7 @@
     if (generation !== chainGen) return;
     setExcel(d.excel ? run : null);
     if (d.report_html) { $("actReport").href = d.report_html; $("actReport").hidden = false; $("todoActions").hidden = false; }
+    if ($("actPdf")) { $("actPdf").hidden = !d.report_pdf; if (d.report_pdf) $("actPdf").href = d.report_pdf; }
     $("actComponents").hidden = !d.components_report;
     if (d.components_report) { $("actComponents").href = d.components_report; $("todoActions").hidden = false; }
 

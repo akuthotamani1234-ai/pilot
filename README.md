@@ -443,6 +443,14 @@ types the login code itself. E-mail / SMS codes still need you in the Chrome win
 - `.github/workflows/qpilot.yml` tests the website in GitHub Actions after a push, a deployment, every day or by hand, and
   fails the job when the verdict is *Not Ready* or *Insufficient Evidence*. The report is attached to the run.
 - `SLACK_WEBHOOK_URL`: one Slack message when a run finds application defects at or above `SLACK_MIN_SEVERITY`.
+- `TEAMS_WEBHOOK_URL` (W12): the same message as a Microsoft Teams card. E-mail (W12): `SMTP_HOST` + `SMTP_FROM` +
+  `NOTIFY_EMAIL_TO` send it through your own SMTP server - only with TLS (STARTTLS, or SMTPS on 465), except to a
+  server on this PC; `SMTP_PASSWORD` is never logged. Each has its own minimum severity. Tested here against local
+  mock servers only - not against real Teams or a real mail provider.
+- **PDF report (W12):** the Studio's "Report as PDF" (or `REPORT_PDF=true` for every run) prints `report.html` to
+  `report.pdf` with Chromium; only the run's own files are read while printing.
+- **GitLab CI and Jenkins (W12):** `ci/gitlab-ci.yml` and `ci/Jenkinsfile` are templates like the GitHub workflow:
+  kept as an artifact. They are checked for syntax and content here; not run on a real GitLab or Jenkins server.
 - `JIRA_URL` + `JIRA_EMAIL` + `JIRA_API_TOKEN` + `JIRA_PROJECT`: one Jira Bug **proposal** per application defect
   (steps, expected / actual, failed check, screenshot path and SHA-256). **A run never writes to Jira** (since
   5 December 2026): each proposal waits in the Studio's Jira > Write-back queue for a named reviewer, and is sent only

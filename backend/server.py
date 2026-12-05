@@ -4732,6 +4732,7 @@ def report(run: str):
         "pages": pages,
         "excel": f"/runs/{run}/{excel.name}" if excel else None,
         "report_html": f"/runs/{run}/report.html" if _run_file(d / "report.html") else None,
+        "report_pdf": f"/api/report/{run}/pdf" if _run_file(d / "report.html") else None,
         "videos": [f"/runs/{run}/videos/{v.name}" for v in sorted((d / "videos").glob("*.webm"))
                    if _run_file(v)] if (d / "videos").is_dir() and not (d / "videos").is_symlink() else [],
         "console": console.read_text(encoding="utf-8", errors="replace").splitlines()[-400:]
@@ -4771,6 +4772,23 @@ def case_progress(run: str):
         "empty_reason": summary.get("setup_error") or summary.get("incomplete_reason") or "",
     })
     return progress
+
+
+@app.get("/api/report/{run}/pdf")
+def report_pdf(run: str):
+    """(W12) The run's report as a PDF download: made once from report.html (Chromium print; only the run's own files
+    are read), then served from report.pdf."""
+    d = _run_dir(run)
+    pdf = d / "report.pdf"
+    if not _run_file(pdf):
+        if not _run_file(d / "report.html"):
+            raise HTTPException(404, "no report yet")
+        from .report_pdf import export
+        got = export(d)
+        if not got.get("ok"):
+            raise HTTPException(409, f"the PDF could not be made: {got.get('why')}")
+    site = re.sub(r"_\d{8}_\d{6}$", "", run)
+    return FileResponse(pdf, filename=f"qpilot_report_{site}.pdf", media_type="application/pdf")
 
 
 @app.get("/api/excel/{run}/download")

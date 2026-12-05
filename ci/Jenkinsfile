@@ -1,0 +1,47 @@
+// Qpilot in Jenkins (W12 template) - copy to Jenkinsfile in your project (a Pipeline job).
+//
+// Set up once (Manage Jenkins -> Credentials): secret-text credentials with these IDs - only the ones you use:
+//   qpilot-openai-key, qpilot-test-username, qpilot-test-password, qpilot-teams-webhook
+// (remove the withCredentials lines of the ones you do not use: a missing credential ID fails the build)
+// and the job parameter QA_URL (or a global environment variable). No secret is written into this file: Jenkins
+// masks bound credentials in the console log. The build fails when the verdict is 'Not Ready' or 'Insufficient
+// Evidence' (main.py --exit-code); the report and evidence are archived with the build.
+pipeline {
+  agent { docker { image 'mcr.microsoft.com/playwright/python:v1.64.0-noble' } }
+  options { timeout(time: 2, unit: 'HOURS'); buildDiscarder(logRotator(numToKeepStr: '20')) }
+  parameters {
+    string(name: 'QA_URL', defaultValue: '', description: 'Website to test (a staging copy for anything that writes)')
+    choice(name: 'LLM_PROVIDER', choices: ['none', 'openai', 'gemini', 'anthropic'], description: 'none = no AI cost')
+  }
+  environment {
+    HEADLESS = 'true'
+    PYTHONUTF8 = '1'
+    LLM_PROVIDER = "${params.LLM_PROVIDER}"
+  }
+  stages {
+    stage('Install') {
+      steps {
+        sh 'python -m pip install -r requirements.txt'
+        sh 'python -m playwright install chromium'
+      }
+    }
+    stage('Test the website') {
+      when { expression { return params.QA_URL?.trim() } }
+      steps {
+        withCredentials([
+          string(credentialsId: 'qpilot-openai-key', variable: 'OPENAI_API_KEY'),
+          string(credentialsId: 'qpilot-test-username', variable: 'TEST_USERNAME'),
+          string(credentialsId: 'qpilot-test-password', variable: 'TEST_PASSWORD'),
+          string(credentialsId: 'qpilot-teams-webhook', variable: 'TEAMS_WEBHOOK_URL')
+        ]) {
+          sh 'python main.py "$QA_URL" --no-open --exit-code'
+        }
+      }
+    }
+  }
+  post {
+    always {
+      archiveArtifacts allowEmptyArchive: true, artifacts: 'runs/*/report.html, runs/*/summary.json, runs/*/failures.json, runs/*/visual.json, runs/*/test_cases.xlsx, runs/*/screenshots/**, runs/*/failure_screenshots/**, runs/*/visual/**'
+    }
+  }
+}
