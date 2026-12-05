@@ -46,6 +46,8 @@ CARD = re.compile(r"(?<!\d)(?:\d[ -]?){13,19}(?!\d)")
 
 class Check(BaseModel):
     path: str = Field(default="", max_length=200)  # "" = the whole JSON answer; "items[0].name", "data.total"
+    header: str = Field(default="", max_length=80)  # R9: check this response HEADER instead of the JSON answer
+    # (exists / not_exists / eq / ne / contains / matches on its text; header names are not case-sensitive)
     op: Literal["eq", "ne", "contains", "exists", "not_exists", "gte", "lte", "len_gte", "len_eq", "type",
                 "matches", "all_eq"] = "exists"  # all_eq: every item of the array at path has value["field"] ==
     # value["equals"] (a filter / business rule: "findByStatus?status=sold lists only sold pets")
@@ -75,6 +77,9 @@ class ApiTest(BaseModel):
     same_answer: list[str] = Field(default_factory=list, max_length=10)  # paths equal in every answer ("" = all)
     idempotency_key: str = Field(default="", max_length=60)  # header name: one fresh key, the same for every repeat
     expect_webhook: dict | None = None  # {"event": name, "within_ms": 5000, "checks": [Check...], "signed": bool}
+    # R9: which credential is sent: the run's ("" - or none when auth is False), a deliberately INVALID one, or the
+    # run's LIMITED account (a role that may not do this: the API must answer 403)
+    credential: Literal["", "invalid", "limited"] = ""
 
 
 # ---------------------------------------------------------------- the specification
@@ -142,17 +147,21 @@ def operations(spec: dict) -> list[dict]:
             params = [_ref(spec, p) for p in shared + (op.get("parameters") or [])]
             body = _ref(spec, ((op.get("requestBody") or {}).get("content") or {}).get("application/json", {})
                         .get("schema")) if op.get("requestBody") else None
-            responses = {}
+            responses, headers, media = {}, {}, {}
             for code, r in (op.get("responses") or {}).items():
                 r = _ref(spec, r)
                 schema = ((r.get("content") or {}).get("application/json") or {}).get("schema") or r.get("schema")
                 responses[str(code)] = schema or {}
+                # (R9: the headers and media types the document promises for this answer)
+                headers[str(code)] = [str(h) for h in (r.get("headers") or {}) if isinstance(h, str)][:10]
+                media[str(code)] = [str(m) for m in (r.get("content") or {})][:5] or list(op.get("produces") or [])
             out.append({"id": op.get("operationId") or f"{method.upper()} {path}", "method": method.upper(),
                         "path": path, "summary": str(op.get("summary") or op.get("description") or "")[:200],
                         "params": [{"name": p.get("name"), "in": p.get("in"), "required": bool(p.get("required")),
                                     "schema": p.get("schema") or {}, "example": p.get("example")}
                                    for p in params if isinstance(p, dict)],
-                        "body": body, "responses": responses, "secured": bool(op.get("security", spec.get("security")))})
+                        "body": body, "responses": responses, "secured": bool(op.get("security", spec.get("security"))),
+                        "response_headers": headers, "media": media})
     return out
 
 
@@ -194,7 +203,8 @@ def _item_schema(op: dict) -> dict:
     return ok.get("items") or {} if ok.get("type") == "array" else {}
 
 
-def explore_tests(ops: list[dict], allow: set[str] | None = None, authed: bool = False) -> list[ApiTest]:
+def explore_tests(ops: list[dict], allow: set[str] | None = None, authed: bool = False, auth_matrix: bool = False,
+                  limited: bool = False) -> list[ApiTest]:
     """Autonomous API tests from the specification alone - each kind only where the document says what must
     happen (nothing is guessed):
       schema         each GET without unknown input -> its documented status and response schema (smoke_tests)
@@ -206,9 +216,18 @@ def explore_tests(ops: list[dict], allow: set[str] | None = None, authed: bool =
                      run has a credential)
       validation     a write without its required body fields -> a documented 4xx (only for methods this run allows
                      to send; the API must refuse it, so nothing is created)
+      headers (R9)   the schema tests also check the headers the document promises for that answer, and a JSON-only
+                     answer's Content-Type
+      auth_matrix    (R9, opt-in) EVERY secured operation that documents 401 / 403 and can be sent without guessing:
+                     no credential and a deliberately invalid one -> 401 / 403; with `limited` (a second account of a
+                     lower role) an operation that documents 403 -> 403. Writes only for methods this run allows.
     A 5xx is always a failure; an invalid input answered 2xx is a 'Validation defect'."""
     allow = {m.upper() for m in (allow or set())}
-    out = [t.model_copy(update={"kind": "schema"}) for t in smoke_tests(ops)]
+    out = []
+    for t in smoke_tests(ops):
+        op = match_operation("GET", t.path, ops)
+        extra = header_checks(op, t.expect_status[0]) if op else []
+        out.append(t.model_copy(update={"kind": "schema", "checks": list(t.checks) + extra}))
     for op in ops:
         bad = _documented(op, 400, 500)
         path_params = [p for p in op["params"] if p["in"] == "path"]
@@ -259,6 +278,8 @@ def explore_tests(ops: list[dict], allow: set[str] | None = None, authed: bool =
         if authed and op.get("secured") and denied and op["method"] == "GET" and not path_params:
             out.append(ApiTest(name=f"GET {op['path']} refuses a request without credentials", path=op["path"],
                                auth=False, expect_status=denied, schema_check=False, kind="auth"))
+        if authed and auth_matrix and op.get("secured") and denied:
+            out += _auth_matrix(op, denied, allow, limited)
         body = op.get("body") or {}
         key = next((p["name"] for p in op["params"] if p["in"] == "header"
                     and re.fullmatch(r"(x-)?idempotency[-_]?key", p["name"] or "", re.I)), "")
@@ -281,6 +302,32 @@ def explore_tests(ops: list[dict], allow: set[str] | None = None, authed: bool =
             out.append(ApiTest(name=f"{op['method']} {op['path']} refuses a body without its required fields "
                                     f"({', '.join(body['required'][:4])})", method=op["method"], path=op["path"],
                                body={}, expect_status=bad, schema_check=False, kind="validation"))
+    return out
+
+
+def _auth_matrix(op: dict, denied: list[int], allow: set[str], limited: bool) -> list[ApiTest]:
+    """R9: the 401 / 403 checks of one secured operation - only with values the document gives (never guessed)."""
+    path_params = [p for p in op["params"] if p["in"] == "path"]
+    if any(p.get("example") is None for p in path_params):
+        return []  # (a path value the document does not give is not guessed)
+    method = op["method"]
+    if method not in SAFE_METHODS and method not in allow:
+        return []
+    body = op.get("body") or {}
+    example = body.get("example") if isinstance(body, dict) else None
+    if method in WRITE_METHODS and not isinstance(example, dict):
+        return []
+    base = {"method": method, "path": op["path"], "path_params": {p["name"]: p["example"] for p in path_params},
+            "body": example if method in WRITE_METHODS else None, "schema_check": False, "kind": "auth"}
+    out = []
+    if method != "GET" or path_params:  # (a GET without path values already has its no-credential check)
+        out.append(ApiTest(name=f"{method} {op['path']} refuses a request without credentials", auth=False,
+                           expect_status=denied, **base))
+    out.append(ApiTest(name=f"{method} {op['path']} refuses an invalid credential", credential="invalid",
+                       expect_status=[c for c in denied if c == 401] or denied, **base))
+    if limited and 403 in denied and method in SAFE_METHODS:
+        out.append(ApiTest(name=f"{method} {op['path']} refuses the limited account (403)", credential="limited",
+                           expect_status=[403], **base))
     return out
 
 
@@ -345,6 +392,29 @@ def schema_problems(value, schema: dict, where: str = "$", depth: int = 0) -> li
         for i, item in enumerate(value[:50]):
             out += schema_problems(item, schema["items"], f"{where}[{i}]", depth + 1)
     return out[:20]
+
+
+def header_checks(op: dict | None, status: int) -> list[Check]:
+    """R9: what the document promises about the headers of this answer - each documented header is present, and an
+    answer documented ONLY as JSON says so in its Content-Type."""
+    if not op:
+        return []
+    code = str(status)
+    out = [Check(header=h, op="exists") for h in (op.get("response_headers") or {}).get(code, [])
+           if h.lower() not in ("set-cookie",)]
+    media = (op.get("media") or {}).get(code) or []
+    if media and all("json" in m.lower() for m in media):
+        out.append(Check(header="content-type", op="contains", value="json"))
+    return out
+
+
+def run_header_check(headers, check: Check) -> tuple[bool, str]:
+    found = headers.get(check.header)
+    v = "" if check.value is None else str(check.value)
+    ok = {"exists": found is not None, "not_exists": found is None, "eq": found == v, "ne": found != v,
+          "contains": found is not None and v.casefold() in found.casefold(),
+          "matches": found is not None and bool(re.search(v, found))}.get(check.op, False)
+    return ok, f"header {check.header}: {'(absent)' if found is None else found[:120]}"
 
 
 def run_check(data, check: Check) -> tuple[bool, str]:
@@ -454,7 +524,8 @@ def _webhook_checks(want: dict, webhook, since: float, res: dict, secrets: list,
 
 def run(base: str, tests: list[ApiTest], *, auth: dict | None = None, allow: set[str] | None = None,
         ops: list[dict] | None = None, client=None, allow_local: bool = False, webhook=None,
-        webhook_secret: str = "", webhook_signature: str = "X-Signature", payloads: dict | None = None) -> list[dict]:
+        webhook_secret: str = "", webhook_signature: str = "X-Signature", payloads: dict | None = None,
+        limited_auth: dict | None = None) -> list[dict]:
     """Execute the tests in order (later ones may use values saved by earlier ones). auth: {"type": "bearer" |
     "basic" | "header", "token" / "username"+"password" / "name"+"value"}. allow: the methods beyond GET / HEAD /
     OPTIONS this run may send (e.g. {"POST", "PUT"}; DELETE only when named)."""
@@ -468,7 +539,7 @@ def run(base: str, tests: list[ApiTest], *, auth: dict | None = None, allow: set
             check_target(base)
     except UrlError as error:
         return [{"name": t.name, "case": t.case, "status": "Blocked", "reason": f"Blocked: {error}"} for t in tests]
-    secrets = [str(v) for k, v in (auth or {}).items() if k != "type" and v and len(str(v)) > 3]
+    secrets = [str(v) for a in (auth, limited_auth) for k, v in (a or {}).items() if k != "type" and v and len(str(v)) > 3]
     if webhook_secret:
         secrets.append(webhook_secret)
     outcome: dict[str, str] = {}  # test name -> its status (for depends_on)
@@ -517,12 +588,23 @@ def run(base: str, tests: list[ApiTest], *, auth: dict | None = None, allow: set
                 results.append(res)
                 continue
             headers = {"Accept": "application/json", **t.headers}
-            if t.auth and auth:
-                if auth.get("type") == "bearer" and auth.get("token"):
-                    headers["Authorization"] = f"Bearer {auth['token']}"
-                elif auth.get("type") == "header" and auth.get("name"):
-                    headers[auth["name"]] = str(auth.get("value") or "")
-            basic = (auth["username"], auth["password"]) if t.auth and auth and auth.get("type") == "basic" else None
+            sent = auth
+            if t.credential == "limited":
+                if not limited_auth:
+                    res.update(status="Blocked", reason="Blocked: it needs the run's limited account (API_LIMITED_TOKEN), "
+                                                        "and none was given")
+                    results.append(res)
+                    continue
+                sent = limited_auth
+            elif t.credential == "invalid" and auth:  # (the run's kind of credential, with a value no API issued)
+                sent = {**auth, "token": "qa-invalid-credential-0000", "value": "qa-invalid-credential-0000",
+                        "password": "qa-invalid-password-0000"}
+            if t.auth and sent:
+                if sent.get("type") == "bearer" and sent.get("token"):
+                    headers["Authorization"] = f"Bearer {sent['token']}"
+                elif sent.get("type") == "header" and sent.get("name"):
+                    headers[sent["name"]] = str(sent.get("value") or "")
+            basic = (sent["username"], sent["password"]) if t.auth and sent and sent.get("type") == "basic" else None
             if t.idempotency_key:
                 headers[t.idempotency_key] = "qa-" + saved["$uuid"]
             body = _fill_any(t.body, saved)
@@ -569,6 +651,14 @@ def run(base: str, tests: list[ApiTest], *, auth: dict | None = None, allow: set
                                       "found": "; ".join(problems[:5]) or "as documented"})
                 failed += problems[:3]
             for c in t.checks:
+                if c.header:
+                    ok, found = run_header_check(r.headers, c)
+                    res["checks"].append({"check": f"header {c.header} {c.op} {json.dumps(c.value)[:80]}", "ok": ok,
+                                          "found": redact(found, secrets), "proves": list(c.proves), "kind": "header",
+                                          "op": c.op, "header": c.header, "value": c.value})
+                    if not ok:
+                        failed.append(f"header {c.header} {c.op} {c.value!r}: {redact(found, secrets)}")
+                    continue
                 ok, found = run_check(data, c) if data is not None else (False, "the answer is not JSON")
                 res["checks"].append({"check": f"{c.path or '(answer)'} {c.op} {json.dumps(c.value)[:80]}",
                                       "ok": ok, "found": redact(found, secrets), "proves": list(c.proves),

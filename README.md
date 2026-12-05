@@ -305,7 +305,44 @@ once more: exactly one order must result. `TEST_AFTER_SALES=1` (also your own te
 order of two units and checks an **exchange** (no extra charge, the total unchanged) and a **partial return** of one
 unit (the refund is that unit's share of what was paid - its price less its share of the discount, with or without its
 tax; shipping is not assumed refunded - never the whole order). The time-out is simulated in the browser, not a real
-provider outage; stock going down after a placed order is not checked.
+provider outage. Stock going down after a placed order is checked by the opt-in `TEST_STOCK_ORDER` (below).
+
+### Stock after an order, cash on delivery, comparison, option prices, visitor cart, promotion rules (R4-R8)
+Also on a test or staging shop, each only where the pages show the feature (or the owner declared the rule):
+- **Stock after an order** (`TEST_STOCK_ORDER=1`, your own test shop, sandbox payments only): a new browser signed in
+  as the test account places one test order of a product that states its stock; the stated stock must go down by
+  exactly the quantity ordered, and cancelling that order must put the units back.
+- **Cash on delivery** (a page says so): the checkout must offer it, choosing it must add exactly the fee its label
+  names (or nothing), and no card number may be required. With `TEST_COD_ORDERS=1` a test order is placed: it must not
+  say *Paid* before delivery, and it is cancelled again. Without it the check stops at the order button.
+- **Product comparison** ("Add to compare"): two products are compared at the prices their pages show; adding one
+  again must not list it twice; *Remove* takes it out. What this test added is removed again.
+- **Option prices** ("L (+$1.50)"): choosing the option changes the shown price by exactly that amount, and the cart
+  charges the same.
+- **A visitor's cart at sign-in** (a shop with a test account): a product added in a new browser that never signed in
+  must still be in the cart after signing in there. The line is removed again.
+- **Promotion rules** (`TEST_PROMO_RULES`, JSON - only what you declare is checked, nothing is guessed): an expired
+  code gives no discount; a minimum-purchase code is refused below its minimum and accepted at it; a second coupon is
+  not added to the first; delivery is free from the declared subtotal. In its own new browser.
+
+### REST API contract: headers, 401 / 403, document versions; UI <-> API (R9)
+The schema tests also check the **headers** an answer's documentation promises (e.g. `X-Request-Id`) and that a
+JSON-only answer says JSON in its `Content-Type`; checks planned for a requirement may name a `header`.
+`API_AUTH_MATRIX=1` checks **every secured operation** that documents 401 / 403 and can be sent with values the
+document gives: no credential and a deliberately invalid one must be refused; with a second, lower-role token
+(`API_LIMITED_TOKEN`, a secret: from the environment only, never shown) each operation documenting 403 must answer 403.
+Writes are sent only for the methods the run allows. The Studio's API run keeps the previous **OpenAPI document** of
+each API (`runs/.api_specs`) and writes `api_spec_diff.json`: removed operations, new required inputs, removed or
+retyped response fields and removed enum values are listed as *breaking*, additions apart. While exploring a website,
+each page is compared with the JSON its **own API calls** returned: a price or a stated stock shown next to an item's
+name that differs from the API's is a crawl issue (`ui_api_mismatch`). The answers are read in memory and dropped.
+
+### Network interruption on an Android phone (R10, opt-in)
+`ANDROID_NETWORK_CHECK=1` adds a phone check: with the app open, Wi-Fi and mobile data are switched off (`adb shell
+svc`), the app is opened again - it must not close or crash (an offline message is noted) - then the network is
+switched back on and the app must recover: open, no new crash in the phone's crash log, no "offline" message left.
+The phone's network is always put back as it was, also when a step fails. Verified only with a mocked adb and driver:
+not on a real phone or emulator.
 
 ### Upload and confirmation-dialog checks
 A file box that says which types it takes (`accept=".png,image/*"`) gets a file of an allowed type, and - when text

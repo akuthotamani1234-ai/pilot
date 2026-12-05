@@ -1096,7 +1096,20 @@ def _qa_order_settings() -> dict:
             # (replays the placed order once: only where test orders may be placed)
             "duplicate_submit": paying and os.environ.get("QA_DUPLICATE_SUBMIT") == "1",
             # (W8: one more test order for a partial return and an exchange - only where test orders may be placed)
-            "after_sales": paying and os.environ.get("QA_AFTER_SALES") == "1"}
+            "after_sales": paying and os.environ.get("QA_AFTER_SALES") == "1",
+            # (R4 / R5: a test order for the stock after an order / a cash-on-delivery order - only where allowed)
+            "stock_order": paying and os.environ.get("QA_STOCK_ORDER") == "1",
+            "cod_orders": paying and os.environ.get("QA_COD_ORDERS") == "1",
+            "promo_rules": _qa_promo_rules()}
+
+
+def _qa_promo_rules() -> dict:
+    """The owner's declared promotion rules (R8): a dict, else nothing - never guessed."""
+    try:
+        rules = json.loads(os.environ.get("QA_PROMO_RULES") or "{}")
+    except ValueError:
+        return {}
+    return rules if isinstance(rules, dict) else {}
 
 
 pytest.qa_order_settings = _qa_order_settings
@@ -1121,6 +1134,25 @@ def _qa_fresh_signed_in(page):
 
 
 pytest.qa_fresh_signed_in = _qa_fresh_signed_in
+
+
+def _qa_fresh_visitor(page):
+    """A NEW browser window (no cookies, no storage) that never signed in - its own cart. The caller closes it."""
+    opts = {k: v for k, v in _context_options("guest").items() if not k.startswith("record_video")}
+    ctx = page.context.browser.new_context(**opts)
+    ctx.set_default_timeout(10000)
+    _guard(ctx)
+    ctx.add_init_script(DIALOG_JS)
+    return ctx.new_page()
+
+
+def _qa_sign_in(tab) -> bool:
+    """Sign the test account in, in THIS tab's browser (its cookies - e.g. a visitor's cart - are kept)."""
+    return bool(LOGIN) and _sign_in_again(tab.context, isolated_page=tab)
+
+
+pytest.qa_fresh_visitor = _qa_fresh_visitor
+pytest.qa_sign_in = _qa_sign_in
 
 
 def _qa_cut_next_post(page) -> dict:
@@ -1222,14 +1254,15 @@ def _cart_line_remove(loc, names: list, landed: str) -> bool:
         return False
 
 
-WISHLIST_PAGE = re.compile(r"wish[ _-]?list|favou?rites|saved[ _-]?items", re.I)
+WISHLIST_PAGE = re.compile(r"wish[ _-]?list|favou?rites|saved[ _-]?items|compar(e|ison)", re.I)  # (+ R6 comparison)
 
 
 def _wishlist_line_remove(loc, names: list, landed: str) -> bool:
-    """A bare 'Remove' (or 'Remove from wishlist') on the wishlist page, in the order-journey file: the wishlist journey
-    takes out the item it saved itself (as reversible as saving it). Anywhere else 'Remove' stays protected."""
+    """A bare 'Remove' (or 'Remove from wishlist / comparison') on the wishlist or comparison page, in the order-journey
+    file: the journey takes out the item it saved itself (as reversible as saving it). Anywhere else 'Remove' stays
+    protected."""
     if not getattr(Locator, "_qa_checkout", False) or not re.fullmatch(
-            r"\s*remove(\s+from\s+(my\s+)?(wish ?list|favou?rites))?\s*", names[0] or "", re.I):
+            r"\s*remove(\s+from\s+(my\s+|the\s+)?(wish ?list|favou?rites|compar(e|ison)))?\s*", names[0] or "", re.I):
         return False
     try:
         title = loc.page.title()

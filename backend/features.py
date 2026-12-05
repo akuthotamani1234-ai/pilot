@@ -22,6 +22,8 @@ WISHLIST = re.compile(r"wish ?list|save for later|favou?rite|add to list", re.I)
 # a product's free-text personalization (W8): typed by the buyer, shown back in the cart
 PERSONAL = re.compile(r"personali[sz]|engrav|monogram|name to print|print(ed)? (name|text)|custom (text|message|name)|"
                       r"gift (message|note)|\binitials\b", re.I)
+COMPARE = re.compile(r"^\s*(\+\s*)?(add to |\+ ?)?compar(e|ison)\b", re.I)  # R6: 'Add to compare'
+PRICED_OPTION = re.compile(r"[+]\s*[$€£₹]\s?\d|[+]\s*\d[\d.,]*\s*[$€£₹]")  # R7: 'XL (+$10.00)'
 ORDER_LINK = re.compile(r"/orders?/[^/?#]+|order[ #-]?(no\.?|number|#)?\s*\d|view order|order details", re.I)
 
 PAGE_WORDS = [  # (page type, words in the address or the main heading)
@@ -193,6 +195,21 @@ def page_features(p: dict) -> list[dict]:
             break
     if f["add"] and p.get("stock"):  # (W8: a stated stock on a product page)
         out.append({"kind": "stock", "text": p["stock"][0][:80]})
+    if f["add"] and p.get("payNotes"):  # (R5: the website states cash on delivery)
+        out.append({"kind": "cod", "text": p["payNotes"][0][:80]})
+    if f["add"]:  # (R6: a product comparison)
+        for b in p.get("buttons", []):
+            if b.get("selector") and COMPARE.search(b.get("text") or "") and not b.get("disabled"):
+                out.append({"kind": "compare", "selector": b["selector"], "name": (b.get("text") or "").strip()[:40]})
+                break
+    if f["add"]:  # (R7: an option whose label names its own price - 'XL (+$10.00)')
+        for i in p.get("inputs", []):
+            labels = [o.get("text") or "" for o in (i.get("options") or [])]
+            if i.get("tag") == "select" and i.get("selector") and any(PRICED_OPTION.search(t) for t in labels):
+                out.append({"kind": "variant_price", "selector": i["selector"], "name": _box_name(i),
+                            "options": [{"value": o["value"], "text": o.get("text") or o["value"]}
+                                        for o in i["options"][:15]]})
+                break
     if f["add"]:  # (W8: a personalization box next to Add to cart - an engraving, a name to print)
         for i in p.get("inputs", []):
             hint = f"{i.get('label')} {i.get('name')} {i.get('id')} {i.get('placeholder')}"

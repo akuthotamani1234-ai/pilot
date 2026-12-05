@@ -4,6 +4,10 @@
   appearance     dark mode, a large font and another language: no text cut off or pushed off the screen
   device-only    camera, QR scanner, fingerprint, AR, NFC, Bluetooth on an emulator: "not testable here", never a pass
   performance    cold start time and memory use of the app
+  network (R10)  opt-in (ANDROID_NETWORK_CHECK): Wi-Fi and mobile data are switched off while the app is open - it
+                 must not close or crash (an offline message is noted when it shows one); then switched back on - the
+                 app must recover: still open, no crash, no "offline" message left. The phone's network is ALWAYS put
+                 back as it was, also when a step fails
 
 Every phone setting changed here (dark mode, font size, the app's language) is put back afterwards, also when a
 check fails. Results go to the session's findings / tries (they reach the report) and to android_checks.json.
@@ -19,6 +23,9 @@ DEVICE_ONLY = re.compile(r"\b(camera|qr|scanner|scan|barcode|finger ?print|biome
                          r"\bar\b|try[- ]?on|nfc|bluetooth|usb|gps|geo ?location)\b", re.I)
 ELLIPSIS = re.compile(r"(…|\.\.\.)\s*$")
 SLOW_START_MS = 5000
+OFFLINE_WORDS = re.compile(r"\b(you are offline|you're offline|offline|no (internet|network|connection)|not connected|"
+                           r"connection (lost|failed|error)|check your (internet|connection|network)|"
+                           r"unable to connect|could not connect|network error)\b", re.I)
 
 
 # ---------------------------------------------------------------- pure helpers (unit-tested)
@@ -106,6 +113,21 @@ def memory_kb(meminfo: str) -> int | None:
     return int(m.group(1)) if m else None
 
 
+def screen_text(screen: dict) -> str:
+    return " ".join(str(e.get(k) or "") for e in (screen or {}).get("elements") or []
+                    for k in ("text", "accessibility_id", "content_desc"))
+
+
+def offline_message(screen: dict) -> str:
+    m = OFFLINE_WORDS.search(screen_text(screen))
+    return m.group(0) if m else ""
+
+
+def crash_lines(crash_log: str, package: str) -> int:
+    """How many lines of the phone's crash log name the app (a new one = the app crashed)."""
+    return sum(1 for line in (crash_log or "").splitlines() if package and package in line)
+
+
 def is_emulator(device_id: str, qemu: str = "") -> bool:
     return (device_id or "").startswith("emulator-") or qemu.strip() == "1"
 
@@ -119,6 +141,7 @@ class Checks:
         self.package = config.get("package_name", "")
         self.device = config.get("device_id", "")
         self.results: dict = {"deep_links": [], "appearance": [], "device_only": {}, "performance": {}}
+        self.sleep = time.sleep  # (tests replace it)
 
     def shell(self, *args: str, timeout: int = 20) -> str:
         from .android import _run_cli
@@ -143,7 +166,7 @@ class Checks:
         except Exception:
             pass
         self.driver.activate_app(self.package)
-        time.sleep(2.5)
+        self.sleep(2.5)
 
     def in_front(self) -> bool:
         try:
@@ -254,9 +277,93 @@ class Checks:
             self.note("App start time and memory", "measured",
                       f"cold start {perf['cold_start_ms']} ms, memory {memory} KB")
 
+    # -- network interruption (R10, opt-in)
+    def _crashes(self) -> int:
+        try:
+            return crash_lines(self.shell("logcat", "-d", "-b", "crash"), self.package)
+        except Exception:
+            return 0
+
+    def _online(self) -> bool:
+        try:
+            out = self.shell("dumpsys", "connectivity")
+        except Exception:
+            return False
+        m = re.search(r"Active default network:\s*(\S+)", out)
+        return bool(m) and m.group(1).lower() != "none"
+
+    def run_network(self):
+        """Cut Wi-Fi and mobile data with the app open, then bring them back: the app must not crash, and must
+        recover. The phone's network is put back as it was in every case."""
+        was = {}
+        for key in ("wifi_on", "mobile_data"):
+            try:
+                was[key] = self.shell("settings", "get", "global", key).strip()
+            except Exception:
+                was[key] = ""
+        crashes = self._crashes()
+        self.relaunch()
+        if not self.in_front():
+            self.note("Network interruption", "not testable here", "the app was not in front before the network was cut")
+            return
+        result = {"cut": False, "alive_offline": None, "offline_message": "", "restored": False,
+                  "reconnected": False, "alive_after": None, "still_offline": "", "crashed": False}
+        self.results["network"] = result
+        try:
+            self.shell("svc", "wifi", "disable")
+            self.shell("svc", "data", "disable")
+            result["cut"] = True
+            self.sleep(3)
+            self.relaunch()  # (opened again without a network: what a user sees on a train)
+            result["alive_offline"] = self.in_front()
+            if result["alive_offline"]:
+                result["offline_message"] = offline_message(self.inspect())
+        finally:
+            for key, svc in (("wifi_on", "wifi"), ("mobile_data", "data")):  # (always as it was)
+                try:
+                    self.shell("svc", svc, "disable" if was.get(key) == "0" else "enable")
+                except Exception:
+                    pass
+            result["restored"] = True
+        for _ in range(15):
+            if self._online():
+                result["reconnected"] = True
+                break
+            self.sleep(2)
+        self.sleep(2)
+        self.relaunch()
+        result["alive_after"] = self.in_front()
+        if result["alive_after"]:
+            result["still_offline"] = offline_message(self.inspect()) if result["reconnected"] else ""
+        result["crashed"] = self._crashes() > crashes
+        where = "network interruption"
+        if result["crashed"]:
+            self.finding(where, "The app crashed when the network was cut or came back",
+                         "a new entry of the app in the phone's crash log")
+        if result["alive_offline"] is False:
+            self.finding(where, "The app closed when it was opened without a network")
+        elif result["offline_message"]:
+            self.note("Without a network the app says so", "passed", f"it shows '{result['offline_message']}'")
+        else:
+            self.note("Without a network", "noted", "the app stayed open and showed no offline message (it may "
+                                                    "work from saved data)")
+        if not result["reconnected"]:
+            self.note("Recovery after the network came back", "not testable here",
+                      "the phone did not report a network again within 30 s")
+        elif result["alive_after"] is False:
+            self.finding(where, "The app did not open again after the network came back")
+        elif result["still_offline"]:
+            self.finding(where, f"After the network came back the app still says '{result['still_offline']}'")
+        elif not result["crashed"]:
+            self.note("The app recovers after the network came back", "passed")
+
     def run_all(self, screens: list[dict]) -> dict:
-        for name, step in (("device_only", lambda: self.run_device_only(screens)), ("deep_links", self.run_deep_links),
-                           ("appearance", self.run_appearance), ("performance", self.run_performance)):
+        from .config import settings
+        steps = [("device_only", lambda: self.run_device_only(screens)), ("deep_links", self.run_deep_links),
+                 ("appearance", self.run_appearance), ("performance", self.run_performance)]
+        if self.config.get("network_check") or settings.android_network_check:
+            steps.append(("network", self.run_network))
+        for name, step in steps:
             try:
                 step()
             except Exception as error:  # one part failing never stops the others or the run

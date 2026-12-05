@@ -645,12 +645,39 @@ def _planner_config(target):
         raise HTTPException(403, str(error)) from error
 
 
+def _spec_versions(spec: dict, base: str, run_dir: Path, say) -> dict | None:
+    """R9: this API's document compared with the one its previous run used (kept per API address under
+    runs/.api_specs): api_spec_diff.json names each BREAKING change and each addition. The new document is then
+    kept for the next run. Nothing is compared on the first run."""
+    import hashlib
+
+    from .api_contract import openapi_diff
+    keep = run_dir.parent / ".api_specs"
+    keep.mkdir(exist_ok=True)
+    known = keep / (hashlib.sha256(base.encode()).hexdigest()[:24] + ".json")
+    diff = None
+    try:
+        previous = json.loads(known.read_text(encoding="utf-8")) if known.exists() else None
+    except (OSError, ValueError):
+        previous = None
+    if isinstance(previous, dict):
+        diff = openapi_diff(previous, spec)
+        (run_dir / "api_spec_diff.json").write_text(json.dumps(diff, indent=1), encoding="utf-8")
+        say(f"[api] the document changed since the previous run: {len(diff['breaking'])} breaking change(s), "
+            f"{len(diff['added'])} addition(s) (api_spec_diff.json)")
+        for b in diff["breaking"][:10]:
+            say(f"[api] BREAKING: {b['operation']}: {b['change']}")
+    known.write_text(json.dumps(spec), encoding="utf-8")
+    return diff
+
+
 def _launch_api(t, tests: list[dict], case_ids: list[str], explore: bool = False) -> int:
     """Run the REST API tests of these test cases in the background, as a job of the Studio (Live / Reports see it);
     its run folder holds api_results.json (every request and answer, redacted) and test_cases.json.
     explore (autonomous / hybrid): also every documented GET that needs no unknown input (api_testing.smoke_tests:
     status + response schema; read-only)."""
     from . import api_testing, llm, server
+    from .config import settings as _settings
     config, mode = _planner_config(t)
     host = (urlparse(t.api_spec_url or t.url).hostname or "api").replace(":", "_")
     run_id = f"api_{host}_{time.strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:12]}"
@@ -682,8 +709,15 @@ def _launch_api(t, tests: list[dict], case_ids: list[str], explore: bool = False
             planned, why = api_testing.tests_for_cases(
                 cases, ops, app=base, run_dir=run_dir, role="token" if auth else "guest") if cases else ([], {})
             say(f"[api] {len(planned)} API test(s) planned for {len(cases)} test case(s)")
+            if spec:
+                _spec_versions(spec, base, run_dir, say)
+            limited_token = os.environ.get("API_LIMITED_TOKEN", "")  # (R9: a lower-role account; never shown)
+            limited = {"type": "bearer", "token": limited_token} if limited_token and auth else None
+            if limited_token:
+                job["secrets"].append(limited_token)
             if explore:
-                found = api_testing.explore_tests(ops, allow=set(t.api_allow), authed=bool(auth))
+                found = api_testing.explore_tests(ops, allow=set(t.api_allow), authed=bool(auth),
+                                                  auth_matrix=_settings.api_auth_matrix, limited=bool(limited))
                 planned = planned + found
                 kinds = {}
                 for x in found:
@@ -700,7 +734,8 @@ def _launch_api(t, tests: list[dict], case_ids: list[str], explore: bool = False
             # (a webhook receiver on 127.0.0.1 only for an API on this machine: a public API cannot call it back)
             with (WebhookReceiver() if local else nullcontext()) as hook:
                 results = api_testing.run(base, planned, auth=auth, allow=set(t.api_allow), ops=ops, webhook=hook,
-                                          webhook_secret=secret, payloads=spec_webhooks(spec) if spec else {})
+                                          webhook_secret=secret, payloads=spec_webhooks(spec) if spec else {},
+                                          limited_auth=limited)
             for r in results:
                 say(f"[api] {r['status']}: {r['name']} {(r.get('reason') or '')[:160]}")
             (run_dir / "api_results.json").write_text(json.dumps(results, indent=1, default=str), encoding="utf-8")

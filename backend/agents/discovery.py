@@ -758,6 +758,12 @@ EXTRACT_JS = r"""
             && /\b(only\s+)?\d{1,4}\s+(left|in stock|available|items? left)\b/i.test(e.innerText || ''))
     .map(e => e.innerText.trim()).slice(0, 2);
 
+  // a stated way to pay on delivery ("Cash on delivery available") - R5: its fee and payment status are checked
+  const payNotes = [...document.querySelectorAll('p, span, div, li, strong, b, small, label, dd')]
+    .filter(e => visible(e) && e.children.length <= 2 && !inFrame(e) && (e.innerText || '').length < 100
+            && /\b(cash|pay(ment)?) on delivery\b|\bcash on arrival\b/i.test(e.innerText || ''))
+    .map(e => e.innerText.trim()).slice(0, 2);
+
   const images = [...document.querySelectorAll('img')];
   const brokenImages = images.filter(i => i.complete && i.naturalWidth === 0 && i.src)
                              .map(i => i.src).slice(0, 20);
@@ -810,7 +816,7 @@ EXTRACT_JS = r"""
   else if (qaLocaleSym) locale.currency = qaLocaleSym[0];
   return { component_snapshot, links, buttons, inputs, forms, headings, itemNames: [...new Set([...cardNames, ...itemNames])].slice(0, 20), draggables, droppables, hovers, iframes, itemLinks,
            productNames, imageCount: images.length, brokenImages, imageAlts, unsupported, shadowRoots: roots.length - 1, tables,
-           totals, stock, skeleton, locale };
+           totals, stock, payNotes, skeleton, locale };
 }
 """
 
@@ -829,6 +835,25 @@ TRACKING = re.compile(r"^(utm_\w+|gclid|fbclid|msclkid|dclid|mc_cid|mc_eid|_ga|_
 # a display setting: the same page in another currency / language (?currency=EUR on every page of a shop) - read
 # once, not once per currency (the switch itself is a control the explorer tries)
 SETTING = re.compile(r"^(currency|language|lang|locale)$", re.I)
+
+
+def _ui_api_consistency(page, responses: list) -> dict:
+    """R9: the JSON answers this page's own API calls returned, compared with what the page shows (api_contract.
+    page_consistency). The answers are read here and dropped - only the findings are kept."""
+    from ..api_contract import page_consistency
+    bodies = []
+    for r in responses[:8]:
+        try:
+            body = r.body()
+            if len(body) <= 300_000:
+                bodies.append(json.loads(body))
+        except Exception:
+            continue
+    try:
+        text = page.inner_text("body", timeout=3000)
+    except Exception:
+        return {"compared": 0, "mismatches": []}
+    return page_consistency(bodies, text)
 
 
 def _normalize(url: str) -> str:
@@ -2471,6 +2496,11 @@ def discovery_agent(state: QAState, *, on_visit_start=None, on_inventory=None) -
             def on_api(r):
                 try:
                     api_calls.observe(r, tab.url)
+                    # (R9: the page's own JSON answers, held in memory for this page only - compared with what it
+                    # shows, never stored)
+                    if r.request.method == "GET" and r.request.resource_type in ("fetch", "xhr") and \
+                            "json" in (r.headers.get("content-type") or "") and len(current.get("api", [])) < 8:
+                        current.setdefault("api", []).append(r)
                 except Exception:
                     pass
             tab.on("response", on_api)
@@ -2720,6 +2750,7 @@ def discovery_agent(state: QAState, *, on_visit_start=None, on_inventory=None) -
             show(auth)
             console_errors, failed_requests = [], []
             current["console"], current["failed"], current["docs"] = console_errors, failed_requests, []
+            current["api"] = []
 
             slug = _slug(url)
             while slug in used_slugs:
@@ -3093,6 +3124,8 @@ def discovery_agent(state: QAState, *, on_visit_start=None, on_inventory=None) -
                 console_errors[:] = [c for c in console_errors if not re.search(r"status of 40[13]\b", c)]
             entry["console_errors"] = console_errors
             entry["failed_requests"] = failed_requests[:20]
+            if current.get("api") and not entry.get("error"):
+                entry["ui_api"] = _ui_api_consistency(page, current["api"])
 
             # Record problems found while just looking at the page. 401 / 403 = this account may not open it
             # (another role / a login is needed) - recorded as "needs other permissions", not as a broken page.
@@ -3118,6 +3151,10 @@ def discovery_agent(state: QAState, *, on_visit_start=None, on_inventory=None) -
             for img in entry.get("brokenImages", []):
                 issues.append({"type": "broken_image", "url": url, "page": slug, "detail": img,
                                "screenshot": entry["screenshot"]})
+            for m in (entry.get("ui_api") or {}).get("mismatches") or []:  # (R9: the page and its own API disagree)
+                issues.append({"type": "ui_api_mismatch", "url": url, "page": slug,
+                               "detail": f"'{m['item']}': the API says {m['field']} = {m['api']}, the page shows "
+                                         f"{m['page'] or 'another value'} next to it", "screenshot": entry["screenshot"]})
             for problem in entry.get("layout") or []:  # (at phone width - a finding, never a release blocker)
                 issues.append({"type": "layout", "url": url, "page": slug,
                                "detail": f"{problem['kind']}: {problem['detail']}", "screenshot": entry["screenshot"]})

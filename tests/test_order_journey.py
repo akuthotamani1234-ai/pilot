@@ -173,7 +173,7 @@ def test_order_settings_never_hand_out_cards_without_a_sandbox_run(monkeypatch):
 
 # ------------------------------------------------------------------ the whole tester on OrderShop (no AI)
 def _run_all(tmp_path_factory, name, deliver=False, bugs=(), authorized=True, steps=False, duplicate=False,
-             allow_after_sales=False, **shop_options):
+             allow_after_sales=False, extra_env=None, **shop_options):
     """The whole tester on OrderShop: (every case, every result, the shop). shop_options: OrderShop's W8 options."""
     from tests.accuracy_benchmark import run_agent
     from tests.order_shop import EMAIL, PASSWORD, OrderShop
@@ -184,6 +184,7 @@ def _run_all(tmp_path_factory, name, deliver=False, bugs=(), authorized=True, st
         env["TEST_DUPLICATE_SUBMIT"] = "1"
     if allow_after_sales:
         env["TEST_AFTER_SALES"] = "1"
+    env.update(extra_env or {})
     shop = OrderShop(deliver=deliver, bugs=bugs, steps=steps, **shop_options).start()
     try:
         run, _ = run_agent(shop, tmp_path_factory.mktemp(name), env, account=(EMAIL, PASSWORD))

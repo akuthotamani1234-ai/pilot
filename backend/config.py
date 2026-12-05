@@ -192,6 +192,22 @@ class Settings:
     # W8: one more test order for after-sales checks - a PARTIAL return (refund = that quantity's share of what was
     # paid) and an exchange for another option (no extra charge). Off unless asked; only where test orders may be placed
     after_sales: bool = os.getenv("TEST_AFTER_SALES", "0").lower() in ("1", "true", "yes")
+    # R4: one more test order of a product that states its stock: the stock goes down by the quantity ordered and back
+    # up when that order is cancelled. Off unless asked; only where test orders may be placed
+    stock_order: bool = os.getenv("TEST_STOCK_ORDER", "0").lower() in ("1", "true", "yes")
+    # R5: place a cash-on-delivery test order (it must not say Paid; it is cancelled again). Without it the cash-on-
+    # delivery choice is checked up to the order button. Off unless asked; only where test orders may be placed
+    cod_orders: bool = os.getenv("TEST_COD_ORDERS", "0").lower() in ("1", "true", "yes")
+    # R8: the promotion rules the owner declares (JSON), never guessed: {"expired": "OLD10", "min_purchase": {"code":
+    # "BIG20", "min": 100}, "one_coupon": ["SAVE10", "BIG20"], "free_shipping_over": 150} - each key optional
+    promo_rules: str = os.getenv("TEST_PROMO_RULES", "")
+    # R9: every secured API operation that documents 401 / 403 is also sent without a credential and with an invalid
+    # one (writes only for the methods the run allows); a second LOWER-role token (API_LIMITED_TOKEN, a secret: from
+    # the environment only, never shown) checks the documented 403s. Off unless asked
+    api_auth_matrix: bool = os.getenv("API_AUTH_MATRIX", "0").lower() in ("1", "true", "yes")
+    # R10: on an Android phone / emulator, switch Wi-Fi and mobile data off with the app open and back on (the app must
+    # not crash and must recover). The phone's network is always put back. Off unless asked
+    android_network_check: bool = os.getenv("ANDROID_NETWORK_CHECK", "0").lower() in ("1", "true", "yes")
     # staging on a host that does not look like a test copy: data is only changed after this second confirmation
     confirm_writes: bool = os.getenv("CONFIRM_WRITES", "0").lower() in ("1", "true", "yes")
     # Human review between test design and the scripts: auto = on staging, on = always, off = never

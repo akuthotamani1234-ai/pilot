@@ -201,3 +201,22 @@ Verified so far **only on local fixtures** (`tests/bank_site.py`, the account-ca
 | Safety | No real payment; staging only; the accounts' carts are emptied by the tests themselves. |
 | Estimated AI | $0 with `LLM_PROVIDER=none`; P2 needs one approved real-AI run to measure design and generation time. |
 | Acceptance | As above, with results reported separately from the local-fixture results. |
+
+## 14. Remaining gaps R1–R10 (INP, drag, visual baselines, shop rules, API contract, Android network)
+
+Verified so far **only on local fixtures** (`tests/order_shop.py` with planted bugs, the mock REST API in
+`tests/test_api_r9.py`, a mocked adb phone in `tests/test_android_network_r10.py`; real Chromium where the test
+says so, no AI). Not run on any external website, real phone, Safari, macOS or Windows.
+
+| Item | Plan |
+|---|---|
+| Target | A staging copy of a shop you own (R4–R8), a staging REST API with its OpenAPI document (R9), an Android test phone or emulator with a debuggable build of your app (R10). |
+| R1–R3 | Any staging site: an INP-style lab number is reported per interaction tried (not real-user INP; none when no interaction ran); drag checks only on controls that declare they can be dragged; visual baselines are kept per browser, masks come from your own `VISUAL_MASK` selectors, and a changed baseline still needs approval. |
+| R4 Stock | `TEST_STOCK_ORDER=1` with `ALLOW_ACTIONS=pay`, `TEST_PAYMENT=1` and a payment sandbox: one test order lowers the shown stock by the quantity, cancelling it restores it. Only on a product whose stock you may change. |
+| R5 COD | `TEST_COD_ORDERS=1`: one order paid on delivery must show the stated fee once and read as unpaid; cancelled afterwards when possible. |
+| R6–R7 | Comparison, priced options and the visitor cart change only the test account's cart / comparison list, emptied by the journeys. |
+| R8 Promotions | `TEST_PROMO_RULES` lists only rules you declared (expired code, minimum purchase, one coupon, free shipping from). Nothing is guessed. |
+| R9 API | `API_AUTH_MATRIX=1`; `API_LIMITED_TOKEN` only for a low-privilege staging account (stored as a secret, redacted in the run folder). The spec diff compares with the previous version kept under `runs/.api_specs/`. GET-only UI↔API comparison during discovery. |
+| R10 Network | `ANDROID_NETWORK_CHECK=1` on a test phone: Wi-Fi and mobile data are switched off and restored to their previous state, also when a step fails. Never on a phone in daily use during a call or upload. |
+| Estimated AI | $0 (rules only). |
+| Acceptance | Each check Passed, Failed with evidence, or Skipped with a stated reason; results reported separately from the local-fixture results. |

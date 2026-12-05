@@ -56,6 +56,29 @@ More planted bugs for them:
   ajax_stuck     after a failed send the button stays disabled     cancel_places "Cancel payment" records an order
   partial_refund a partial return refunds the whole order          exchange_charge an exchange charges $5.00 more
   recancel       a cancelled order still offers 'Cancel order' and refunds it a second time (W10)
+R4-R8 options (each off by default):
+OrderShop(cod=True)       every product page says "Cash on delivery available"; the checkout offers a payment method:
+                          "Card" or "Cash on delivery (+$2.00 fee)" - with cash on delivery the fee is a line of the
+                          summary and the total, the card boxes are not required, and the order says
+                          "Payment: Due on delivery" (never Paid)
+OrderShop(compare=True)   "Add to compare" on every product page; /compare lists the products (name, price) with
+                          "Remove"; adding one already compared says so and lists it once; "Compare (n)" in the menu
+OrderShop(variant_prices=True) Wool Hiking Socks: size L costs $1.50 more ("L (+$1.50)"); the page price follows the
+                          chosen size and the cart charges it
+OrderShop(promos=True)    OLD10 has expired ("This coupon has expired."); BIG20 takes 20% from a subtotal of $100.00
+                          ("BIG20 needs a subtotal of at least $100.00."); one coupon per order ("Only one coupon can be
+                          used per order."); standard delivery is free from a subtotal of $150.00
+A placed order always takes its quantity off the stated stock; cancelling it puts it back.
+More planted bugs for them:
+  stock_not_taken  a placed order leaves the stock as it was      stock_not_restored  a cancelled order's stock is lost
+  cod_paid       a cash-on-delivery order says "Payment: Paid"    cod_fee   the fee is shown but not in the total
+  cod_card       cash on delivery still requires the card boxes
+  compare_price  the comparison shows the price + 1.00            compare_dup  adding again lists the product twice
+  compare_remove "Remove" leaves the product in the comparison
+  variant_cart   the cart charges the base price for L            variant_display  the page price ignores the size
+  guest_cart_lost signing in empties the cart a visitor filled
+  expired_ok     OLD10 still gives 10%                            min_ignored  BIG20 applies below $100.00
+  stacking       a second coupon is added to the first            free_ship_ignored  delivery is charged above $150.00
 Every request is recorded (shop.requests) so tests can check what was really sent.
 
 Start by hand:  python tests/order_shop.py 8768 [deliver] [bug=cart_total,...]
@@ -74,6 +97,9 @@ from urllib.parse import parse_qs, quote, urlparse
 EMAIL, PASSWORD = "shopper@orders.test", "Orders#2024"
 TAX_RATE = Decimal("0.08")
 COUPONS = {"SAVE10": Decimal("0.10")}
+PROMOS = {"BIG20": Decimal("0.20"), "OLD10": Decimal("0.10")}  # (promos=True: BIG20 from $100.00; OLD10 has expired)
+PROMO_MIN, FREE_SHIP_FROM, COD_FEE = Decimal("100.00"), Decimal("150.00"), Decimal("2.00")
+VARIANT_EXTRA = {103: {"L": Decimal("1.50")}}  # (variant_prices=True)
 SHIPPING = {"standard": ("Standard delivery", Decimal("5.00")), "express": ("Express delivery", Decimal("15.00"))}
 CARDS = {"4242424242424242": "ok", "4000000000000002": "declined"}
 PRODUCTS = [
@@ -110,8 +136,10 @@ main{{padding:16px}} .card{{display:inline-block;border:1px solid #ccc;margin:6p
 
 class OrderShop:
     def __init__(self, deliver: bool = False, bugs: set | list | tuple = (), steps: bool = False, stock: bool = False,
-                 custom: bool = False, ajax: bool = False, after_sales: bool = False):
+                 custom: bool = False, ajax: bool = False, after_sales: bool = False, cod: bool = False,
+                 compare: bool = False, variant_prices: bool = False, promos: bool = False):
         self.deliver, self.bugs, self.steps = deliver, set(bugs), steps
+        self.cod, self.compare, self.variant_prices, self.promos = cod, compare, variant_prices, promos
         self.ajax, self.after_sales, self.custom = ajax, after_sales, custom
         self.stock = {102: 3} if stock else {}  # product id -> units left
         self.wishes: dict[str, list] = {}  # a signed-in account's wishlist (planted 'wish_lost': kept per browser)
@@ -123,16 +151,53 @@ class OrderShop:
         self._seq = 7000
 
     # ------------------------------------------------------------------ money of one cart / order
-    def totals(self, lines, coupon, shipping_key):
+    def rate(self, code):
+        return COUPONS.get(code) or (PROMOS.get(code, Decimal("0")) if self.promos else Decimal("0"))
+
+    def ship_charge(self, key, sub):
+        if self.promos and key == "standard" and sub >= FREE_SHIP_FROM and "free_ship_ignored" not in self.bugs:
+            return Decimal("0.00")
+        return SHIPPING[key][1]
+
+    def totals(self, lines, coupon, shipping_key, cod=False):
         sub = sum((l["price"] * l["qty"] for l in lines), Decimal("0"))
         if "cart_total" in self.bugs:
             sub = sum((l["price"] for l in lines), Decimal("0"))
-        disc = (sub * COUPONS.get(coupon or "", Decimal("0"))).quantize(CENT, ROUND_HALF_UP)
-        ship = SHIPPING[shipping_key][1] if shipping_key else Decimal("0")
+        rate = sum((self.rate(c) for c in (coupon or "").split("+") if c), Decimal("0"))
+        disc = (sub * rate).quantize(CENT, ROUND_HALF_UP)
+        ship = self.ship_charge(shipping_key, sub) if shipping_key else Decimal("0")
         taxed = sub if "tax" in self.bugs else sub - disc
         tax = (taxed * TAX_RATE).quantize(CENT, ROUND_HALF_UP)
         total = sub - disc + tax + (Decimal("0") if "total" in self.bugs else ship)
-        return {"subtotal": sub, "discount": disc, "shipping": ship, "tax": tax, "total": total}
+        out = {"subtotal": sub, "discount": disc, "shipping": ship, "tax": tax, "total": total}
+        if cod:
+            out["fee"] = COD_FEE
+            out["total"] = total + (Decimal("0") if "cod_fee" in self.bugs else COD_FEE)
+        return out
+
+    def coupon_post(self, s, code):
+        """Apply a coupon code (promos=True: an expired code, a minimum subtotal, one coupon per order)."""
+        sub = sum((l["price"] * l["qty"] for l in s["cart"]), Decimal("0"))
+        if self.promos and code == "OLD10" and "expired_ok" not in self.bugs:
+            s["msg"] = "This coupon has expired."
+        elif self.promos and code == "BIG20" and sub < PROMO_MIN and "min_ignored" not in self.bugs:
+            s["msg"] = f"BIG20 needs a subtotal of at least {money(PROMO_MIN)}."
+        elif code in COUPONS or (self.promos and code in PROMOS):
+            if s["coupon"] and code not in s["coupon"].split("+") and self.promos:
+                if "stacking" in self.bugs:
+                    s["coupon"] = s["coupon"] + "+" + code  # (planted: the second coupon is added to the first)
+                else:
+                    s["msg"] = "Only one coupon can be used per order."
+            else:
+                s["coupon"] = code
+        else:
+            s["msg"] = "This coupon code is not valid."
+
+    def unit_price(self, x, size):
+        price = x.get("was") if "sale_price" in self.bugs and x.get("was") else x["price"]
+        if self.variant_prices and "variant_cart" not in self.bugs:
+            price += VARIANT_EXTRA.get(x["id"], {}).get(size, Decimal("0"))
+        return price
 
     def print_html(self, line) -> str:
         """The personalization text of a cart / order line, shown as TEXT (escaped) - or, planted, as HTML."""
@@ -213,6 +278,8 @@ class OrderShop:
         rows = [("Subtotal", t["subtotal"])] + ([("Discount", -t["discount"])] if t["discount"] else [])
         if with_shipping:
             rows += [("Shipping", t["shipping"]), ("Tax", t["tax"])]
+            if t.get("fee"):
+                rows += [("Cash on delivery fee", t["fee"])]
         rows += [("Total", t["total"] if with_shipping else t["subtotal"] - t["discount"])]
         return '<table class="summary">' + "".join(
             f'<tr><th>{k}</th><td>{"-" + money(-v) if v < 0 else money(v)}</td></tr>' for k, v in rows) + "</table>"
@@ -258,6 +325,8 @@ class OrderShop:
                 nav = ('<a href="/">Home</a><a href="/shop">Shop</a>'
                        f'<a href="/cart" id="cart-link">Cart (<span class="cart-count">{n}</span>)</a>'
                        f'<a href="/wishlist" id="wish-link">Wishlist (<span class="wish-count">{len(s["wish"])}</span>)</a>'
+                       + (f'<a href="/compare" id="compare-link">Compare ({len(s.get("compare", []))})</a>'
+                          if shop.compare else "")
                        + ('<a href="/orders">My orders</a><a href="/logout">Log out</a>' if s["user"]
                           else '<a href="/signin">Sign in</a>'))
                 msg = s.pop("msg", "") or ""
@@ -306,15 +375,19 @@ class OrderShop:
                     shop.orders.append({**first, "id": oid, "lines": [dict(l) for l in first["lines"]],
                                         "status": "Delivered" if shop.deliver else "Processing", "refund": None})
                     return {"go": f"/order/complete/{quote(oid)}", "ok": True}
-                missing = [k for k in ("fullname", "email", "address", "city", "postal", "country", "card",
-                                       "expiry", "cvc") if not (f.get(k) or "").strip()]
+                cod = shop.cod and f.get("payment") == "cod"
+                card_boxes = () if cod and "cod_card" not in shop.bugs else ("card", "expiry", "cvc")
+                missing = [k for k in ("fullname", "email", "address", "city", "postal", "country") + card_boxes
+                           if not (f.get(k) or "").strip()]
                 ship = f.get("shipping") if f.get("shipping") in SHIPPING else "standard"
                 if missing and "no_validation" in shop.bugs:
                     missing, f["card"] = [], f.get("card") or "4242424242424242"  # (planted: nothing is checked)
                 if missing:
                     s["msg"] = "Please fill in: " + ", ".join(missing)
                     return {"go": f"/checkout?shipping={ship}", "message": s["msg"]}
-                card = "".join(c for c in f["card"] if c.isdigit())
+                card = "".join(c for c in (f.get("card") or "") if c.isdigit())
+                if cod:
+                    card = "4242424242424242"  # (nothing is charged: paid in cash on delivery)
                 if card not in CARDS:
                     s["msg"] = "This is a test shop: use a sandbox test card."
                     return {"go": f"/checkout?shipping={ship}", "message": s["msg"]}
@@ -327,12 +400,13 @@ class OrderShop:
                 oid = f"OS-{shop._seq}"
                 shop.orders.append({"id": oid, "user": s["user"], "date": "2026-12-03", "new": True,
                                     "lines": [dict(l) for l in s["cart"]], "shipping": ship,
-                                    "totals": shop.totals(s["cart"], s["coupon"], ship),
+                                    "totals": shop.totals(s["cart"], s["coupon"], ship, cod),
+                                    "payment": "Due on delivery" if cod and "cod_paid" not in shop.bugs else "Paid",
                                     "status": "Delivered" if shop.deliver else "Processing", "refund": None})
                 if f.get("token"):
                     shop.tokens[f["token"]] = oid
                 for line in s["cart"]:  # (a placed order takes its quantity off the stock)
-                    if line["id"] in shop.stock:
+                    if line["id"] in shop.stock and "stock_not_taken" not in shop.bugs:
                         shop.stock[line["id"]] = max(0, shop.stock[line["id"]] - line["qty"])
                 s["cart"], s["coupon"] = [], ""
                 return {"go": f"/order/complete/{quote(oid)}", "ok": True}
@@ -367,21 +441,33 @@ class OrderShop:
                     x = next((x for x in PRODUCTS if str(x["id"]) == p.rsplit("/", 1)[1]), None)
                     if not x:
                         return self._page("Not found", "<p>No such product.</p>", s, 404)
+                    extra = VARIANT_EXTRA.get(x["id"], {}) if shop.variant_prices else {}
                     size = ('<label for="size">Size</label> <select id="size" name="size" required>'
                             '<option value="">Choose a size</option>'
-                            + "".join(f"<option>{z}</option>" for z in x["sizes"]) + "</select>") if x["sizes"] else ""
+                            + "".join(f'<option value="{z}" data-extra="{extra.get(z, 0)}">{z}'
+                                      + (f" (+{money(extra[z])})" if z in extra else "") + "</option>"
+                                      for z in x["sizes"]) + "</select>") if x["sizes"] else ""
                     left = shop.stock.get(x["id"])
                     stock = ("" if left is None else f'<p class="stock">Only {left} left in stock</p>' if left else
                              '<p class="stock">Out of stock</p>')
                     if shop.custom and x["id"] == 101:
                         size += (' <label for="custom">Name to print (optional)</label> <input id="custom" name="custom"'
                                  ' maxlength="20">')
+                    more = ('<p class="delivery">Cash on delivery available</p>' if shop.cod else "")
+                    if extra and "variant_display" not in shop.bugs:  # (the shown price follows the chosen size)
+                        more += ("<script>document.getElementById('size').addEventListener('change', e => {"
+                                 "const o = e.target.selectedOptions[0]; const v = " + str(x["price"]) + " + "
+                                 "Number(o.dataset.extra || 0); document.querySelector('main .price').textContent = "
+                                 "'$' + v.toFixed(2); });</script>")
+                    if shop.compare:
+                        more += (f'<form method="post" action="/compare/add"><input type="hidden" name="id" '
+                                 f'value="{x["id"]}"><button type="submit" id="compare">Add to compare</button></form>')
                     return self._page(x["name"], f'{price_html(x, shop.bugs)}{stock}<p>SKU: OS-{x["id"]}</p>'
                                       f'<form method="post" action="/cart/add"><input type="hidden" name="id" value="{x["id"]}">'
                                       f'{size} <label for="qty">Quantity</label> <input id="qty" name="qty" type="number" '
                                       'value="1" min="1"> <button type="submit" id="add">Add to cart</button> '
                                       '<button type="submit" formaction="/wishlist/add" id="wish">Add to wishlist</button>'
-                                      '</form>', s)
+                                      '</form>' + more, s)
                 if p == "/wishlist":
                     if not s["wish"]:
                         return self._page("Your wishlist", "<p>Your wishlist is empty.</p>", s)
@@ -394,6 +480,18 @@ class OrderShop:
                         'Remove</button></form></td></tr>' for n, w in enumerate(s["wish"]))
                     return self._page("Your wishlist", '<table class="wishlist"><tr><th>Product</th><th>Price</th><th>'
                                       f'</th><th></th></tr>{rows}</table>', s)
+                if p == "/compare" and shop.compare:
+                    items = s.get("compare", [])
+                    if not items:
+                        return self._page("Compare products", "<p>No products to compare yet.</p>", s)
+                    rows = "".join(
+                        f'<tr class="compare-item"><td class="name">{c["name"]}</td><td class="price">'
+                        f'{money(c["price"] + (Decimal("1") if "compare_price" in shop.bugs else 0))}</td>'
+                        f'<td>{"Sizes " + ", ".join(c["sizes"]) if c["sizes"] else "One size"}</td><td><form '
+                        f'method="post" action="/compare/remove"><input type="hidden" name="n" value="{n}">'
+                        '<button type="submit">Remove</button></form></td></tr>' for n, c in enumerate(items))
+                    return self._page("Compare products", '<table class="compare"><tr><th>Product</th><th>Price</th>'
+                                      f'<th>Sizes</th><th></th></tr>{rows}</table>', s)
                 if p == "/signin":
                     return self._page("Sign in", '<form method="post" action="/signin"><label for="email">Email</label>'
                                       '<input id="email" name="email" type="email"><label for="password">Password</label>'
@@ -434,16 +532,29 @@ class OrderShop:
                                             "totals": shop.totals(s["cart"], s["coupon"], "standard"),
                                             "status": "Pending payment", "refund": None})
                     ship = q.get("shipping") if q.get("shipping") in SHIPPING else "standard"
-                    t = shop.totals(s["cart"], s["coupon"], ship)
+                    cod = shop.cod and q.get("payment") == "cod"
+                    t = shop.totals(s["cart"], s["coupon"], ship, cod)
+                    sub = sum((l["price"] * l["qty"] for l in s["cart"]), Decimal("0"))
+                    keep = "const u = new URLSearchParams(location.search); u.set('{k}', '{v}'); location.search = u;"
                     radios = "".join(
                         f'<label><input type="radio" name="shipping" value="{k}" {"checked" if k == ship else ""} '
-                        f'onchange="location.search=\'?shipping={k}\'"> {name} ({money(c)})</label><br>'
-                        for k, (name, c) in SHIPPING.items())
+                        f'onchange="{keep.format(k="shipping", v=k)}"> {name} ({money(shop.ship_charge(k, sub))})'
+                        '</label><br>' for k, (name, c) in SHIPPING.items())
+                    pay = ""
+                    if shop.cod:
+                        pay = ('<fieldset class="payment-method"><legend>Payment method</legend>'
+                               + "".join(f'<label><input type="radio" name="payment" value="{k}" '
+                                         f'{"checked" if (k == "cod") == cod else ""} '
+                                         f'onchange="{keep.format(k="payment", v=k)}"> {name}</label><br>'
+                                         for k, name in (("card", "Card"),
+                                                         ("cod", f"Cash on delivery (+{money(COD_FEE)} fee)")))
+                               + "</fieldset>")
                     items = "".join(f'<tr class="summary-item"><td>{l["name"]}</td><td>{l["qty"]}</td>'
                                     f'<td>{money(l["price"] * l["qty"])}</td></tr>' for l in s["cart"])
+                    optional = {"card", "expiry", "cvc"} if cod and "cod_card" not in shop.bugs else set()
                     field = lambda i, label, kind="text", ac="": (  # noqa: E731
                         f'<p><label for="{i}">{label}</label> <input id="{i}" name="{i}" type="{kind}"'
-                        f'{"" if "no_validation" in shop.bugs else " required"}'
+                        f'{"" if "no_validation" in shop.bugs or i in optional else " required"}'
                         f'{" autocomplete=" + chr(34) + ac + chr(34) if ac else ""}></p>')
                     address = ("<h2>Shipping address</h2>" + field("fullname", "Full name", ac="name")
                                + field("email", "Email", "email", "email") + field("address", "Street address",
@@ -468,7 +579,7 @@ class OrderShop:
                                       + ('' if "no_validation" in shop.bugs else ' required') + '><option value="">Choose</option><option>United States</option>'
                                       '<option>Canada</option></select></p>'
                                       f'<h2>Shipping method</h2><fieldset>{radios}</fieldset>'
-                                      "<h2>Payment</h2>" + field("card", "Card number", ac="cc-number")
+                                      "<h2>Payment</h2>" + pay + field("card", "Card number", ac="cc-number")
                                       + field("expiry", "Expiry (MM/YY)", ac="cc-exp") + field("cvc", "CVC", ac="cc-csc")
                                       + f'<h2>Order summary</h2><table class="items"><tr><th>Item</th><th>Qty</th>'
                                       f'<th>Amount</th></tr>{items}</table>' + shop.summary_html(t)
@@ -505,7 +616,7 @@ class OrderShop:
                         return self._page("Not found", "<p>No such order.</p>", s, 404)
                     shown = ("X" + o["id"][1:]) if "order_id" in shop.bugs else o["id"]
                     return self._page("Thank you for your order!", f'<p class="confirmation">Your order number is '
-                                      f'<strong id="order-number">{shown}</strong>.</p><p>Payment: Paid</p>'
+                                      f'<strong id="order-number">{shown}</strong>.</p><p>Payment: {o.get("payment", "Paid")}</p>'
                                       + shop.summary_html(o["totals"])
                                       + '<p><a href="/orders">View my orders</a></p>', s)
                 if p == "/orders":
@@ -553,7 +664,7 @@ class OrderShop:
                     refund = (f'<p class="refund">Refund: {money(o["refund"])} (Refunded)</p>'
                               if o.get("refund") is not None else "")
                     return self._page(f"Order {o['id']}", f'<p>Order status: <span class="status">{status}</span></p>'
-                                      f'<p>Payment status: Paid</p><table class="items"><tr><th>Item</th><th>Qty</th>'
+                                      f'<p>Payment status: {o.get("payment", "Paid")}</p><table class="items"><tr><th>Item</th><th>Qty</th>'
                                       f'<th>Price</th><th>Amount</th></tr>{lines}</table>' + shop.summary_html(o["totals"])
                                       + refund + f'<p><a href="/orders/{o["id"]}/tracking">Track this order</a> '
                                       f'<a href="/orders/{o["id"]}/invoice">View invoice</a></p>' + actions, s)
@@ -567,6 +678,8 @@ class OrderShop:
                 if p == "/signin":
                     if f.get("email") == EMAIL and f.get("password") == PASSWORD:
                         s["user"] = EMAIL
+                        if "guest_cart_lost" in shop.bugs:
+                            s["cart"] = []  # (planted: signing in loses what the visitor put in the cart)
                         return self._go("/shop")
                     s["msg"] = "Wrong email or password."
                     return self._go("/signin")
@@ -591,8 +704,8 @@ class OrderShop:
                     if line:
                         line["qty"] += qty
                     else:
-                        price = x.get("was") if "sale_price" in shop.bugs and x.get("was") else x["price"]
-                        line = {"id": x["id"], "name": x["name"], "price": price, "size": size, "qty": qty}
+                        line = {"id": x["id"], "name": x["name"], "price": shop.unit_price(x, size), "size": size,
+                                "qty": qty}
                         if custom:
                             line["custom"] = custom
                         s["cart"].append(line)
@@ -642,12 +755,21 @@ class OrderShop:
                             s["msg"] = "Moved to your cart."
                     return self._go("/wishlist")
                 if p == "/cart/coupon":
-                    code = (f.get("coupon") or "").strip().upper()
-                    if code in COUPONS:
-                        s["coupon"] = code
-                    else:
-                        s["msg"] = "This coupon code is not valid."
+                    shop.coupon_post(s, (f.get("coupon") or "").strip().upper())
                     return self._go("/cart")
+                if p in ("/compare/add", "/compare/remove") and shop.compare:
+                    items = s.setdefault("compare", [])
+                    if p == "/compare/add":
+                        x = next((x for x in PRODUCTS if str(x["id"]) == f.get("id")), None)
+                        if x and any(c["id"] == x["id"] for c in items) and "compare_dup" not in shop.bugs:
+                            s["msg"] = "This product is already in your comparison."
+                        elif x:
+                            items.append({"id": x["id"], "name": x["name"], "price": x["price"], "sizes": x["sizes"]})
+                    else:
+                        n = int(f.get("n") or -1)
+                        if 0 <= n < len(items) and "compare_remove" not in shop.bugs:
+                            items.pop(n)
+                    return self._go("/compare")
                 if p == "/checkout/address" and shop.steps:
                     s["address"] = {k: f.get(k, "") for k in ("fullname", "email", "address", "city", "postal",
                                                               "country", "shipping")}
@@ -673,6 +795,9 @@ class OrderShop:
                     parts = p.split("/")
                     o = self._order(s, parts[2])
                     if o and parts[-1] == "cancel" and o["status"] == "Processing":
+                        for line in o["lines"]:  # (a cancelled order's units are back in stock)
+                            if line["id"] in shop.stock and "stock_not_restored" not in shop.bugs:
+                                shop.stock[line["id"]] += line["qty"]
                         o["status"] = "Cancelled"
                         o["refund"] = o["totals"]["total"] - (Decimal("1") if "refund" in shop.bugs else 0)
                     elif o and parts[-1] == "cancel" and o["status"] == "Cancelled" and "recancel" in shop.bugs:

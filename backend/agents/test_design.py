@@ -1255,6 +1255,7 @@ def builtin_journeys(pages: list[dict], limit: int = LARGE) -> list[dict]:
              "change_cart": settings.environment in ("test", "staging")},
             guest=not prod.get("auth"), test_data=word))
 
+    later_shop = []  # (R4-R8 journeys: designed with the shop journeys, written AFTER the orders journey (3))
     # 2b) the checkout and order journey (backend/order_journey.py): the same product, then cart -> checkout ->
     # (only when this run may place test orders: staging + pay + test payments) sandbox payment -> confirmation ->
     # order history -> details -> tracking / invoice -> cancel / return. Never on production.
@@ -1400,6 +1401,78 @@ def builtin_journeys(pages: list[dict], limit: int = LARGE) -> list[dict]:
             jj["files"] = [ORDER_FILE]
             out.append(jj)
 
+        # 2e) R4-R8: the stock after a test order (opt-in), cash on delivery, a product comparison, an option's own
+        # price, a visitor's cart kept at sign-in, the owner's declared promotion rules. Each from what the pages show
+        # (or the owner declared); each cleans up what it added
+        from ..order_journey import promo_rules
+
+        def feature_page(kind):
+            return next(((x, f) for x in sold for f in page_features(x) if f["kind"] == kind), (None, None))
+        if settings.stock_order and placing and stock_page:
+            later_shop.append((stock_page, "stock_order", "Stock after an order: a sandbox test order takes its "
+                               "quantity off the stated stock; cancelling it puts the units back",
+                               ["Read the product's stated stock", "Place a sandbox test order of it (a new browser "
+                                "signed in as the test account, its own cart)", "The stated stock went down by "
+                                "exactly the quantity ordered", "Cancel that order: the stock is back where it was"],
+                               "The stated stock follows the orders: down by what was ordered, back up on cancellation",
+                               {}))
+        cod_page, cod = feature_page("cod")
+        if cod_page:
+            later_shop.append((cod_page, "cod", f"Cash on delivery: the website says '{cod['text']}' - the checkout "
+                               "offers it, adds exactly its stated fee and asks for no card"
+                               + (" - a test order is not shown as paid" if settings.cod_orders and placing else ""),
+                               ["Add the product, press Checkout", "Choose cash on delivery",
+                                "The total goes up by exactly the fee the choice names (or not at all)",
+                                "No card number is required"]
+                               + (["Place a test order: it is not shown as Paid; cancel it again"]
+                                  if settings.cod_orders and placing else
+                                  ["Stop at the order button - a cash-on-delivery order is not placed"]),
+                               "Cash on delivery costs exactly what it says, needs no card and is never shown as paid",
+                               {"cod_text": cod["text"]}))
+        cmp_page, cmp = feature_page("compare")
+        if cmp_page:
+            cmp_url = next((p.get("final_url") or p["url"] for p in pages
+                            if re.search(r"compar", urlparse(p.get("final_url") or p["url"]).path, re.I)), "") or next(
+                (l["href"] for l in cmp_page.get("links", []) if not l.get("external") and l.get("href")
+                 and re.search(r"^\s*compar", l.get("text") or "", re.I)), "")
+            later_shop.append((cmp_page, "compare", f"Product comparison: '{cmp['name']}' on two products - both "
+                               "listed at their prices, never twice; Remove works",
+                               ["Open two products, click '" + cmp["name"] + "' on each", "The comparison lists both "
+                                "with the prices their pages show", "Adding one again does not list it twice",
+                                "'Remove' takes it out; the products this test added are removed again"],
+                               "The comparison keeps each product's identity and price, once; removing works",
+                               {"compare": cmp["selector"], "compare_url": cmp_url}))
+        var_page, var = feature_page("variant_price")
+        if var_page:
+            later_shop.append((var_page, "variant_price", f"Option price: '{var['name']}' has a choice with its own "
+                               "price - the page and the cart charge it",
+                               ["Open the product, read its price", "Choose the option that names its own price",
+                                "The shown price changes by exactly that amount", "Add it: the cart charges the same",
+                                "Remove the line again"],
+                               "An option's stated extra price is shown and charged exactly",
+                               {"box": var["selector"], "options": var["options"]}))
+        if lp and settings.test_username and settings.test_password and visitor_list:
+            later_shop.append((prod, "guest_cart", "Visitor cart at sign-in: a product added before signing in is "
+                               "still in the cart after signing in",
+                               ["In a new browser that never signed in, add a product", "Sign in as the test account "
+                                "in the same browser", "The cart still lists the product", "Remove the line again"],
+                               "Signing in keeps what the visitor put in the cart", {}))
+        if promo_rules():
+            rules = promo_rules()
+            later_shop.append((prod, "promo", "Promotion rules declared by the owner: "
+                               + ", ".join(k.replace("_", " ") for k in rules),
+                               ["In its own new browser, add a product and open the cart"]
+                               + (["The expired coupon gives no discount"] if "expired" in rules else [])
+                               + (["The minimum-purchase coupon is refused below its minimum, accepted at it"]
+                                  if "min_purchase" in rules else [])
+                               + (["A second coupon is not added to the first"] if "one_coupon" in rules else [])
+                               + (["From the declared subtotal the cheapest delivery is free"]
+                                  if "free_shipping_over" in rules else []),
+                               "Each declared promotion rule holds; no rule is assumed that the owner did not declare",
+                               {"visitor": visitor_list}))
+        later_shop = [(page_x, kind, title, steps, expected, extra, base, word, j["guest"])
+                      for page_x, kind, title, steps, expected, extra in later_shop]
+
     # 3) orders + tracking BEFORE short Shop-on cases (Phase 1: orders.tracking stayed untested under LARGE).
     for p in pages:
         f = next((x for x in page_features(p) if x["kind"] == "order_link"), None)
@@ -1420,6 +1493,17 @@ def builtin_journeys(pages: list[dict], limit: int = LARGE) -> list[dict]:
                 [p] + [d for d in pages if d is detail or _normalize(d["url"]) in {_normalize(s["href"]) for s in subs}],
                 {"url": p["url"], "href": f["href"], "name": f["name"], "subs": subs}, guest=not p.get("auth")))
             break
+
+    for page_x, kind, title, steps, expected, extra, shop_base, word, guest in later_shop:  # (2e, after the orders)
+        if len(out) >= limit:
+            break
+        from ..order_journey import ORDER_FILE
+        xf = features(page_x)
+        jj = _journey(len(out) + 1, kind, title, steps, expected, [page_x],
+                      dict(shop_base, product_url=page_x.get("final_url") or page_x["url"], add=xf["add"],
+                           add_text=xf["add_text"], **extra), guest=guest, test_data=word)
+        jj["files"] = [ORDER_FILE]
+        out.append(jj)
 
     # 4) short shop cases: search/add/open cart (never checkout). Leave ~4 slots for forms/nav later.
     shop_budget = max(0, limit - len(out) - 4)

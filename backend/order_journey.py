@@ -161,7 +161,9 @@ def _shipping_choice(page, form):
         try:
             label = r.evaluate("e => ((e.labels && e.labels[0] && e.labels[0].innerText) || "
                                "(e.parentElement && e.parentElement.innerText) || '').trim()")
-            if r.is_visible() and parse_money(label) is not None:
+            name = r.get_attribute('name') or ''
+            if r.is_visible() and parse_money(label) is not None and not COD_RX.search(label) \
+                    and not _re.search(r'pay', name, _re.I):  # (a payment method with a fee is no shipping method)
                 options.append((r, label))
         except Exception:
             continue
@@ -1470,13 +1472,612 @@ def _after_sales_steps(page, J):
         _note(f'order {oid} offers no partial return (a quantity to return): not tested')
     if not did:
         _inconclusive(f'order {oid} offers neither an exchange nor a partial return (yet): nothing could be checked')
+
+# ------------------------------------------------------------------ R4: the stock after an order and a cancellation
+SOLD_OUT_RX = _re.compile(r'\b(out of stock|sold out|unavailable)\b', _re.I)
+
+
+def _stock_now(page):
+    """The units a product page states as left (0 when it says it is sold out), None when it states nothing."""
+    left = _stock_left(page)
+    if left is None and SOLD_OUT_RX.search(_text(page)):
+        return 0
+    return left
+
+
+def _signed_in_tab(page, what):
+    """A NEW browser signed in as the test account with an EMPTY cart (an order of ONLY this test's line), or None."""
+    fresh = pytest.qa_fresh_signed_in(page) if hasattr(pytest, 'qa_fresh_signed_in') else None
+    if fresh is None:
+        _inconclusive(f'{what} needs a new browser signed in as the test account (no recorded login, or signing in '
+                      'did not work): not tested')
+    return fresh
+
+
+def _to_checkout(page, J):
+    go = _control(page, CHECKOUT_CTL)
+    assert go is not None, 'The cart offers no checkout control'
+    _leaving(page)
+    go.click(timeout=10000)
+    _arrived(page)
+    _settle(page)
+
+
+def _open_own_order(page, J, oid):
+    """The details page of order `oid` (from the order history): False when the run knows no order history."""
+    if not J.get('orders_url'):
+        return False
+    page.goto(J['orders_url'])
+    _settle(page)
+    rows = _rows_with(page, oid)
+    assert rows.count(), f'The order history does not list order {oid}'
+    rows.first.locator('a').first.click(timeout=10000)
+    _settle(page)
+    return True
+
+
+def _cancel_own_order(page, oid):
+    """Cancel THIS test's order on its details page: its new status, or None when no cancellation is offered."""
+    act = _control(page, CANCEL_CTL)
+    if act is None:
+        return None
+    _leaving(page)
+    act.click(timeout=10000)
+    page.wait_for_timeout(800)
+    _settle(page)
+    after = _text(page)
+    new = statuses(after).get('order') or _row_status(after)
+    assert new and _re.search(r'cancell?ed|refunded', new, _re.I), f'After cancelling order {oid} its status is {new!r}'
+    return new
+
+
+def _stock_order_journey(page, console_errors, J):
+    """One sandbox TEST order of a product that states its stock: the stated stock goes down by exactly the quantity
+    ordered, and cancelling that order puts the units back (only when the owner allowed it: TEST_STOCK_ORDER)."""
+    if not (SETTINGS.get('stock_order') and CHECKOUT_MODE in ('demo', 'sandbox')):
+        pytest.skip('the stock-after-order check places a test order: not authorized for this run (TEST_STOCK_ORDER)')
+    fresh = _signed_in_tab(page, 'the stock-after-order check')
+    if fresh is None:
+        return
+    errors_before = len(console_errors)
+    try:
+        _stock_order_steps(fresh, J)
+    finally:
+        fresh.context.close()
+    _no_new_errors(console_errors, errors_before, 'The stock-after-order journey')
+
+
+def _stock_order_steps(page, J):
+    _open_cart(page, J)
+    if not EMPTY_RX.search(_text(page)):
+        _inconclusive("the test account's cart already holds items in a new browser: no test order is placed")
+        return
+    page.goto(J['product_url'])
+    _settle(page)
+    before = _stock_now(page)
+    if not before:
+        _inconclusive('the product page states no stock of 1 or more (any more): nothing to compare with')
+        return
+    shown = _heading_name(page) or 'the product'
+    _step_ok(f"'{shown}' states {before} in stock")
+    _add_current(page, J, shown)
+    _open_cart(page, J)
+    row = _cart_row(page, shown[:40])
+    assert row is not None, f"The cart does not list '{shown}'"
+    qty = int(_line_qty(row) or 1)
+    _to_checkout(page, J)
+    _place_, form = _checkout_form(page)
+    has_card = bool(form.locator('input[autocomplete*=cc-number], input[name*=card i], input[id*=card i]').count())
+    _place(page, _sandbox_card('ok') if has_card else None, None, 'ok')
+    text = _text(page)
+    oid = order_id(text)
+    assert DONE_RX.search(text) and oid, 'The stock test order was not confirmed with an order number'
+    pytest.qa_own_order(oid)
+    _step_ok(f'test order {oid} placed ({qty} x {shown})')
+    page.goto(J['product_url'])
+    _settle(page)
+    after = _stock_now(page)
+    assert after is not None, f"After order {oid} the product page no longer states its stock"
+    assert after == before - qty, (f"After order {oid} of {qty} x '{shown}' the product says {after} in stock; it said "
+                                   f'{before} before the order (expected {before - qty})')
+    _step_ok(f'the stated stock went {before} -> {after} after ordering {qty}')
+    if not _open_own_order(page, J, oid):
+        _note('no order history is known for this run: cancelling the order (stock put back) was not tested')
+        return
+    if _cancel_own_order(page, oid) is None:
+        _note(f'order {oid} offers no cancellation: putting the stock back was not tested')
+        return
+    page.goto(J['product_url'])
+    _settle(page)
+    back = _stock_now(page)
+    assert back == before, (f"After cancelling order {oid} the product says {back} in stock; before the order it said "
+                            f'{before} - the {qty} unit(s) were not put back')
+    _step_ok(f'cancelling order {oid} put the stock back to {back}')
+
+
+# ------------------------------------------------------------------ R5: cash on delivery
+COD_RX = _re.compile(r'\b(cash|pay(ment)?) on delivery\b|\bcash on arrival\b|\bCOD\b', _re.I)
+CARD_BOX = 'input[autocomplete*=cc-number], input[name*=card i], input[id*=card i]'
+LABEL_JS = ("e => ((e.labels && e.labels[0] && e.labels[0].innerText) || "
+            "(e.parentElement && e.parentElement.innerText) || '').trim()")
+
+
+def _cod_choice(page):
+    """The checkout's 'cash on delivery' payment choice: (radio, its label) or (None, None)."""
+    for r in page.locator('input[type=radio]').all():
+        try:
+            label = r.evaluate(LABEL_JS)
+            if r.is_visible() and COD_RX.search(label):
+                return r, label
+        except Exception:
+            continue
+    return None, None
+
+
+def _cod_journey(page, console_errors, J):
+    """The website says it takes cash on delivery: the checkout offers it; choosing it adds exactly the fee it names to
+    the total (or changes nothing when it names none) and no card number is required. Only when the owner allowed it
+    (TEST_COD_ORDERS) a test order is placed: it must not say Paid before delivery, and it is cancelled again."""
+    placing = bool(SETTINGS.get('cod_orders') and CHECKOUT_MODE in ('demo', 'sandbox'))
+    tab = _signed_in_tab(page, 'a cash-on-delivery test order') if placing else page
+    if tab is None:
+        return
+    errors_before = len(console_errors)
+    try:
+        _cod_steps(tab, J, placing)
+    finally:
+        if tab is not page:
+            tab.context.close()
+    _no_new_errors(console_errors, errors_before, 'The cash-on-delivery journey')
+
+
+def _cod_steps(page, J, placing):
+    _open_cart(page, J)
+    in_cart = _text(page)
+    if placing and not EMPTY_RX.search(in_cart):
+        _inconclusive("the test account's cart already holds items in a new browser: no test order is placed")
+        return
+    page.goto(J['product_url'])
+    _settle(page)
+    shown = _heading_name(page) or 'the product'
+    had = shown.lower()[:40] in in_cart.lower()
+    _add_current(page, J, shown)
+    placed = False
+    try:
+        _open_cart(page, J)
+        _to_checkout(page, J)
+        if _logged_out(page):
+            _inconclusive('the checkout asks to sign in: cash on delivery was not reached')
+            return
+        radio, label = _cod_choice(page)
+        if radio is None:
+            _inconclusive(f"the website says '{J.get('cod_text', 'cash on delivery')}', but this checkout offers no "
+                          'cash-on-delivery choice (for this product or address)')
+            return
+        before = amounts(_text(page)).get('total')
+        fee = parse_money(label)
+        if not radio.is_checked():
+            _leaving(page)
+            radio.check()
+            page.wait_for_timeout(800)
+            _settle(page)
+        radio, label = _cod_choice(page)
+        assert radio is not None and radio.is_checked(), 'Choosing cash on delivery did not stay chosen'
+        after = amounts(_text(page)).get('total')
+        if before is not None and after is not None:
+            want = before + abs(fee) if fee is not None else before
+            assert same_money(after, want), (
+                f"Choosing cash on delivery made the total {before} -> {after}; "
+                + (f'with its stated fee of {abs(fee)} it should be {want}' if fee is not None
+                   else 'no fee is stated, so it should not change'))
+            _step_ok(f'cash on delivery: the total went {before} -> {after}'
+                     + (f' (its stated fee {abs(fee)})' if fee is not None else ' (no fee)'))
+        else:
+            _note('the checkout shows no total: the cash-on-delivery fee was not compared')
+        _place_ctl, form = _checkout_form(page)
+        need = [b for b in form.locator(CARD_BOX).all() if b.is_visible() and (
+            b.get_attribute('required') is not None or (b.get_attribute('aria-required') or '') == 'true')]
+        assert not need, 'With cash on delivery chosen, the checkout still requires a card number'
+        _step_ok('with cash on delivery no card details are required')
+        if not placing:
+            _note('stopped at the order button: placing a cash-on-delivery test order is not authorized '
+                  '(TEST_COD_ORDERS)')
+            return
+        said = _place(page, None, None, 'cod')
+        text = _text(page)
+        oid = order_id(text)
+        if not (DONE_RX.search(text) and oid):
+            told = _new_messages(page, said, 1500)
+            raise AssertionError('The cash-on-delivery order was not placed'
+                                 + (f": the website said '{told[0][:120]}'" if told else ''))
+        pytest.qa_own_order(oid)
+        placed = True
+        _step_ok(f'cash-on-delivery test order {oid} placed')
+        pay = statuses(text).get('payment')
+        assert not (pay and _re.fullmatch(r'paid', pay, _re.I)), (
+            f'Cash-on-delivery order {oid} says its payment is Paid before anything was delivered')
+        total = amounts(text).get('total')
+        if total is not None and after is not None:
+            assert same_money(total, after), f'Order {oid} totals {total}; the checkout said {after} with cash on delivery'
+        _step_ok(f"its payment is not shown as paid ({pay or 'no payment status stated'})")
+        if _open_own_order(page, J, oid) and _cancel_own_order(page, oid):
+            _step_ok(f'order {oid} was cancelled again (cleanup)')
+        else:
+            _note(f'order {oid} could not be cancelled again here: it stays as a test order of the test account')
+    finally:
+        if not placed and not had:
+            _open_cart(page, J)
+            _remove_line(page, J, shown)  # (the cart as it was)
+
+
+# ------------------------------------------------------------------ R6: product comparison
+COMPARE_CTL = _re.compile(r'^\s*(\+\s*|add to (the )?)compar(e|ison)\b', _re.I)  # (never the menu's 'Compare (2)')
+COMPARE_LINK = _re.compile(r'^\s*(compare|comparison|compare products)\b', _re.I)
+
+
+def _open_compare(page, J):
+    _leaving(page)
+    if J.get('compare_url'):
+        page.goto(J['compare_url'])
+    else:
+        link = page.get_by_role('link', name=COMPARE_LINK)
+        assert link.count(), 'No link opens the product comparison'
+        link.first.click(timeout=10000)
+    _arrived(page)
+    _settle(page)
+
+
+def _compare_rows(page, name):
+    return _rows_with(page, name[:40]).filter(has_not=page.locator('nav'))
+
+
+def _add_to_compare(page, J, shown):
+    ctl = page.locator(J['compare']).first if J.get('compare') else None
+    if ctl is None or not ctl.count():
+        ctl = _control(page, COMPARE_CTL)
+    assert ctl is not None, f"The page of '{shown}' offers no 'compare' control any more"
+    said = _messages(page)
+    _leaving(page)
+    ctl.click(timeout=5000)
+    page.wait_for_timeout(800)
+    _settle(page)
+    _judge(page, said, f"Adding '{shown}' to the comparison", J.get('guest'))
+
+
+def _compare_journey(page, console_errors, J):
+    """Two products added to the comparison: it lists both with the prices their product pages show; adding one again
+    does not list it twice; 'Remove' takes it out. The products this test added are removed again."""
+    errors_before = len(console_errors)
+    before = ''
+    if J.get('compare_url'):
+        _open_compare(page, J)
+        before = _text(page)
+    picked = []
+    try:
+        for _n in range(2):
+            taken = '\n'.join([before] + [x[0] for x in picked]).strip()
+            shown, now, _was = _open_product(page, J, avoid=taken) if taken else _open_product(page, J)
+            main = page.locator('main').first if page.locator('main').count() else page.locator('body')
+            p_now, _p_was = _price_now(main)
+            product_url = page.url  # (before the click: it may open the comparison)
+            _add_to_compare(page, J, shown)
+            picked.append((shown, p_now if p_now is not None else now, product_url))
+        _open_compare(page, J)
+        for shown, price, _url in picked:
+            rows = _compare_rows(page, shown)
+            assert rows.count() >= 1, f"The comparison does not list '{shown}' after adding it"
+            assert rows.count() == 1, f"The comparison lists '{shown}' {rows.count()} times"
+            got = _line_unit(rows.first)
+            if got is not None and price is not None:
+                assert same_money(got, price), f"The comparison shows '{shown}' for {got}, its product page shows {price}"
+        _step_ok('the comparison lists ' + ' and '.join(f"'{s}' ({p})" for s, p, _u in picked)
+                 + ' at their product-page prices')
+        first, _p, url = picked[0]
+        page.goto(url)
+        _settle(page)
+        _add_to_compare(page, J, first)
+        _open_compare(page, J)
+        n = _compare_rows(page, first).count()
+        assert n == 1, f"Adding '{first}' to the comparison again lists it {n} times"
+        _step_ok(f"adding '{first}' again still lists it once")
+        row = _compare_rows(page, first).first
+        ctl = _control(page, REMOVE_CTL, row)
+        if ctl is None:
+            _note('the comparison offers no Remove control: removing was not tested')
+            return
+        _leaving(page)
+        ctl.click(timeout=5000)
+        page.wait_for_timeout(800)
+        _settle(page)
+        assert _compare_rows(page, first).count() == 0, f"'Remove' left '{first}' in the comparison"
+        _step_ok(f"'Remove' took '{first}' out of the comparison")
+    finally:
+        try:  # (the comparison as it was)
+            _open_compare(page, J)
+            for shown, _p, _u in picked:
+                rows = _compare_rows(page, shown)
+                if rows.count() and shown.lower()[:40] not in before.lower():
+                    ctl = _control(page, REMOVE_CTL, rows.first)
+                    if ctl is not None:
+                        ctl.click(timeout=5000)
+                        page.wait_for_timeout(500)
+                        _settle(page)
+        except Exception:
+            pass
+    _no_new_errors(console_errors, errors_before, 'The product comparison journey')
+
+
+# ------------------------------------------------------------------ R7: a variant's own price; a visitor's cart kept
+PRICED_RX = _re.compile(r'[+]\s*[$€£₹]\s?\d|[+]\s*\d[\d.,]*\s*[$€£₹]')
+
+
+def _variant_price_journey(page, console_errors, J):
+    """An option that names its own price ('XL (+$10.00)'): choosing it changes the shown price by exactly that much,
+    and the cart charges the same. The line this test added is removed again."""
+    errors_before = len(console_errors)
+    page.goto(J['product_url'])
+    _settle(page)
+    shown = _heading_name(page) or 'the product'
+    main = page.locator('main').first if page.locator('main').count() else page.locator('body')
+    base, _was = _price_now(main)
+    pick = next((o for o in J.get('options') or [] if PRICED_RX.search(o.get('text') or '')), None)
+    if base is None or pick is None:
+        _inconclusive('the product page no longer shows its price and an option with its own price')
+        return
+    m = PRICED_RX.search(pick['text'])
+    delta = abs(parse_money(pick['text'][m.start():]))
+    want = base + delta
+    page.locator(J['box']).first.select_option(pick['value'])
+    page.wait_for_timeout(600)
+    _settle(page)
+    now, _was = _price_now(main)
+    assert now is not None and same_money(now, want), (
+        f"Choosing '{pick['text']}' for '{shown}' shows the price {now}; {base} + {delta} = {want}")
+    _step_ok(f"choosing '{pick['text']}' shows {now} ({base} + {delta})")
+    _open_cart(page, J)
+    in_cart = _text(page).lower()
+    page.goto(J['product_url'])
+    _settle(page)
+    page.locator(J['box']).first.select_option(pick['value'])
+    _add_current(page, J, shown)
+    try:
+        _open_cart(page, J)
+        row = _cart_row(page, shown[:40])
+        assert row is not None, f"The cart does not list '{shown}' after adding it"
+        unit = _line_unit(row)
+        assert unit is not None and same_money(unit, want), (
+            f"The cart charges {unit} for '{shown}' ({pick['text']}); the product page charges {want}")
+        _step_ok(f'the cart charges {unit} for that option')
+    finally:
+        if shown.lower()[:40] not in in_cart:
+            _open_cart(page, J)
+            _remove_line(page, J, shown)
+    _no_new_errors(console_errors, errors_before, 'The variant price journey')
+
+
+def _guest_cart_journey(page, console_errors, J):
+    """A visitor puts a product in the cart, then signs in (same browser): the cart still lists it. The line is removed
+    again. A product already in the test account's cart is not used (its line would not be this test's)."""
+    if not (hasattr(pytest, 'qa_fresh_visitor') and hasattr(pytest, 'qa_sign_in')):
+        pytest.skip('this run has no recorded login: a visitor cannot sign in here')
+    errors_before = len(console_errors)
+    _open_cart(page, J)
+    account_cart = _text(page)
+    tab = pytest.qa_fresh_visitor(page)
+    try:
+        shown, _now, _was = _open_product(tab, dict(J, guest=True), avoid=account_cart)
+        _add_current(tab, dict(J, guest=True), shown)
+        _open_cart(tab, J)
+        assert _cart_row(tab, shown[:40]) is not None, f"The visitor's cart does not list '{shown}' after adding it"
+        _step_ok(f"as a visitor the cart lists '{shown}'")
+        if not pytest.qa_sign_in(tab):
+            _inconclusive('signing in from the visitor browser did not work: the cart after signing in was not seen')
+            return
+        _step_ok('signed in as the test account in the same browser')
+        _open_cart(tab, J)
+        assert _cart_row(tab, shown[:40]) is not None, (
+            f"After signing in, the cart no longer lists '{shown}', which was added as a visitor (the visitor's cart "
+            'was lost at sign-in)')
+        _step_ok(f"after signing in the cart still lists '{shown}'")
+        _remove_line(tab, J, shown)
+    finally:
+        tab.context.close()
+    _no_new_errors(console_errors, errors_before, 'The visitor cart journey')
+
+
+# ------------------------------------------------------------------ R8: the owner's declared promotion rules
+APPLY_CTL = _re.compile(r'^\s*(apply|redeem|use)( coupon| code| promo)?\s*$', _re.I)
+UPDATE_CTL = _re.compile(r'update|recalculate|refresh', _re.I)
+
+
+def _apply_coupon(page, code):
+    """Type a coupon code and apply it: (the discount the cart shows now - 0 when none, the website's new words)."""
+    box = page.locator(COUPON_BOX)
+    assert box.count() and box.first.is_visible(), 'The cart has no coupon box'
+    box.first.fill(code)
+    form = box.first.locator('xpath=ancestor::form[1]')
+    apply = _control(page, APPLY_CTL, form if form.count() else None)
+    assert apply is not None, 'The coupon box has no Apply button'
+    said = _messages(page)
+    _leaving(page)
+    apply.click(timeout=5000)
+    page.wait_for_timeout(800)
+    _settle(page)
+    return amounts(_text(page)).get('discount') or _D('0'), _new_messages(page, said, 1000)
+
+
+def _raise_line(page, J, shown, qty):
+    row = _cart_row(page, shown[:40])
+    box = row.locator(QTY_BOX) if row is not None else None
+    if box is None or not box.count():
+        return False
+    box.first.fill(str(qty))
+    box.first.dispatch_event('change')
+    update = box.first.locator('xpath=ancestor::form[1]').locator('button, input[type=submit]').filter(has_text=UPDATE_CTL)
+    if update.count():
+        _leaving(page)
+        update.first.click(timeout=5000)
+    page.wait_for_timeout(800)
+    _settle(page)
+    return True
+
+
+def _promo_journey(page, console_errors, J):
+    """The promotion rules the owner declared (TEST_PROMO_RULES), never guessed: an expired code gives no discount; a
+    code with a minimum purchase is refused below it and accepted at it; only one coupon per order; free delivery from
+    a stated subtotal. In its own cart (a new visitor browser, or a new signed-in one with an empty cart)."""
+    rules = SETTINGS.get('promo_rules') or {}
+    if not rules:
+        pytest.skip('no promotion rules were declared for this run (TEST_PROMO_RULES)')
+    if J.get('visitor') and hasattr(pytest, 'qa_fresh_visitor'):
+        tab = pytest.qa_fresh_visitor(page)
+    else:
+        tab = _signed_in_tab(page, 'the promotion rules check')
+        if tab is None:
+            return
+    errors_before = len(console_errors)
+    try:
+        _promo_steps(tab, dict(J, guest=bool(J.get('visitor'))), rules)
+    finally:
+        tab.context.close()
+    _no_new_errors(console_errors, errors_before, 'The promotion rules journey')
+
+
+def _promo_steps(page, J, rules):
+    _open_cart(page, J)
+    if not EMPTY_RX.search(_text(page)):
+        _inconclusive('the cart of the new browser already holds items: the promotion rules were not checked')
+        return
+    shown, now, _was = _open_product(page, J)
+    _add_current(page, J, shown)
+    _open_cart(page, J)
+    row = _cart_row(page, shown[:40])
+    assert row is not None, f"The cart does not list '{shown}'"
+    unit = _line_unit(row) or now
+    checked = 0
+    if rules.get('expired'):
+        code = rules['expired']
+        got, told = _apply_coupon(page, code)
+        assert not got, f"The expired coupon '{code}' was accepted: a discount of {got} is shown"
+        _step_ok(f"the expired coupon '{code}' gives no discount" + (f": '{told[0][:80]}'" if told else ''))
+        checked += 1
+    least = _D(str((rules.get('min_purchase') or {}).get('min') or 0))
+    free_from = _D(str(rules.get('free_shipping_over') or 0))
+    applied = None
+    if least and (rules.get('min_purchase') or {}).get('code'):
+        code = rules['min_purchase']['code']
+        sub = amounts(_text(page)).get('subtotal') or unit
+        if sub < least:
+            got, told = _apply_coupon(page, code)
+            assert not got, f"'{code}' needs a subtotal of {least}, but it was accepted at {sub} (a discount of {got})"
+            _step_ok(f"'{code}' is refused at {sub} (its minimum is {least})"
+                     + (f": '{told[0][:80]}'" if told else ''))
+        else:
+            _note(f'the cart already holds {sub}, at least the minimum {least}: below it was not tried')
+    target = max(least, free_from)
+    if target and unit:
+        need = int((target / unit).to_integral_value(rounding='ROUND_CEILING'))
+        if need > 1 and not _raise_line(page, J, shown, need):
+            _note('the cart line has no quantity box: a larger subtotal could not be reached')
+    sub = amounts(_text(page)).get('subtotal') or _D('0')
+    if least and (rules.get('min_purchase') or {}).get('code'):
+        code = rules['min_purchase']['code']
+        if sub >= least:
+            got, told = _apply_coupon(page, code)
+            assert got, (f"'{code}' was refused at a subtotal of {sub}; its declared minimum is {least}"
+                         + (f": '{told[0][:80]}'" if told else ''))
+            _step_ok(f"'{code}' is accepted at {sub} (a discount of {got})")
+            applied = (code, got)
+            checked += 1
+        else:
+            _inconclusive(f'the subtotal stays {sub}, below the minimum {least}: acceptance at the minimum not tested')
+    codes = [c for c in rules.get('one_coupon') or [] if c]
+    if len(codes) >= 2:
+        if applied is None or applied[0] not in codes:
+            got, _told = _apply_coupon(page, codes[0])
+            applied = (codes[0], got) if got else None
+        if applied is None:
+            _note(f"'{codes[0]}' gave no discount here: one coupon per order was not tested")
+        else:
+            for code in [c for c in codes if c != applied[0]]:
+                got, told = _apply_coupon(page, code)
+                text = _text(page)
+                stacked = applied[0].lower() in text.lower() and code.lower() in text.lower() and got > applied[1]
+                assert not (stacked and got - applied[1] >= _D('0.01')), (
+                    f"Two coupons were combined: '{applied[0]}' and '{code}' together give a discount of {got} "
+                    f"('{applied[0]}' alone gave {applied[1]}); the declared rule is one coupon per order")
+                _step_ok(f"a second coupon '{code}' was not added to '{applied[0]}'"
+                         + (f": '{told[0][:80]}'" if told else ''))
+                if got != applied[1]:
+                    applied = (code, got)
+            checked += 1
+    if free_from:
+        if sub < free_from:
+            _inconclusive(f'the subtotal stays {sub}, below the declared free-delivery amount {free_from}: not tested')
+        else:
+            _to_checkout(page, J)
+            if _logged_out(page):
+                _inconclusive('the checkout asks to sign in: free delivery was not checked')
+            else:
+                _place_ctl, form = _checkout_form(page)
+                charges = []
+                for r in form.locator('input[type=radio]').all():
+                    try:
+                        label = r.evaluate(LABEL_JS)
+                        if r.is_visible() and not COD_RX.search(label) and parse_money(label) is not None:
+                            charges.append(abs(parse_money(label)))
+                    except Exception:
+                        continue
+                cheapest = min(charges) if charges else amounts(_text(page)).get('shipping')
+                assert cheapest is not None, 'The checkout shows no delivery charge to compare'
+                assert cheapest == 0, (f'The subtotal is {sub} (free delivery is declared from {free_from}), but the '
+                                       f'cheapest delivery costs {cheapest}')
+                _step_ok(f'from a subtotal of {sub} delivery is free (declared from {free_from})')
+                checked += 1
+    if not checked:
+        _inconclusive('none of the declared promotion rules could be checked on this website')
 '''
 
 
 # the shop journeys written to ORDER_FILE (one session each, values carried across pages) -> their driver
 SHOP_JOURNEYS = {"order": "_order_journey", "empty_cart": "_empty_cart_journey", "abandon": "_abandon_journey",
                  "wishlist": "_wishlist_journey", "discount": "_discount_journey", "guest": "_guest_journey",
-                 "stock": "_stock_journey", "custom": "_custom_journey", "after_sales": "_after_sales_journey"}
+                 "stock": "_stock_journey", "custom": "_custom_journey", "after_sales": "_after_sales_journey",
+                 "stock_order": "_stock_order_journey", "cod": "_cod_journey", "compare": "_compare_journey",
+                 "variant_price": "_variant_price_journey", "guest_cart": "_guest_cart_journey",
+                 "promo": "_promo_journey"}
+
+
+def promo_rules() -> dict:
+    """The owner's declared promotion rules (TEST_PROMO_RULES, R8), checked for shape: only the known keys, codes as
+    short text, amounts as non-negative numbers. Anything else is left out - a rule is never guessed."""
+    import json
+
+    from .config import settings
+    try:
+        raw = json.loads(settings.promo_rules or "{}")
+    except ValueError:
+        return {}
+    if not isinstance(raw, dict):
+        return {}
+
+    def code(x):
+        return x.strip()[:40] if isinstance(x, str) and x.strip() else None
+
+    def amount(x):
+        return float(x) if isinstance(x, (int, float)) and not isinstance(x, bool) and x >= 0 else None
+    out = {}
+    if code(raw.get("expired")):
+        out["expired"] = code(raw["expired"])
+    mp = raw.get("min_purchase")
+    if isinstance(mp, dict) and code(mp.get("code")) and amount(mp.get("min")):
+        out["min_purchase"] = {"code": code(mp["code"]), "min": amount(mp["min"])}
+    one = [code(c) for c in raw.get("one_coupon") or [] if code(c)] if isinstance(raw.get("one_coupon"), list) else []
+    if len(one) >= 2:
+        out["one_coupon"] = one[:4]
+    if amount(raw.get("free_shipping_over")):
+        out["free_shipping_over"] = amount(raw["free_shipping_over"])
+    return out
 
 
 def order_journey_test(c: dict) -> list[str]:

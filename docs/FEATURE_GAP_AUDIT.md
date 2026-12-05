@@ -461,7 +461,21 @@ mocked AI. Nothing here was verified on a live site, a real device, macOS or Win
 | P3 | **Done, opt-in** (`TEST_POOL_ACCOUNTS`) - leased accounts per cart test (SQLite lease, dead-process and expiry recovery), own context / cookies / cart per account, waits when short of accounts, never two tests on one account, redacted | `tests/test_account_pool_p3.py`: 3 accounts / 6 cart tests in parallel without contamination, a contamination control (shared account is caught), 1 account serialises, crash recovery, no secret in any output |
 | P2 | **Measured, not implemented** - see `docs/ORCHESTRATION_DESIGN.md` § Measurements | awaiting your decision |
 
-## 9. Final feature matrix (after Wave 0, Wave 1 and Wave 2)
+### Remaining gaps R1–R10
+
+Verification is local as for Wave 1: Linux container, real Chromium where stated, local fixtures, no AI. Nothing
+here was verified on a live site, a real phone, Safari, macOS or Windows.
+
+| # | Status | Commit | Verification |
+|---|---|---|---|
+| R1 | **Done** - INP-style interaction latency (lab) from the tests' own clicks via Event Timing; `inp_ms` budget | `8d0cddb` | real Chromium on a planted slow handler and a fast control; not real-user INP |
+| R2 | **Done** - drag and drop: the item lands and does not vanish; sortable lists reorder with every item exactly once | `7630200` | real Chromium on planted drop / reorder defects with clean controls |
+| R3 | **Done** - visual baselines per browser (`VISUAL_BROWSERS`), areas a person masks (`VISUAL_MASK`) | `cb846b3` | Chromium, Firefox and WebKit builds here; approval still required |
+| R4–R8 | **Done, opt-in where an order is placed** - stock lowered by an order and restored on cancel (`TEST_STOCK_ORDER`), cash on delivery (`TEST_COD_ORDERS`), product comparison, option prices, a visitor's cart after sign-in, declared promotion rules (`TEST_PROMO_RULES`) | R4–R8 commit | `tests/test_shop_r4r8.py`: real Chromium on OrderShop, a clean run and planted defects for each rule |
+| R9 | **Done** - response headers per spec, 401 / 403 matrix (`API_AUTH_MATRIX`, `API_LIMITED_TOKEN`), page ↔ own API consistency during discovery, OpenAPI version diff (`api_spec_diff.json`) | R9 commit | `tests/test_api_r9.py`: a mock API, and real Chromium for the page ↔ API check |
+| R10 | **Done, not verified on a device** - Android network interruption (`ANDROID_NETWORK_CHECK`): Wi-Fi / data off and back, crash / closed / still offline are findings, the network always restored as it was | R10 commit | `tests/test_android_network_r10.py`: a mocked adb and driver only |
+
+## 9. Final feature matrix (after Wave 0, Wave 1, Wave 2 and the remaining gaps R1–R10)
 
 Every capability of the original request that §2 listed as MISSING, PARTIAL or in conflict, with its state now.
 **Nothing here is live verified**: "Implemented" means implemented and verified locally (Linux container, real
@@ -480,24 +494,24 @@ Chromium / Firefox / WebKit builds where stated, local fixtures, no AI or a mock
 | | Tablet, laptop, landscape, custom sizes | Implemented | W2 (simulated viewports, not devices) |
 | | Keyboard, focus, traps, contrast, headings, ARIA (axe-core) | Implemented | W3; passing is not WCAG conformance |
 | | Navigation Timing, LCP, CLS, thresholds | Implemented | D1, W4 (lab numbers) |
-| | Interaction latency (INP) | Missing | not measured |
+| | Interaction latency (INP-style, lab) | Implemented | R1: Event Timing of the tests' own clicks, `inp_ms` budget; Chromium and Firefox measured, WebKit says *not measured* |
 | | Offline, slow network, interrupted request, recovery | Implemented (opt-in) | W5 |
 | | Upload journey, confirm dialog Cancel | Implemented | W6 |
-| | Drag and drop | Missing | not built |
+| | Drag and drop | Implemented | R2: drop area (lands, not lost) and sortable lists (order changes, none lost or duplicated) |
 | | Hover, date-picker widgets, infinite scroll assertions | Partial | discovered / handled, no dedicated assertions |
-| | Visual: per-browser baselines, user masking | Missing | baselines per site and viewport |
+| | Visual: per-browser baselines, user masking | Implemented (opt-in) | R3: `VISUAL_BROWSERS` (Firefox / WebKit builds, approved per browser), `VISUAL_MASK` |
 | Auth | Logout + protected page, dropped session, remember me, two accounts, reset via a test mailbox | Implemented (opt-in) | W7 (session expiry is *simulated*) |
 | | Lockout policy | Partial | local fixture only by policy; no repeated attempts on real sites |
 | | E-mail / SMS OTP | Partial | a person types it; TOTP implemented |
 | E-commerce | Payment cancel, simulated time-out and retry, double submit, script-sent duplicate | Implemented (opt-in) | W8 (`TEST_DUPLICATE_SUBMIT`) |
 | | Partial return, exchange | Implemented (opt-in) | W8 (`TEST_AFTER_SALES`) |
 | | Stock limit in cart, personalization text, wishlist persistence + price | Implemented | W8 |
-| | Stock decrease after an order / restore after cancel | Missing | stated in README |
-| | Cash on delivery, product comparison, variant-specific price, guest → login cart persistence | Missing | not built |
-| | Expired coupon, minimum purchase, multiple promotions, free shipping | Missing | needs declared rules |
+| | Stock decrease after an order / restore after cancel | Implemented (opt-in) | R4: `TEST_STOCK_ORDER`, sandbox test order on OrderShop |
+| | Cash on delivery, product comparison, variant-specific price, guest → login cart persistence | Implemented | R5–R7 (a COD test order only with `TEST_COD_ORDERS`); OrderShop fixture only |
+| | Expired coupon, minimum purchase, multiple promotions, free shipping | Implemented (declared rules) | R8: `TEST_PROMO_RULES`; nothing is guessed. Coupon removal not checked |
 | REST API | Idempotency, request dependencies, dynamic values, webhooks | Implemented | W9 |
-| | Header assertions, systematic 401 / 403, UI ↔ API consistency, spec diff | Partial / Missing | as in §2.5 |
-| Mobile | Network interruption on a device | Missing | |
+| | Header assertions, systematic 401 / 403, UI ↔ API consistency, spec diff | Implemented | R9: documented headers + JSON content type; `API_AUTH_MATRIX` / `API_LIMITED_TOKEN` (opt-in); `api_spec_diff.json`; `ui_api_mismatch` crawl issues (price / stated stock). Mock APIs and a local page only |
+| Mobile | Network interruption on a device | Implemented (opt-in), **not verified on a device** | R10: `ANDROID_NETWORK_CHECK`; verified with a mocked adb / driver only |
 | | Real Android device, iOS (macOS) | **Blocked** here | no device / no macOS |
 | Requirements | Run-time Jira issue creation | Fixed (D2) | propose-only, human approval |
 | | Similarity search across existing bugs | Partial | marker search only |

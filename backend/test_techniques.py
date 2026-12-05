@@ -35,18 +35,21 @@ TECHNIQUES = (BVA, EP, DT, ST)
 
 BOUNDARY_VARIANTS = {"at_min", "below_min", "at_max", "above_max", "too_short", "min_exact", "max_exact",
                      "max_plus_1"}
-SHOP_KINDS = {"order", "empty_cart", "abandon", "wishlist", "discount", "guest", "stock", "custom", "after_sales"}
+SHOP_KINDS = {"order", "empty_cart", "abandon", "wishlist", "discount", "guest", "stock", "custom", "after_sales",
+              "stock_order", "cod", "compare", "variant_price", "guest_cart", "promo"}
 
 # The generic order life cycle (no website's own words: the journeys find each control by what it does).
 # (from, to, how, valid, journey kinds that walk it)
 ORDER_TRANSITIONS = [
     ("Browsing", "Cart has items", "add a product to the cart", True, {"order", "abandon", "discount", "guest",
-                                                                       "stock", "custom", "after_sales"}),
+                                                                       "stock", "custom", "after_sales",
+                                                                       "stock_order", "cod", "variant_price",
+                                                                       "guest_cart", "promo"}),
     ("Cart has items", "Browsing", "remove the last line / leave the cart", True, {"abandon"}),
-    ("Cart has items", "Checkout", "go to the checkout", True, {"order", "guest", "after_sales"}),
+    ("Cart has items", "Checkout", "go to the checkout", True, {"order", "guest", "after_sales", "stock_order", "cod"}),
     ("Checkout", "Cart has items", "cancel the payment", True, {"order"}),
-    ("Checkout", "Order placed", "place the order", True, {"order", "guest", "after_sales"}),
-    ("Order placed", "Cancelled", "cancel the order", True, {"order"}),
+    ("Checkout", "Order placed", "place the order", True, {"order", "guest", "after_sales", "stock_order", "cod"}),
+    ("Order placed", "Cancelled", "cancel the order", True, {"order", "stock_order", "cod"}),
     ("Delivered", "Return requested", "request a return", True, {"order"}),
     ("Delivered", "Partially returned", "return part of the order", True, {"after_sales"}),
     ("Delivered", "Exchange requested", "exchange an item", True, {"after_sales"}),
