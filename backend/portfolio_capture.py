@@ -6,7 +6,6 @@ evaluators can run on observed data. Missing fields stay absent (unknown).
 from __future__ import annotations
 
 import json
-import statistics
 from pathlib import Path
 
 
@@ -39,22 +38,10 @@ def _a11y_page(app_map: list[dict]) -> dict:
 
 
 def _performance(app_map: list[dict]) -> dict | None:
-    times = []
-    for page in app_map or []:
-        try:
-            ms = float(page.get("load_time_ms"))
-        except (TypeError, ValueError):
-            continue
-        if ms >= 0:
-            times.append(ms)
-    if not times:
-        return None
-    return {
-        "dom_content_loaded_ms": statistics.median(times),
-        "load_ms": max(times),
-        "largest_contentful_paint_ms": statistics.median(times),
-        "samples": len(times),
-    }
+    """Lab timings of the discovered pages (perf_metrics.summarize): each metric only when it was measured. The
+    median time to open a page is page_open_ms - it is never reported as an LCP or a DOMContentLoaded time."""
+    from .perf_metrics import summarize
+    return summarize(app_map)
 
 
 def _security(app_map: list[dict], source_url: str = "") -> dict | None:

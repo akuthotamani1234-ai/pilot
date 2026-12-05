@@ -2726,6 +2726,10 @@ def discovery_agent(state: QAState, *, on_visit_start=None, on_inventory=None) -
                         print(f"  [discovery] Blocked: {url} - {block['message']}", flush=True)
                         continue
                 entry["load_time_ms"] = int((time.time() - t0) * 1000)
+                from ..perf_metrics import collect as _perf
+                perf = _perf(page)  # (lab LCP / CLS / Navigation Timing - each only when the browser exposes it)
+                if perf:
+                    entry["perf"] = perf
                 entry["final_url"] = page.url
                 if resp is not None:
                     try:

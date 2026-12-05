@@ -24,6 +24,11 @@ def test_a_performance_portfolio_does_not_follow_a_link(tmp_path, monkeypatch):
         def goto(self, *_args, **_kwargs):
             return None
 
+        def evaluate(self, *_args):  # (what the browser's performance APIs report for the page)
+            return {"measurement": "lab", "supported": ["navigation", "largest-contentful-paint", "layout-shift"],
+                    "unavailable": [], "navigation": {"ttfb_ms": 5, "dom_content_loaded_ms": 40, "load_ms": 60},
+                    "lcp_ms": 50, "cls": 0.0}
+
     class _Browser:
         def new_page(self):
             return _Page()

@@ -64,7 +64,8 @@ def evaluate_performance(timings: dict | None, budgets: dict | None = None) -> d
     """Compare observed timings (ms) with budgets. Missing timings stay unknown."""
     if not isinstance(timings, dict) or not timings:
         return _unknown("performance", "no performance timings recorded")
-    budgets = budgets or {"dom_content_loaded_ms": 3000, "load_ms": 5000, "largest_contentful_paint_ms": 4000}
+    budgets = budgets or {"dom_content_loaded_ms": 3000, "load_ms": 5000, "largest_contentful_paint_ms": 4000,
+                         "cumulative_layout_shift": 0.1}
     findings = []
     for key, limit in budgets.items():
         if key not in timings:
@@ -86,6 +87,8 @@ def evaluate_performance(timings: dict | None, budgets: dict | None = None) -> d
         "reason": f"{len(findings)} budget breach(es)" if findings else "",
         "findings": findings,
         "checked": checked,
+        "not_measured": [k for k in budgets if k not in timings],  # (unknown - never counted as a pass)
+        "measurement": timings.get("measurement", "lab"),
     }
 
 

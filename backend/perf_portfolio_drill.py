@@ -9,6 +9,7 @@ import json
 import time
 from pathlib import Path
 
+from .perf_metrics import collect, summarize
 from .portfolio_gates import evaluate_performance
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -39,14 +40,16 @@ def run_perf_portfolio_drill(*, ops_dir: Path | None = None) -> dict:
 
     store = DemoStore().start()
     samples: list[float] = []
+    pages: list[dict] = []
     try:
         with sync_playwright() as pw:
             browser = pw.chromium.launch()
             page = browser.new_page()
             for path in PATHS:
                 t0 = time.perf_counter()
-                page.goto(store.url.rstrip("/") + path, wait_until="domcontentloaded")
-                samples.append((time.perf_counter() - t0) * 1000.0)
+                page.goto(store.url.rstrip("/") + path, wait_until="load")
+                pages.append({"load_time_ms": (time.perf_counter() - t0) * 1000.0, "perf": collect(page)})
+                samples.append(pages[-1]["load_time_ms"])
             browser.close()
     finally:
         try:
@@ -54,14 +57,7 @@ def run_perf_portfolio_drill(*, ops_dir: Path | None = None) -> dict:
         except Exception:
             pass
 
-    timings = None
-    if samples:
-        timings = {
-            "dom_content_loaded_ms": sorted(samples)[len(samples) // 2],
-            "load_ms": max(samples),
-            "largest_contentful_paint_ms": sorted(samples)[len(samples) // 2],
-            "samples": len(samples),
-        }
+    timings = summarize(pages) if samples else None  # (measured metrics only: an LCP is never a load time)
     portfolio = evaluate_performance(timings)
     evidence = {
         "gate_f_complete": False,

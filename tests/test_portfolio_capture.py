@@ -27,7 +27,8 @@ def test_a_portfolio_does_not_follow_a_link_into_another_folder(tmp_path):
     written = real / "a11y_page.json"
     assert written.is_file() and not written.is_symlink()
     assert secret not in written.read_bytes()
-    assert saved["performance"]["load_ms"] == 800
+    assert saved["performance"]["page_open_max_ms"] == 800
+    assert "largest_contentful_paint_ms" not in saved["performance"]  # (D1: a load time is never an LCP)
     assert (real / "compatibility.json").is_file()
     assert (nested / "keep.txt").read_bytes() == secret
 
@@ -38,6 +39,8 @@ def test_capture_writes_a11y_perf_and_security(tmp_path):
             "url": "https://shop.test/",
             "final_url": "https://shop.test/",
             "load_time_ms": 800,
+            "perf": {"measurement": "lab", "unavailable": [], "lcp_ms": 650, "cls": 0.02,
+                     "navigation": {"ttfb_ms": 90, "dom_content_loaded_ms": 400, "load_ms": 700}},
             "inputs": [{"name": "q", "label": "Search", "selector": "#q"},
                        {"name": "email", "label": "", "selector": "#email"}],
             "buttons": [{"selector": "#icon", "named": False}],
@@ -59,7 +62,10 @@ def test_capture_writes_a11y_perf_and_security(tmp_path):
     assert (tmp_path / "performance.json").is_file()
     assert (tmp_path / "security_headers.json").is_file()
     assert (tmp_path / "compatibility.json").is_file()
-    assert out["performance"]["load_ms"] == 1200
+    assert out["performance"]["page_open_max_ms"] == 1200
+    assert out["performance"]["page_open_ms"] == 1000
+    assert out["performance"]["load_ms"] == 700  # (Navigation Timing of the one page that measured it)
+    assert out["performance"]["largest_contentful_paint_ms"] == 650
     assert out["security_headers"]["https"] is True
     assert out["compatibility"]["mobile"] == 2
     portfolios = evaluate_portfolios(
