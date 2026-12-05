@@ -186,3 +186,18 @@ Verified so far **only on the local fixture** `tests/order_shop.py` (real Chromi
 | Mandatory assertions | Option chosen and kept in the cart line; empty cart message, total 0, badge 0, no checkout; cart kept and no order after leaving the checkout; wishlist identity, price, count, no duplicate, move, remove; sale price equal on list, page, cart and checkout, stated % matches; empty guest checkout refused; one checkout = one order. |
 | Estimated AI | $0 (rules only). |
 | Acceptance | Every journey Passed, Failed with evidence, or Skipped with a stated reason (not applicable / unavailable product / unsupported control / missing prerequisite). Your sandbox dashboard shows only the expected test payments. |
+
+## 13. Prerequisites, parallel accounts and parallel stages (P4, P3, P1)
+
+Verified so far **only on local fixtures** (`tests/bank_site.py`, the account-cart fixture in
+`tests/test_account_pool_p3.py`; real Chromium, no AI). Not run on any external website.
+
+| Item | Plan |
+|---|---|
+| Target | A staging site you own with a login (P4, P1); for P3 a staging shop with **several test accounts you own**. |
+| P4 | Run any strategy. Check `dependencies.json` (logged-in cases after the login journey) and Studio › Dependencies. Then break the sign-in on staging (e.g. a wrong `TEST_PASSWORD`): the login journey must fail, dependants that did not pass must read *Blocked: its prerequisite … did not pass*, never Failed. With requirement cases linked "is blocked by" in Jira, the same in the requirement execution. |
+| P3 | `TEST_POOL_ACCOUNTS=a:…,b:…,c:…` and `TEST_WORKERS=3`. Each account's cart must hold only its own test's items; `account_pool.json` shows 3 accounts, `still_held: 0`. With one pool account the cart tests run one after another (waits recorded). Passwords must appear nowhere in the run folder (`grep`). |
+| P1 | `QPILOT_STAGE_PARALLEL=1` on a site with many pages. Compare with an unset flag on the same commit: the same cases, outcomes and visual counts; `phase_timings.jsonl` and the wall time show the gain (or none). |
+| Safety | No real payment; staging only; the accounts' carts are emptied by the tests themselves. |
+| Estimated AI | $0 with `LLM_PROVIDER=none`; P2 needs one approved real-AI run to measure design and generation time. |
+| Acceptance | As above, with results reported separately from the local-fixture results. |

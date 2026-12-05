@@ -430,3 +430,33 @@ setup → discovery ─┬─ change_detection → test_design → review_gate �
 **Migration notes.**
 - **Jira:** installations with `JIRA_PROJECT` set no longer get issues created by runs. Proposals appear under Studio › Jira › Write-back. To send them, set `QPILOT_JIRA_WRITEBACK=1`, connect Jira, switch write-back on for that connection, and store a write token; then approve and send.
 - **Visual:** `VISUAL_AUTO_APPROVE=true` in CI no longer changes the baseline. Approve with `main.py --approve-visual RUN --approver NAME --reason TEXT`.
+
+### Wave 1
+
+Verification is local: Linux container, real Chromium (Firefox and WebKit where stated), local fixtures, no AI or a
+mocked AI. Nothing here was verified on a live site, a real device, macOS or Windows, or with a real AI provider.
+
+| # | Status | Commit | Verification |
+|---|---|---|---|
+| W1 | **Done** - generated tests run in the chosen browser (`BROWSER`: chromium / firefox / webkit / chrome / msedge) and screen size; results name the browser | `5902efc` | `tests/test_browsers.py`: Chromium, Firefox and WebKit (Playwright builds) run here. Branded Chrome / Edge and real Safari not verified. |
+| W2 | **Done** - laptop and landscape sizes; layout (overflow / cut-off) checked at the extra sizes | `a9f0160` | `tests/test_browsers.py` planted responsive defect (simulated viewports, not devices) |
+| W3 | **Done** - pinned axe-core 4.14.1 (SHA-256 checked) + keyboard / focus checks; automated vs manual review separated | `4c6e63f` | `tests/test_a11y.py` on a planted fixture. Passing is not WCAG conformance. |
+| W4 | **Done** - lab performance budgets, slow resources, failed requests (on top of D1) | `4bb4c87` | `tests/test_perf_budgets.py` (lab numbers, one local machine) |
+| W5 | **Done** - opt-in network checks: offline, slow, interrupted request, recovery | `c242e48` | `tests/test_network_checks.py` (planted `/bad`, clean `/good`) |
+| W6 | **Done** - upload accept-list and confirm-dialog Cancel checks | `922f93c` | `tests/test_interactions.py` |
+| W7 | **Done** - opt-in auth checks: logout, dropped session (simulated expiry), persistence, remember me, two accounts, reset via a test mailbox | `29e30f3` | `tests/test_auth_checks.py` on `tests/auth_site.py` |
+| W8 | **Done** - payment cancel, interrupted / duplicate orders, stock, personalization, wishlist persistence and price (the same product's list price vs its wishlist price, read at run time), partial return and exchange | `3dbda4b` | `tests/test_shop_w8.py`, `tests/test_order_journey.py` planted defects on OrderShop, with clean controls |
+| W9 | **Done** - API idempotency, request dependencies, dynamic values, webhooks | `2128b8a` | `tests/test_api_w9.py` |
+| W10 | **Done** - test-design techniques named per case: boundary, equivalence, decision table, state transition | `0b6556a` | `tests/test_techniques.py` |
+| W11 | **Done** - per-run AI token and retry caps, pre-run cost **range**, live remaining budget (backend-enforced) | `4d57412` | `tests/test_ai_run_caps.py` (mocked AI) |
+| W12 | **Done** - PDF report, Teams and e-mail notifications (opt-in), GitLab CI and Jenkins templates | `148e0b3` | `tests/test_reports_notify_w12.py` (local mock servers; nothing sent externally) |
+| W13 | **Done** - synthetic banking fixture; Studio › Dependencies graph of real recorded outcomes | this branch (W13 commit) | `tests/test_bank_w13.py` (clean run all passing, planted off-by-one limit caught; the fixture also exposed and fixed two engine defects: a tagged value longer than a box's `maxlength`, and the input check ignoring a page's pre-selected option); the view checked in real Chromium at 1440 and 390 px: empty, data and error states, no console errors |
+
+### Wave 2
+
+| # | Status | Verification |
+|---|---|---|
+| P4 | **Done** - prerequisites for every strategy (`backend/dependencies.py`, the generated conftest): declared `depends_on` + the login rule, cycles reported, prerequisite-first scheduling, bounded cross-worker wait, Blocked (not Failed) when a declared prerequisite failed, post-run reclassification, cross-test data sharing, selective rerun with failed prerequisites | `tests/test_dependencies_p4.py`: real Chromium, two xdist workers on the bank fixture (clean and planted broken sign-in), the requirement bridge view and API |
+| P1 | **Done, opt-in** (`QPILOT_STAGE_PARALLEL=1`) - the visual check runs in a supervised background thread from change detection until the report; change detection → test design stay in order; execution waits (bounded) for a stage still running and then uses every browser, so the run is never longer than sequential (a first version took a browser away from the whole suite for a 0.3 s overrun - measured, fixed); crash and time-out isolated; resume runs it at the join. A LangGraph fan-out was not used: its supersteps run in lock-step, so a slow branch would still hold the others. | `tests/test_stages_p1.py`: graph shape, log merge, overlap, crash, time-out, resume, browser count, and the same bank fixture run sequentially and in parallel giving identical cases, outcomes, check counts, Blocked set and visual counts |
+| P3 | **Done, opt-in** (`TEST_POOL_ACCOUNTS`) - leased accounts per cart test (SQLite lease, dead-process and expiry recovery), own context / cookies / cart per account, waits when short of accounts, never two tests on one account, redacted | `tests/test_account_pool_p3.py`: 3 accounts / 6 cart tests in parallel without contamination, a contamination control (shared account is caught), 1 account serialises, crash recovery, no secret in any output |
+| P2 | **Measured, not implemented** - see `docs/ORCHESTRATION_DESIGN.md` § Measurements | awaiting your decision |

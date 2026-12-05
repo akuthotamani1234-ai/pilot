@@ -361,6 +361,45 @@ or typed. Each finding has its rule id, severity, the affected elements and the 
 section in the report). These automated checks find part of the problems; **passing them is not WCAG conformance**.
 `A11Y_CHECK=false` switches them off.
 
+### Test dependencies (P4) and the dependency graph (W13)
+Every strategy (autonomous, requirement, hybrid) runs its cases in prerequisite order:
+- **Where prerequisites come from** - a case's own `depends_on` (requirement cases: Jira links such as "is blocked
+  by", preconditions, or set by hand) and one rule: a case that needs the signed-in account comes after the run's
+  login journey. Circular prerequisites are reported and never followed.
+- **At run time** - prerequisites are scheduled first; a dependant on another worker waits for its prerequisite
+  (at most `QA_DEPENDENCY_WAIT_S`, default 120 s); independent cases run in parallel as before. A test may hand a
+  value to its dependants (`pytest.qa_share("order_id", v)` / `pytest.qa_shared("order_id")`; values are redacted).
+- **Blocked vs Failed** - when a declared prerequisite failed, its dependant is not run and is reported *Blocked by
+  prerequisite X*, never Failed. After the run, a non-passing case whose prerequisite chain failed is reclassified
+  Blocked (its own result is kept); a dependant that passed stays Passed. The login rule only orders cases: it never
+  skips them.
+- **Reruns** - re-checking a case also re-runs its prerequisites that did not pass, first.
+- **Studio › Dependencies** - the prerequisite graph of an execution with each case's **recorded** outcome (failed
+  prerequisites and the cases they blocked shown in red / amber), the reason and evidence, and the engine graph of the
+  execution's run (`dependencies.json`). Nothing in it is simulated; with no execution yet it says so.
+- **Banking fixture** - `tests/bank_site.py` (synthetic: sign-in, accounts, transfer with limits, statement) with
+  planted defects, used by `tests/test_bank_w13.py` and the dependency tests.
+
+### Several test accounts in parallel (P3, opt-in)
+With one test account the cart / order tests run one after another (one cart cannot be shared). With
+`TEST_POOL_ACCOUNTS=user1:pass1,user2:pass2,...` (at most 16, **test accounts you own**), those tests are split
+between the accounts and run in parallel, each signed in its own browser context (own cookies, storage and cart):
+- an account is **leased** to one worker at a time (`account_leases.sqlite` in the run folder) and released when its
+  test ends; a worker that crashed loses its lease (the dead process or an expired lease is taken over);
+- with fewer free accounts than workers, a worker **waits** (at most `QA_POOL_WAIT_S`, default 300 s) - two tests never
+  use the same account at once;
+- `account_pool.json` records the accounts used (numbers only, never names or passwords), waits, recoveries and the
+  most in use at once. The pool's passwords and names are redacted from logs, reports and scripts.
+Limits: the Studio has no field for the pool yet (`.env` only); the end-of-run cleanup uses the main account.
+
+### Parallel agent stages (P1, opt-in)
+`QPILOT_STAGE_PARALLEL=1` runs the **visual check** in the background from the moment change detection starts, so it
+no longer holds up test design, script generation and execution; it is joined before the report (at most
+`QPILOT_STAGE_JOIN_TIMEOUT_S`, default 1800 s). Change detection and test design stay in order (test design reads
+the detected changes). Execution does not start beside it: if the visual check is still running, execution waits for it and then uses every browser (the run is never longer than the sequential order). A crash or time-out of the
+background stage is recorded in the log and the run goes on; a resumed run performs it at the join. Off (the
+default) is the sequential graph, unchanged.
+
 ## 5. Output of a run
 Every run writes a folder `runs/<site>_<time>/`:
 
@@ -375,7 +414,7 @@ Every run writes a folder `runs/<site>_<time>/`:
 | `traces/` | Playwright trace of every failed test (open with `playwright show-trace <file>`; passwords removed) |
 | `changes.json` | What changed since the last run |
 | `visual.json` + `visual/` | The visual check: each page's look vs. its approved look, with the approved / changed pictures |
-| `integrations.json` | What was sent to Slack / Jira (only when they are set up) |
+| `integrations.json` | What was sent to Slack / Teams / e-mail, and the Jira defect proposals queued for approval (only when set up; a run never creates a Jira issue) |
 | `recheck.json` | Every re-check of a bug after a fix: fixed / still failing, and when |
 | `comparison.json` | Test-case results compared with the last run (regression) |
 | `crawl.json` | Route coverage: visited / not visited (page limit) / skipped with reason / blocked |

@@ -32,7 +32,7 @@ setup ─▶ discovery ─▶ change_detection ─▶ visual_check ─▶ test_d
 | failure_analysis | `agents/failure_analysis.py` | each failure → website bug / broken script / flaky / network / third party … |
 | self_healing | `agents/self_healing.py` | repairs broken selectors (never a check), then runs those tests again |
 | report | `agents/reporter.py` | release gates → verdict, `report.html`, `summary.json`, Excel |
-| integrations | `integrations.py` | only when set in `.env`: a Slack message, Jira issues for application defects (never sent twice) |
+| integrations | `integrations.py` | only when set in `.env`: a Slack / Teams / e-mail message; application defects become Jira **proposals** for human approval (never created by the run, never proposed twice) |
 
 `main.py` saves the state after every agent in `runs/<run>/checkpoint.sqlite`, so `--resume` can continue a stopped
 run. A crash, a stop or `RUN_TIME_LIMIT_MIN` still ends with a report (`runctl.py`).
