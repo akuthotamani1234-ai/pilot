@@ -265,6 +265,22 @@ def propose_defect(db, tenant: str, defect_id: str, actor: str, audit_db=None) -
     return w
 
 
+def propose_run_defect(db, tenant: str, *, connection_id: str, project: str, summary: str, description: str,
+                       issue_type: str = "Bug", links_to: str = "", evidence: dict | None = None,
+                       actor: str = "qpilot run") -> tuple[dict, bool]:
+    """A test RUN's application defect (backend/integrations.py) -> one stored Bug proposal, nothing sent. It waits in
+    the same queue as every other write: a named reviewer approves it, then send() checks the four conditions. The
+    evidence (run, fingerprint, screenshot path and hash, failed checks, requirement / test case ids) stays with it."""
+    if not (project or "").strip():
+        raise ValueError("a Jira project key is needed to propose an issue")
+    payload = {"summary": summary[:240], "description": description[:30000], "issue_type": issue_type or "Bug"}
+    if links_to and ISSUE_KEY.match(links_to):
+        payload["links_to"] = links_to
+    return _propose(db, tenant, connection_id=connection_id, operation=WriteOperation.create_issue,
+                    target=project.strip(), payload=payload, actor=actor,
+                    about={"kind": "run_defect", **(evidence or {})})
+
+
 # ---------------------------------------------------------------- decisions
 def _decide(db, tenant: str, write_id: str, reviewer: str, answer: str, audit_db=None) -> dict:
     w = get_write(db, tenant, write_id)

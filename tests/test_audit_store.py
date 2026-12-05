@@ -970,6 +970,11 @@ def test_a_scheduled_run_and_an_approved_look_stay_in_that_tenants_baseline(monk
     approved = client.post(
         "/api/visual/run-a/approve", headers={**header, "Authorization": "Bearer admin-1"}, json={},
     )
+    assert approved.status_code == 400 and "reason" in approved.json()["detail"]  # (D3: a reason is required)
+    approved = client.post(
+        "/api/visual/run-a/approve", headers={**header, "Authorization": "Bearer admin-1"},
+        json={"reason": "intended redesign"},
+    )
     assert approved.status_code == 200 and approved.json()["approved"] == 1
     assert (tmp_path / "baseline" / "t1" / "shop.test" / "visual" / "index.json").is_file()
     assert not (tmp_path / "baseline" / "shop.test").exists()

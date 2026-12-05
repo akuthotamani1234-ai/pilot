@@ -128,10 +128,39 @@ def test_the_look_is_compared_with_the_approved_look_and_a_person_approves_a_new
     # nothing is accepted silently: the approved look is still the old one
     assert load_index("shop")["pages"]["/"]["run_id"] == "run1"
 
-    assert approve(run3) == 1
-    assert load_index("shop")["pages"]["/"]["run_id"] == "run3"
+    with pytest.raises(ValueError, match="named person"):  # (D3: never without a name ...)
+        approve(run3)
+    with pytest.raises(ValueError, match="reason"):  # (... and a reason)
+        approve(run3, approver="Ana")
+    assert load_index("shop")["pages"]["/"]["run_id"] == "run1"
+    assert approve(run3, approver="Ana Reviewer", reason="intended redesign of the home page") == 1
+    page = load_index("shop")["pages"]["/"]
+    assert page["run_id"] == "run3"
+    rec = page["approval"]
+    assert rec["approver"] == "Ana Reviewer" and rec["reason"] == "intended redesign of the home page"
+    assert rec["run_id"] == "run3" and rec["at"]
+    assert rec["previous"]["desktop"]["approved_in_run"] == "run1" and len(rec["previous"]["desktop"]["sha256"]) == 64
+    assert (settings.baseline_dir / "shop" / "visual" / rec["previous"]["desktop"]["shot"]).is_file()  # (kept)
+    assert len(rec["proposed"]["desktop"]["sha256"]) == 64
+    assert rec["difference"]["desktop"]["diff_shot"] and rec["difference"]["desktop"]["changes"]
+    log = (settings.baseline_dir / "shop" / "visual" / "approvals.jsonl").read_text(encoding="utf-8").splitlines()
+    assert len(log) == 1 and json.loads(log[0])["approver"] == "Ana Reviewer"
     _, after = _crawl_and_check(tmp_path, monkeypatch, "run4", V2)
     assert after["counts"]["same"] == 1 and after["counts"]["changed"] == 0, after["pages"]
+
+
+def test_visual_auto_approve_is_ignored_and_a_change_waits_for_a_person(tmp_path, monkeypatch):
+    from backend.visual import load_index
+    monkeypatch.setattr(settings, "baseline_dir", tmp_path / "baseline")
+    monkeypatch.setattr(settings, "crawl_scope", "page")
+    monkeypatch.setattr(settings, "max_interactions_per_page", 0)
+    monkeypatch.setattr(settings, "visual_check", True)
+    _crawl_and_check(tmp_path, monkeypatch, "run1", V1)
+    monkeypatch.setattr(settings, "visual_auto_approve", True)  # (deprecated: must not accept the change)
+    _, changed = _crawl_and_check(tmp_path, monkeypatch, "run2", V2)
+    assert changed["counts"]["changed"] == 1 and changed["counts"]["approved"] == 0
+    assert changed["auto_approve_ignored"] is True
+    assert load_index("shop")["pages"]["/"]["run_id"] == "run1"  # (the approved look did not move)
 
 
 def test_the_report_and_its_limits_show_the_visual_check(tmp_path):
@@ -244,16 +273,28 @@ def test_slack_and_jira_get_only_application_defects_once(tmp_path, monkeypatch)
     assert len(slack) == 2  # (a message per run - Slack is a notice, Jira the record)
     text = json.loads(slack[0]["body"])["text"]
     assert "Cart total ignores the quantity" in text and "test_broken_locator" not in text and "Not Ready" in text
-    assert len(issues) == 1, [json.loads(i["body"]) for i in issues]  # the 2nd run: already reported, not again
-    fields = json.loads(issues[0]["body"])["fields"]
-    assert fields["labels"] == ["qpilot", "severity-high"]
-    assert fields["project"] == {"key": "QA"} and fields["summary"] == "[high] Cart total ignores the quantity"
+    # Decision of 5 December 2026: a run never writes to Jira - it PROPOSES (backend/atlassian/writeback.py)
+    assert issues == [] and files == [] and not [g for g in _Fake.got if g["path"].startswith("/rest/")]
+    from backend.atlassian import store, writeback
+    db = store.connect()
+    try:
+        writes = writeback.list_writes(db, "local")
+    finally:
+        db.close()
+    assert len(writes) == 1  # the 2nd run found the same problem: already proposed, not again
+    w = writes[0]
+    assert w["status"] == "proposed" and w["operation"] == "create_issue" and w["target"] == "QA"
+    assert w["payload"]["summary"] == "[high] Cart total ignores the quantity"
     for part in ("*Steps to reproduce:*\n# Open /cart\n# Set quantity 3", "*Expected:* Total 30", "TC-7",
                  "*Severity:* high", "*Next action:* Fix the website."):
-        assert part in fields["description"], part
-    assert issues[0]["headers"]["Authorization"].startswith("Basic ")
-    assert len(files) == 1 and files[0]["headers"]["X-Atlassian-Token"] == "no-check" and b"cart.png" in files[0]["body"]
-    assert out["log"][-1] == "Jira: 1 issue(s) created" and again["log"][-1] == "Jira: 0 issue(s) created, 1 already reported"
+        assert part in w["payload"]["description"], part
+    about = w["about"]
+    assert about["kind"] == "run_defect" and about["run_id"] == "run1" and about["test_case"] == "TC-7"
+    assert about["screenshot"] == "failure_screenshots/cart.png" and len(about["screenshot_sha256"]) == 64
+    assert "total 10 != 30" in about["failed_check"]
+    assert out["log"][-1] == "Jira: 1 defect proposal(s) waiting for approval (nothing sent)"
+    assert again["log"][-1] == ("Jira: 0 defect proposal(s) waiting for approval (nothing sent), "
+                                "1 already proposed or reported")
     saved = (run_dir / "integrations.json").read_text(encoding="utf-8") + json.dumps(out["log"])
     assert "jira-secret-token" not in saved and "/slack" not in saved
 

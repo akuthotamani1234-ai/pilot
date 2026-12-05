@@ -163,3 +163,17 @@ def _isolated_evidence_history(monkeypatch, tmp_path_factory):
 @pytest.fixture(autouse=True)
 def _isolated_ai_coordination(monkeypatch, tmp_path_factory):
     monkeypatch.setenv("QPILOT_AI_COORD_DB", str(tmp_path_factory.mktemp("ai-coord") / "coord.sqlite"))
+
+
+# The requirements database (backend/atlassian/store.DEFAULT_DB = runs/.requirements.sqlite) holds the user's own
+# Jira / Confluence workspace (approvals and the audit log sit beside it). A test that opens them without a path (e.g. a run's Jira defect PROPOSAL,
+# integrations.create_jira_issues) gets its own file - never the real one.
+@pytest.fixture(autouse=True)
+def _isolated_requirements_db(monkeypatch, tmp_path_factory):
+    import backend.approvals as approvals
+    import backend.atlassian.store as store
+    import backend.audit_store as audit_store
+    folder = tmp_path_factory.mktemp("requirements-db")
+    monkeypatch.setattr(store, "DEFAULT_DB", folder / "requirements.sqlite")
+    monkeypatch.setattr(approvals, "DEFAULT_DB", folder / "approvals.sqlite")  # (a proposal's approval record)
+    monkeypatch.setattr(audit_store, "DEFAULT_DB", folder / "audit.sqlite")  # (and its audit events)

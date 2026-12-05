@@ -192,11 +192,12 @@ class Settings:
 
     # Visual regression (backend/visual.py): every page's picture and layout, at desktop and phone width, compared with
     # the APPROVED look of the website (baseline/<site>/visual/). A change is shown for a person to judge - never a
-    # website bug by itself - and becomes the new look only when approved (or with VISUAL_AUTO_APPROVE=true).
+    # website bug by itself - and becomes the new look only when a named person approves it with a reason.
     visual_check: bool = os.getenv("VISUAL_CHECK", "true").lower() != "false"
     visual_pixel_percent: float = float(os.getenv("VISUAL_PIXEL_PERCENT", "1"))  # changed share of a picture to report
     visual_move_px: int = int(os.getenv("VISUAL_MOVE_PX", "12"))  # an element that moved / resized more than this
     visual_max_pages: int = int(os.getenv("VISUAL_MAX_PAGES", "100"))  # pages compared per run
+    # DEPRECATED and ignored (visual.py): read only to warn that a changed look still needs a person's approval
     visual_auto_approve: bool = os.getenv("VISUAL_AUTO_APPROVE", "false").lower() == "true"
 
     # Integrations (backend/integrations.py) - all optional, nothing is sent unless it is set here.

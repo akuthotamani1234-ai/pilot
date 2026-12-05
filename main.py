@@ -387,7 +387,9 @@ def main():
                     help="CI: exit with code 1 when the verdict is 'Not Ready' or 'Insufficient Evidence' (else 0)")
     ap.add_argument("--approve-visual", metavar="RUN",
                     help="Approve the new look of the pages that changed in this run (visual check): later runs "
-                         "compare with it")
+                         "compare with it. Needs --approver and --reason")
+    ap.add_argument("--approver", metavar="NAME", help="--approve-visual: your name (recorded with the approval)")
+    ap.add_argument("--reason", metavar="TEXT", help="--approve-visual: why the new look is right (recorded)")
     args = ap.parse_args()
     if args.discovery_only and (args.fresh or args.reuse_tests or args.my_test or args.recheck or args.merge
                                or args.approve_visual or args.resume):
@@ -446,9 +448,9 @@ def main():
         from backend.visual import approve
         run_dir = settings.runs_dir / Path(args.approve_visual).name
         try:
-            n = approve(run_dir)
+            n = approve(run_dir, approver=args.approver or "", reason=args.reason or "")
         except (OSError, ValueError, KeyError) as e:
-            print(f"\nThis run has no visual check to approve ({run_dir}): {e}")
+            print(f"\nThe new look was not approved ({run_dir}): {e}")
             sys.exit(2)
         print(f"\nApproved the new look of {n} page(s) - the next runs compare with it.")
         return

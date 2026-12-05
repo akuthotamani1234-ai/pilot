@@ -32,7 +32,8 @@ DEFAULT_TENANT = "local"
 
 
 def legacy_write_status(environ=None) -> dict:
-    """Whether the OLDER opt-in defect creation (backend/integrations.py) would write Bug issues to Jira on runs."""
+    """Whether the OLDER opt-in defect creation (backend/integrations.py) is set: runs then PROPOSE Bug issues to the
+    write-back approval queue (since 5 December 2026 it never writes to Jira by itself)."""
     import os
     env = os.environ if environ is None else environ
     names = ("JIRA_URL", "JIRA_EMAIL", "JIRA_API_TOKEN", "JIRA_PROJECT")

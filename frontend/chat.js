@@ -2464,15 +2464,27 @@
   }
 
   // the visual check: this run's look of the changed pages becomes the approved look the next runs compare with
-  async function approveVisual(btn) {
-    btn.disabled = true;
-    try {
-      const r = await postJSON(`/api/visual/${encodeURIComponent(btn.dataset.run)}/approve`, {});
-      btn.textContent = `✓ Approved the new look of ${r.approved} page(s) - the next runs compare with it`;
-    } catch (err) {
-      btn.disabled = false;
-      btn.textContent = `Could not approve: ${err.message}`;
-    }
+  // A changed look is approved only by a named person with a reason (both recorded with the approval).
+  function approveVisual(btn) {
+    if (btn.nextElementSibling && btn.nextElementSibling.classList.contains("approve-form")) return;
+    const form = document.createElement("form");
+    form.className = "approve-form";
+    form.innerHTML = `<label>Your name <input name="approver" required maxlength="120" autocomplete="name"></label>
+      <label>Why is the new look right? <input name="reason" required maxlength="500" placeholder="e.g. intended redesign of the header"></label>
+      <button type="submit" class="primary">Approve and record</button> <output class="small" role="alert"></output>`;
+    btn.after(form);
+    form.approver.focus();
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const out = form.querySelector("output");
+      try {
+        const r = await postJSON(`/api/visual/${encodeURIComponent(btn.dataset.run)}/approve`,
+          { approver: form.approver.value.trim(), reason: form.reason.value.trim() });
+        btn.disabled = true;
+        btn.textContent = `✓ Approved the new look of ${r.approved} page(s) - recorded with your name and reason`;
+        form.remove();
+      } catch (err) { out.textContent = `Could not approve: ${err.message}`; }
+    });
   }
 
   function logHtml() {

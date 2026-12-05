@@ -339,9 +339,14 @@ types the login code itself. E-mail / SMS codes still need you in the Chrome win
 - `.github/workflows/qpilot.yml` tests the website in GitHub Actions after a push, a deployment, every day or by hand, and
   fails the job when the verdict is *Not Ready* or *Insufficient Evidence*. The report is attached to the run.
 - `SLACK_WEBHOOK_URL`: one Slack message when a run finds application defects at or above `SLACK_MIN_SEVERITY`.
-- `JIRA_URL` + `JIRA_EMAIL` + `JIRA_API_TOKEN` + `JIRA_PROJECT`: one Jira issue per application defect (steps,
-  expected / actual, screenshot). The same problem is never sent twice. Test-script problems and inconclusive results
-  are never sent.
+- `JIRA_URL` + `JIRA_EMAIL` + `JIRA_API_TOKEN` + `JIRA_PROJECT`: one Jira Bug **proposal** per application defect
+  (steps, expected / actual, failed check, screenshot path and SHA-256). **A run never writes to Jira** (since
+  5 December 2026): each proposal waits in the Studio's Jira > Write-back queue for a named reviewer, and is sent only
+  with `QPILOT_JIRA_WRITEBACK=1`, write-back switched on for a Jira connection, and a separate write token. The same
+  problem is never proposed twice. Test-script problems and inconclusive results are never proposed.
+- Visual baselines: a changed look becomes the approved look only when a named person approves it with a reason
+  (Studio button or `main.py --approve-visual RUN --approver NAME --reason TEXT`). Who, when, why, the previous and
+  proposed pictures and the difference are recorded; the previous pictures are kept. `VISUAL_AUTO_APPROVE` is ignored.
 - Jira stories and Confluence pages as requirements (in progress): read-only connectors read stories from Jira
   Cloud and requirement pages from Confluence Cloud (sections, tables, lists, linked pages) into a local, versioned
   store, and link each story to the pages that specify it. They use their own read token, `JIRA_READ_API_TOKEN` (and

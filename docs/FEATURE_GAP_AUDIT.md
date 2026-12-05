@@ -414,3 +414,19 @@ setup → discovery ─┬─ change_detection → test_design → review_gate �
 - No live site, real device, macOS, Windows, real AI, live Jira or Confluence, or real payment was used for this audit.
 - "VERIFIED" means local automated tests or fixtures.
 - Qpilot does not test every application completely. Coverage depends on credentials, authorization, requirements and a suitable test environment, and the reports show discovered, tested, deferred, blocked and skipped separately.
+
+---
+
+## 8. Implementation status (updated as each phase is validated)
+
+### Wave 0
+
+| # | Status | What changed | Verification |
+|---|---|---|---|
+| D1 | **Done** | `backend/perf_metrics.py`: Navigation Timing, LCP (`largest-contentful-paint`) and CLS (`layout-shift`) read with `PerformanceObserver` on every discovered page (`page["perf"]`). A metric the browser does not expose is listed as unavailable. The tester's own clock is `page_open_ms`, never an LCP. The performance gate adds a CLS budget (0.1) and lists `not_measured`. | Real Chromium: a stable page (LCP measured, CLS 0) and a planted late banner (CLS > 0.1 fails the budget). Pure tests: no substitution, unsupported APIs reported unavailable. Discovery suites (ClassicShop and login) pass with the new capture. |
+| D2 | **Done** | `integrations.create_jira_issues` now only **proposes**, through `atlassian/writeback.propose_run_defect`, into the existing approval queue. Evidence stays with the proposal: run, test case, page, failed check, screenshot path and SHA-256, requirement link. Duplicates are still detected through `jira.json` (fingerprint → proposal). | No HTTP request is made with full Jira credentials. Approval needs a named reviewer. Sending is refused without `QPILOT_JIRA_WRITEBACK=1` and a write token, even after approval (`tests/test_jira_propose_only.py`). |
+| D3 | **Done** | `VISUAL_AUTO_APPROVE` is ignored, with a warning in the log. `visual.approve` needs an approver and a reason given at that moment: from the signed-in user, or typed in the Studio form or the CLI. Each approval records the time, run, previous pictures (kept in `visual/history/`) and proposed pictures with SHA-256, and the difference evidence. Records go into the page's index entry, `visual/approvals.jsonl` and the audit log. | Approval without a name or a reason is refused. The full record is checked. Auto-approve no longer moves the baseline. |
+
+**Migration notes.**
+- **Jira:** installations with `JIRA_PROJECT` set no longer get issues created by runs. Proposals appear under Studio › Jira › Write-back. To send them, set `QPILOT_JIRA_WRITEBACK=1`, connect Jira, switch write-back on for that connection, and store a write token; then approve and send.
+- **Visual:** `VISUAL_AUTO_APPROVE=true` in CI no longer changes the baseline. Approve with `main.py --approve-visual RUN --approver NAME --reason TEXT`.

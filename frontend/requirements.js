@@ -304,7 +304,7 @@
       const legacy = $("legacyWarning");
       legacy.hidden = !data.defect_creation_writes_to_jira;
       legacy.textContent = data.defect_creation_writes_to_jira
-        ? `Note: the older defect creation is switched on in .env (JIRA_PROJECT=${data.defect_creation_project}). Test runs will create Bug issues there. The requirements connections below never write.` : "";
+        ? `Note: the older defect creation is switched on in .env (JIRA_PROJECT=${data.defect_creation_project}). Test runs propose Bug issues for that project to the Write-back queue; nothing is sent to Jira until a named reviewer approves it there. The requirements connections below never write.` : "";
       const byProduct = (p) => S.conns.filter((c) => c.product === p);
       const freeId = (p) => { const base = p === "jira" ? "jira" : "conf"; const used = new Set(S.conns.map((c) => c.id));
         for (let n = 2; ; n += 1) if (!used.has(`${base}-${n}`)) return `${base}-${n}`; };
@@ -1375,6 +1375,7 @@
         h("div", { class: "rq-row" }, badge(w.status, { proposed: "info", approved: "ok", sent: "ok", rejected: "", failed: "bad" }[w.status] || ""),
           w.remote_id ? badge(`Jira: ${w.remote_id}`, "ok") : null, h("span", { class: "small", text: `proposed by ${w.created_by} ${when(w.created_at)}` })),
         w.operation === "add_comment" ? h("pre", { class: "rq-pre", text: w.payload.text }) : h("div", {}, h("p", {}, h("b", { text: w.payload.summary })), h("pre", { class: "rq-pre", text: w.payload.description })),
+        (w.about || {}).kind === "run_defect" ? h("p", { class: "small", text: `From test run ${w.about.run_id || "?"}${w.about.test_case ? ", test case " + w.about.test_case : ""}${w.about.screenshot ? ", screenshot " + w.about.screenshot + " (SHA-256 " + String(w.about.screenshot_sha256 || "").slice(0, 12) + "…)" : ""}. Nothing is sent before a named reviewer approves.` }) : null,
         h("details", {}, h("summary", { text: "Exact request that would be sent" }), h("pre", { class: "rq-pre", text: JSON.stringify(w.preview, null, 2) })),
         w.last_error ? h("p", { class: "rq-issue", text: `Last attempt: ${w.last_error}` }) : null,
         h("div", { class: "rq-row" },

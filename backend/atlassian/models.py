@@ -470,7 +470,7 @@ def idempotency_key(tenant_id: str, operation: WriteOperation, target: str, payl
 
 class OutboundWrite(_Model):
     """One proposed NEW write to Jira (comment, issue, link). Approved by a person before it is sent.
-    (Qpilot's older opt-in defect creation, integrations.create_jira_issues, is unchanged and not modelled here.)"""
+    (Qpilot's older opt-in defect creation, integrations.create_jira_issues, only PROPOSES through this queue.)"""
     tenant_id: str = Field(min_length=1, max_length=64)
     connection_id: str = Field(min_length=1, max_length=64)
     operation: WriteOperation

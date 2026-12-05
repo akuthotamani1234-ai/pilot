@@ -15,12 +15,14 @@ value ('Rs. 500' = 'Rs. 600'): this check is about the layout, not the prices.
 The first run of a website saves its look as the baseline. A page seen for the first time is added (there is nothing
 to compare it with) - when the run FINISHES (save_baseline: an unfinished run never changes the baseline). A CHANGED
 page keeps its old approved look until a person approves the new one - the 'Approve the new look' button in the app,
-or `main.py --approve-visual <run>` - so a change is never accepted silently (VISUAL_AUTO_APPROVE=true accepts every
-new look of a finished run, e.g. in CI right after an intended redesign).
+or `main.py --approve-visual <run> --approver NAME --reason TEXT` - so a change is never accepted silently. Each approval
+records who, when, why, the run, the previous and proposed pictures (SHA-256) and the difference; the previous pictures
+are kept in baseline/<site>/visual/history/. VISUAL_AUTO_APPROVE is deprecated and ignored (5 December 2026).
 """
 import base64
 import hashlib
 import json
+import re
 import shutil
 from datetime import datetime
 from pathlib import Path
@@ -284,10 +286,11 @@ def visual_check_agent(state: QAState) -> QAState:
                     report["pages"].append(_check_page(tab, p, run_dir, site, index))
             finally:
                 browser.close()
-    if settings.visual_auto_approve:  # (e.g. CI right after an intended redesign: this run's look is the new look)
-        for r in report["pages"]:
-            if r["status"] == "changed":
-                r["status"], r["auto"] = "approved", True
+    if settings.visual_auto_approve:  # (DEPRECATED, ignored since 5 December 2026: a changed look is never accepted
+        # automatically - a named person approves it with a reason, see approve())
+        report["auto_approve_ignored"] = True
+        log = log + ["Visual check: VISUAL_AUTO_APPROVE is deprecated and ignored - every changed look waits for a "
+                     "person's approval."]
     counts = {s: sum(1 for r in report["pages"] if r["status"] == s) for s in ("same", "changed", "new", "approved")}
     report["counts"] = dict(counts, compared=counts["same"] + counts["changed"] + counts["approved"])
     from .finalization import write_text_unless_linked
@@ -367,8 +370,8 @@ def _check_page(tab, p: dict, run_dir: Path, site: str, index: dict) -> dict:
 
 
 def keep_new_looks(run_dir: Path, site_key: str) -> int:
-    """The run finished (save_baseline): the look of its NEW pages joins the approved look - and with
-    VISUAL_AUTO_APPROVE the new look of its changed pages. Returns how many pages were kept."""
+    """The run finished (save_baseline): the look of its NEW pages (no approved look yet) joins the approved look. A
+    CHANGED page never does here - only approve() by a named person. Returns how many pages were kept."""
     from .agents.change_detection import run_read_block
     run_dir = Path(run_dir)
     if run_read_block(run_dir, "visual.json"):
@@ -381,7 +384,7 @@ def keep_new_looks(run_dir: Path, site_key: str) -> int:
         return 0
     index, n = load_index(site_key), 0
     for r in report["pages"]:
-        if r["status"] == "new" or (r["status"] == "approved" and r.get("auto")):
+        if r["status"] == "new":  # (a page seen for the first time has no approved look to replace)
             cap = _capture(Path(run_dir), r)
             if not cap:
                 continue
@@ -392,28 +395,88 @@ def keep_new_looks(run_dir: Path, site_key: str) -> int:
     return n
 
 
-def approve(run_dir: Path, keys: list[str] | None = None) -> int:
+def _sha(path: Path) -> str:
+    try:
+        return hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() and not path.is_symlink() else ""
+    except OSError:
+        return ""
+
+
+def _keep_history(site_key: str, old: dict | None, run_id: str) -> dict:
+    """The approved look being replaced is kept (visual/history/), never deleted: {width: {shot, sha256}}."""
+    from .my_tests import baseline_is_linked
+    vdir = baseline_path(site_key) / "visual"
+    hdir = vdir / "history"
+    out = {}
+    if not old or baseline_is_linked(hdir):
+        return out
+    for w, c in (old.get("widths") or {}).items():
+        src = vdir / str(c.get("shot") or "")
+        if not c.get("shot") or baseline_is_linked(src) or not src.is_file():
+            continue
+        hdir.mkdir(parents=True, exist_ok=True)
+        dest = hdir / f"{Path(c['shot']).stem}_before_{re.sub(r'[^A-Za-z0-9_.-]', '_', run_id)}.png"
+        if not dest.exists():
+            shutil.copyfile(src, dest)
+        out[w] = {"shot": f"history/{dest.name}", "sha256": _sha(dest), "approved_in_run": old.get("run_id", ""),
+                  "approved": old.get("approved", "")}
+    return out
+
+
+def approve(run_dir: Path, keys: list[str] | None = None, *, approver: str = "", reason: str = "") -> int:
     """A person approved the new look of these pages of this run (None = every changed page): it becomes the baseline
-    the next runs compare with. Returns how many pages were approved."""
+    the next runs compare with. Needs the approver's name AND a reason, given at the moment of approval (a configured
+    name is never an approval). Each approval is recorded (visual/approvals.jsonl and the page's 'approval'): who,
+    when, why, which run, the previous and the proposed pictures (SHA-256) and the difference evidence; the previous
+    pictures are kept in visual/history/. Returns how many pages were approved."""
     from .agents.change_detection import run_read_block
     run_dir = Path(run_dir)
     blocked = run_read_block(run_dir, "visual.json", "run_args.json")
     if blocked:
         raise ValueError(blocked + " The look was not approved.")
+    approver, reason = " ".join(str(approver or "").split())[:120], " ".join(str(reason or "").split())[:500]
+    if not approver:
+        raise ValueError("A changed look is approved only by a named person: give the approver's name.")
+    if not reason:
+        raise ValueError("Give the reason for approving the new look (e.g. 'intended redesign of the header').")
     report = json.loads((run_dir / "visual.json").read_text(encoding="utf-8"))
     site = json.loads((run_dir / "run_args.json").read_text(encoding="utf-8"))["site_key"]
-    index, n = load_index(site), 0
+    index, n, records = load_index(site), 0, []
     for r in report["pages"]:
         if r["status"] == "changed" and (keys is None or r["key"] in keys):
             cap = _capture(run_dir, r)
             if not cap:
                 continue
+            previous = _keep_history(site, index["pages"].get(r["key"]), run_dir.name)
+            proposed = {w: {"shot": res.get("shot"), "sha256": _sha(run_dir / str(res.get("shot") or ""))}
+                        for w, res in (r.get("widths") or {}).items() if res.get("shot")}
+            diff = {w: {"diff_shot": res.get("diff_shot"), "percent": res.get("percent"),
+                        "changes": [c.get("detail", "") for c in res.get("changes") or []][:20]}
+                    for w, res in (r.get("widths") or {}).items()}
             _store(site, index, r["key"], cap, run_dir, r["title"], run_dir.name)
-            r["status"], n = "approved", n + 1
+            record = {"page": r["key"], "url": r.get("url"), "approver": approver, "reason": reason,
+                      "at": datetime.now().isoformat(timespec="seconds"), "run_id": run_dir.name,
+                      "previous": previous, "proposed": proposed, "difference": diff}
+            if r["key"] in index["pages"]:
+                index["pages"][r["key"]]["approval"] = record
+            records.append(record)
+            r["status"], r["approval"], n = "approved", {"approver": approver, "reason": reason,
+                                                          "at": record["at"]}, n + 1
     if n:
         _save_index(site, index)
+        _append_approvals(site, records)
         report["counts"]["changed"] -= n
         report["counts"]["approved"] = report["counts"].get("approved", 0) + n
         from .finalization import write_text_unless_linked
         write_text_unless_linked(run_dir, "visual.json", json.dumps(report, indent=1))
     return n
+
+
+def _append_approvals(site_key: str, records: list[dict]) -> None:
+    from .my_tests import baseline_is_linked
+    path = baseline_path(site_key) / "visual" / "approvals.jsonl"
+    if baseline_is_linked(path):
+        return
+    with path.open("a", encoding="utf-8") as fh:
+        for rec in records:
+            fh.write(json.dumps(rec) + "\n")

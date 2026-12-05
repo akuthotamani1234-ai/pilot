@@ -5152,6 +5152,8 @@ def _scheduler() -> None:
 
 class ApproveVisual(BaseModel):
     pages: list[str] | None = None   # the pages' keys (visual.json); none = every page whose look changed
+    approver: str = Field(default="", max_length=120)  # who approves now (the signed-in user when there is one)
+    reason: str = Field(default="", max_length=500)    # why the new look is right (required)
 
 
 @app.post("/api/visual/{run}/approve")
@@ -5177,13 +5179,16 @@ def approve_visual(
             raise HTTPException(400, "This run's folder is a link. The look was not approved.")
         if not (d / "visual.json").exists():
             raise HTTPException(404, "This run has no visual check.")
+        # (a signed-in principal IS the approver; otherwise the person types their name at this moment - a name
+        # configured anywhere is never an approval)
+        approver = reader if isinstance(reader, str) and reader else req.approver
         try:
-            n = approve(d, req.pages)
+            n = approve(d, req.pages, approver=approver, reason=req.reason)
         except ValueError as e:
             raise HTTPException(400, str(e)) from e
     finally:
         pop_baseline_tenant(token)
-    _audit("approve_visual", run=run, pages=n)
+    _audit("approve_visual", run=run, pages=n, approver=approver[:120], reason=req.reason[:200])
     return {"approved": n, "visual": _read_json(d / "visual.json", None)}
 
 

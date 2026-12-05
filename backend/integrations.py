@@ -2,11 +2,12 @@
 
   Slack  SLACK_WEBHOOK_URL: ONE message when a run found significant problems - an application defect at or above
          SLACK_MIN_SEVERITY, or the verdict 'Not Ready': the verdict, the counts, the top defects, where the report is.
-  Jira   JIRA_URL + JIRA_EMAIL + JIRA_API_TOKEN + JIRA_PROJECT: one issue per application defect at or above
+  Jira   JIRA_URL + JIRA_EMAIL + JIRA_API_TOKEN + JIRA_PROJECT: one Bug PROPOSAL per application defect at or above
          JIRA_MIN_SEVERITY (at most JIRA_MAX_ISSUES per run): page, feature, test case, severity, confidence, the steps
-         to reproduce, expected / actual, the failure class, the next action, with its screenshot attached. A problem
-         an earlier run already sent is not sent again (baseline/<site>/jira.json: problem -> issue key).
-Only APPLICATION DEFECTS are sent - never a test-script / automation problem, an inconclusive result or a visual
+         to reproduce, expected / actual, the failure class, the next action, the screenshot (path + SHA-256). NOTHING
+         is written to Jira by a run: each proposal waits in the write-back approval queue (atlassian/writeback.py) for
+         a named reviewer. A problem already proposed or reported is not proposed again (baseline/<site>/jira.json).
+Only APPLICATION DEFECTS are proposed / sent - never a test-script / automation problem, an inconclusive result or a visual
 change. Whatever happens (no network, a wrong token), the run is not affected: the outcome is in integrations.json.
 
 Continuous testing: .github/workflows/qpilot.yml runs the tester after a push / a deployment (main.py --exit-code
@@ -129,9 +130,26 @@ def issue_text(f: dict, state: QAState) -> tuple[str, str]:
     return redact(summary), redact("\n".join(parts))
 
 
-def create_jira_issues(state: QAState, failures: list[dict]) -> dict:
+def _shot_evidence(run_dir: Path, f: dict) -> dict:
+    """The failure screenshot as evidence: its run-relative path and SHA-256 (never a file outside the run)."""
+    from .agents.change_detection import relative_path_is_linked
+    name = str(f.get("screenshot") or "")
+    shot = run_dir / name if name else None
+    if not shot or relative_path_is_linked(run_dir, name) or not shot.is_file() or shot.is_symlink():
+        return {}
+    return {"screenshot": name, "screenshot_sha256": hashlib.sha256(shot.read_bytes()).hexdigest()}
+
+
+def create_jira_issues(state: QAState, failures: list[dict], db_path=None) -> dict:
+    """PROPOSE-ONLY (decision of 5 December 2026). One Bug proposal per application defect at or above
+    JIRA_MIN_SEVERITY goes to the write-back approval queue (backend/atlassian/writeback.py). NOTHING is sent to Jira
+    here, whatever credentials are set: a named reviewer approves the proposal in the Studio (Jira > Write-back), and
+    the write-back send() then needs QPILOT_JIRA_WRITEBACK=1, write-back switched on for a connection and a separate
+    write token. A defect already proposed or reported (baseline/<site>/jira.json: fingerprint -> proposal / issue) is
+    not proposed again."""
     if not _url_ok(settings.jira_url):
-        return {"created": [], "why": "JIRA_URL must start with https://"}
+        return {"proposed": [], "why": "JIRA_URL must start with https://"}
+    from .atlassian import store, writeback
     from .my_tests import baseline_is_linked
     found = defects(failures, settings.jira_min_severity)
     known_file = baseline_path(state["site_key"]) / "jira.json"
@@ -142,43 +160,45 @@ def create_jira_issues(state: QAState, failures: list[dict]) -> dict:
             known = json.loads(known_file.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             known = {}
-    s = requests.Session()
-    s.auth = (settings.jira_email, settings.jira_api_token)
-    s.headers["Accept"] = "application/json"
-    created, already, errors = [], [], []
+    tenant = (os.environ.get("QPILOT_TENANT_ID") or "local").strip() or "local"
     run_dir = Path(state["run_dir"])
-    for f in found:
-        fp = fingerprint(f)
-        if fp in known:
-            already.append(known[fp])
-            continue
-        if len(created) >= settings.jira_max_issues:
-            break
-        summary, text = issue_text(f, state)
-        r = s.post(f"{settings.jira_url}/rest/api/2/issue", timeout=30, json={"fields": {
-            "project": {"key": settings.jira_project}, "summary": summary, "description": text,
-            "issuetype": {"name": settings.jira_issue_type}, "labels": ["qpilot", f"severity-{f.get('severity')}"]}})
-        if r.status_code >= 300:
-            errors.append(f"HTTP {r.status_code}: {redact(r.text[:200])}")
-            if r.status_code in (401, 403, 404):  # wrong token / project / address: every other one fails the same way
+    proposed, already, errors = [], [], []
+    db = store.connect(db_path)
+    try:
+        jira_conns = [c for c in store.list_connections(db, tenant) if getattr(c.product, "value", c.product) == "jira"]
+        # (no Jira connection in the Studio yet: the proposal waits under "jira-env" - it can be approved, never sent
+        # until write-back is set up for a real connection)
+        conn_id = jira_conns[0].id if jira_conns else "jira-env"
+        for f in found:
+            fp = fingerprint(f)
+            if fp in known:
+                already.append(known[fp])
+                continue
+            if len(proposed) >= settings.jira_max_issues:
                 break
-            continue
-        key = r.json().get("key", "")
-        from .agents.change_detection import relative_path_is_linked
-        shot_name = str(f.get("screenshot") or "")
-        shot = run_dir / shot_name if shot_name else None
-        if (key and shot is not None and not relative_path_is_linked(run_dir, shot_name)
-                and shot.is_file() and not shot.is_symlink()):
-            with shot.open("rb") as fh:
-                s.post(f"{settings.jira_url}/rest/api/2/issue/{key}/attachments", timeout=60,
-                       headers={"X-Atlassian-Token": "no-check"}, files={"file": (shot.name, fh, "image/png")})
-        known[fp] = key
-        created.append(key)
-    if created and not baseline_is_linked(known_file):
+            summary, text = issue_text(f, state)
+            evidence = {"run_id": state.get("run_id", ""), "fingerprint": fp, "test": f.get("test", ""),
+                        "test_case": f.get("tc_id", ""), "page_url": f.get("page_url", ""),
+                        "severity": f.get("severity", ""), "failed_check": redact(str(f.get("error") or ""))[:500],
+                        "evidence": [str(e) for e in f.get("evidence") or []][:10], **_shot_evidence(run_dir, f)}
+            try:
+                w, _new = writeback.propose_run_defect(
+                    db, tenant, connection_id=conn_id, project=settings.jira_project, summary=summary,
+                    description=text, issue_type=settings.jira_issue_type,
+                    links_to=str(f.get("requirement_id") or ""), evidence=evidence)
+            except ValueError as error:
+                errors.append(redact(str(error))[:200])
+                continue
+            known[fp] = w["id"]
+            proposed.append(w["id"])
+    finally:
+        db.close()
+    if proposed and not baseline_is_linked(known_file):
         known_file.parent.mkdir(parents=True, exist_ok=True)
         if not known_file.is_symlink() and not known_file.parent.is_symlink():
             known_file.write_text(json.dumps(known, indent=1), encoding="utf-8")
-    return {"created": created, "already_reported": already, "errors": errors, "defects": len(found)}
+    return {"proposed": proposed, "already_reported": already, "errors": errors, "defects": len(found),
+            "sent": [], "note": "proposals only: a named reviewer approves each one before anything is sent to Jira"}
 
 
 # ------------------------------------------------------------------ the last stage of a run
@@ -212,8 +232,9 @@ def integrations_agent(state: QAState) -> QAState:
                      f"Slack: not sent ({out['slack'].get('why') or out['slack'].get('error')})")
     if "jira" in out:
         j = out["jira"]
-        notes.append(f"Jira: {len(j.get('created', []))} issue(s) created"
-                     + (f", {len(j['already_reported'])} already reported" if j.get("already_reported") else "")
+        notes.append(f"Jira: {len(j.get('proposed', []))} defect proposal(s) waiting for approval (nothing sent)"
+                     + (f", {len(j['already_reported'])} already proposed or reported"
+                        if j.get("already_reported") else "")
                      + (f" - errors: {'; '.join(j['errors'][:2])}" if j.get("errors") else "")
                      + (f" - {j['error']}" if j.get("error") else "") + (f" - {j['why']}" if j.get("why") else ""))
     for n in notes:
