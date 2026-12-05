@@ -275,7 +275,7 @@ No real device or emulator in this environment. Every Android and iOS row is ver
 | Prompt injection | VERIFIED | `llm/prompts/untrusted.txt` added to every request; oracle proposals need acceptance |
 | Payment, delete and logout gates | VERIFIED | `actions.py` `blocked_reason`; conftest `_payment_target` |
 | Generated script execution | VERIFIED | Generated pytest runs in the run folder with a cleaned environment |
-| Setup agent shell | Accepted risk | `agents/setup_agent.py` `_run` and `_start_server` use `shell=True`. The commands come from the operator (`START_CMD`, `--start-cmd`) or fixed detected commands (`npm install`, …); the Studio cannot send one (`RunRequest` has no command field). The risk is the project's **own** install scripts, which run unsandboxed (docstring: "Only use repos you trust"). Proposal: container sandbox (§5, needs approval). |
+| Setup agent shell | Fixed defect + accepted risk | **Fixed (final pass):** a GitHub source (`RunRequest.source`, CLI) could carry shell syntax into `git clone` (the branch was unquoted, the owner inside double quotes: `github.com/a/b/tree/x;cmd`, `github.com/a$(cmd)/b`). Owner, repository and branch now accept only GitHub's character sets and git runs as an argument list without a shell (`tests/test_run_always_reports.py`). **Accepted risk:** `agents/setup_agent.py` `_run` (string commands) and `_start_server` still use `shell=True` for the project's own install / start commands. The commands come from the operator (`START_CMD`, `--start-cmd`) or fixed detected commands (`npm install`, …); the Studio cannot send one (`RunRequest` has no command field). The risk is the project's **own** install scripts, which run unsandboxed (docstring: "Only use repos you trust"). Proposal: container sandbox (§5, needs approval). |
 
 ---
 
@@ -460,3 +460,53 @@ mocked AI. Nothing here was verified on a live site, a real device, macOS or Win
 | P1 | **Done, opt-in** (`QPILOT_STAGE_PARALLEL=1`) - the visual check runs in a supervised background thread from change detection until the report; change detection → test design stay in order; execution waits (bounded) for a stage still running and then uses every browser, so the run is never longer than sequential (a first version took a browser away from the whole suite for a 0.3 s overrun - measured, fixed); crash and time-out isolated; resume runs it at the join. A LangGraph fan-out was not used: its supersteps run in lock-step, so a slow branch would still hold the others. | `tests/test_stages_p1.py`: graph shape, log merge, overlap, crash, time-out, resume, browser count, and the same bank fixture run sequentially and in parallel giving identical cases, outcomes, check counts, Blocked set and visual counts |
 | P3 | **Done, opt-in** (`TEST_POOL_ACCOUNTS`) - leased accounts per cart test (SQLite lease, dead-process and expiry recovery), own context / cookies / cart per account, waits when short of accounts, never two tests on one account, redacted | `tests/test_account_pool_p3.py`: 3 accounts / 6 cart tests in parallel without contamination, a contamination control (shared account is caught), 1 account serialises, crash recovery, no secret in any output |
 | P2 | **Measured, not implemented** - see `docs/ORCHESTRATION_DESIGN.md` § Measurements | awaiting your decision |
+
+## 9. Final feature matrix (after Wave 0, Wave 1 and Wave 2)
+
+Every capability of the original request that §2 listed as MISSING, PARTIAL or in conflict, with its state now.
+**Nothing here is live verified**: "Implemented" means implemented and verified locally (Linux container, real
+Chromium / Firefox / WebKit builds where stated, local fixtures, no AI or a mocked AI). Live validation plans:
+`docs/LIVE_VALIDATION_PLANS.md`. Rows §2 already marked VERIFIED / IMPLEMENTED are unchanged and not repeated.
+
+| Area | Capability | State | Evidence / what is missing |
+|---|---|---|---|
+| Orchestration | Parallel independent agent stages | Implemented (opt-in) | P1, `tests/test_stages_p1.py` |
+| | Streaming design → script → execution | **Deferred** (your decision, 5 Dec) | P2 measurements in `docs/ORCHESTRATION_DESIGN.md` |
+| | Account-isolated parallel workflows | Implemented (opt-in) | P3; no Studio field yet (`.env` only); cleanup uses the main account |
+| | Test dependency graph, every strategy | Implemented | P4 + W13 view |
+| | Memory and CPU per run | Partial | Measured (P2); no per-run limit |
+| Web | Firefox, WebKit for generated tests; browser choice in the Studio | Implemented | W1 (Playwright builds; **real Safari not verified**) |
+| | Chrome / Edge channels | Partial | Selectable; Chrome present here, Edge not installed: **Edge not verified** |
+| | Tablet, laptop, landscape, custom sizes | Implemented | W2 (simulated viewports, not devices) |
+| | Keyboard, focus, traps, contrast, headings, ARIA (axe-core) | Implemented | W3; passing is not WCAG conformance |
+| | Navigation Timing, LCP, CLS, thresholds | Implemented | D1, W4 (lab numbers) |
+| | Interaction latency (INP) | Missing | not measured |
+| | Offline, slow network, interrupted request, recovery | Implemented (opt-in) | W5 |
+| | Upload journey, confirm dialog Cancel | Implemented | W6 |
+| | Drag and drop | Missing | not built |
+| | Hover, date-picker widgets, infinite scroll assertions | Partial | discovered / handled, no dedicated assertions |
+| | Visual: per-browser baselines, user masking | Missing | baselines per site and viewport |
+| Auth | Logout + protected page, dropped session, remember me, two accounts, reset via a test mailbox | Implemented (opt-in) | W7 (session expiry is *simulated*) |
+| | Lockout policy | Partial | local fixture only by policy; no repeated attempts on real sites |
+| | E-mail / SMS OTP | Partial | a person types it; TOTP implemented |
+| E-commerce | Payment cancel, simulated time-out and retry, double submit, script-sent duplicate | Implemented (opt-in) | W8 (`TEST_DUPLICATE_SUBMIT`) |
+| | Partial return, exchange | Implemented (opt-in) | W8 (`TEST_AFTER_SALES`) |
+| | Stock limit in cart, personalization text, wishlist persistence + price | Implemented | W8 |
+| | Stock decrease after an order / restore after cancel | Missing | stated in README |
+| | Cash on delivery, product comparison, variant-specific price, guest → login cart persistence | Missing | not built |
+| | Expired coupon, minimum purchase, multiple promotions, free shipping | Missing | needs declared rules |
+| REST API | Idempotency, request dependencies, dynamic values, webhooks | Implemented | W9 |
+| | Header assertions, systematic 401 / 403, UI ↔ API consistency, spec diff | Partial / Missing | as in §2.5 |
+| Mobile | Network interruption on a device | Missing | |
+| | Real Android device, iOS (macOS) | **Blocked** here | no device / no macOS |
+| Requirements | Run-time Jira issue creation | Fixed (D2) | propose-only, human approval |
+| | Similarity search across existing bugs | Partial | marker search only |
+| Test intelligence | Boundary, equivalence, decision table, state transition | Implemented | W10 |
+| | Semantic duplicate detection, failure clustering | Partial | |
+| AI budget | Per-run max tokens and retries, pre-run cost range, live remaining | Implemented (mocked AI) | W11; **real provider not verified** |
+| CI / reports | PDF, Teams, e-mail, GitLab CI, Jenkins | Implemented (templates / mock servers) | W12; nothing sent externally; pipelines not run |
+| | Selection by changed files | Partial | |
+| Studio | Browser selection, dependency graph view, budget estimate and remaining | Implemented | W1, W13, W11 |
+| | Multi-user web Studio, hosted SSO | **Deferred** | needs approval / infrastructure |
+| Security | Setup agent | Fixed defect + accepted risk | §2.13 (GitHub-source injection fixed; project install commands still run in a shell) |
+| | Container sandbox for the setup agent; cloud device farms | **Deferred** | needs approval / infrastructure |
