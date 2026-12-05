@@ -330,3 +330,19 @@ dialog::backdrop { background: rgb(24 29 36 / 35%); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0s !important; animation-duration: 0s !important; }
 }
+
+/* dependency graph (W13): prerequisites on the left, the real outcome on each box */
+.rq-dep-scroll { overflow: auto; max-width: 100%; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); margin: var(--s3, 12px) 0; }
+.rq-dep-scroll svg { display: block; width: auto; height: auto; max-width: none; } /* (not the 18px icon size) */
+.rq-dep-node rect { fill: var(--subtle); stroke: var(--control-line); }
+.rq-dep-node.ok rect { fill: var(--success-soft); stroke: var(--success); }
+.rq-dep-node.bad rect { fill: var(--error-soft); stroke: var(--error); }
+.rq-dep-node.warn rect { fill: var(--warning-soft); stroke: var(--warning); stroke-dasharray: 5 3; }
+.rq-dep-node.info rect { fill: var(--blue-soft); stroke: var(--accent); }
+.rq-dep-node text { font: 12px var(--font); fill: var(--ink); }
+.rq-dep-node text.id { font-weight: 600; font-family: var(--mono); }
+.rq-dep-node text.st { fill: var(--secondary); }
+.rq-dep-edge { fill: none; stroke: var(--control-line); stroke-width: 1.6; }
+.rq-dep-edge.bad { stroke: var(--error); stroke-dasharray: 6 4; }
+.rq-dep-tip { fill: var(--control-line); }
+.rq-dep-tip.bad { fill: var(--error); }

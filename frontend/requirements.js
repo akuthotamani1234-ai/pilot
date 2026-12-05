@@ -114,7 +114,7 @@
     const render = { overview, integrations, import: wizardOpen, explorer, analysis: analysisView, reviews,
       confluence: confluenceView, reports: reportsView, history, audit: auditView, settings: settingsView, builder,
       execution: executionCenter, agents: liveView, traceability: traceabilityView,
-      writeback: writebackView }[view];
+      writeback: writebackView, dependencies: dependenciesView }[view];
     const latest = newest("route-" + view);
     section.setAttribute("aria-busy", "true");
     Promise.resolve(render()).catch(error => { if (S.view === view) banner(error.message); })
@@ -1658,6 +1658,79 @@
     const a = h("a", { href: URL.createObjectURL(new Blob([csv], { type: "text/csv" })), download: "traceability.csv" });
     document.body.append(a); a.click(); a.remove();
   });
+  // ---------------------------------------------------------------- dependencies (W13): the real outcome of each case
+  const DEP_KIND = { Passed: "ok", Failed: "bad", Blocked: "warn", Flaky: "warn", "Requires review": "info" };
+  function svg(tag, attrs, ...children) {
+    const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [k, v] of Object.entries(attrs || {})) el.setAttribute(k, String(v));
+    for (const c of children.flat()) if (c) el.append(c instanceof Node ? c : document.createTextNode(String(c)));
+    return el;
+  }
+  function dependencyGraph(nodes, edges, label) {
+    // columns = topological level (prerequisites on the left), one row per case; the table below says the same in text
+    const W = 200, H = 50, GX = 70, GY = 18, rows = {}, at = {};
+    for (const n of nodes) { const col = n.level || 0; rows[col] = (rows[col] || 0) + 1; at[n.id] = { x: 12 + col * (W + GX), y: 12 + (rows[col] - 1) * (H + GY) }; }
+    const width = 24 + (Math.max(0, ...Object.keys(rows).map(Number)) + 1) * (W + GX) - GX, height = 24 + Math.max(1, ...Object.values(rows)) * (H + GY) - GY;
+    const short = (t, n) => (t.length > n ? t.slice(0, n - 1) + "…" : t);
+    const lines = edges.filter((e) => at[e.case_id] && at[e.requires_id]).map((e) => {
+      const a = at[e.requires_id], b = at[e.case_id], bad = ["Failed", "Blocked"].includes(e.prerequisite_outcome);
+      const x1 = a.x + W, y1 = a.y + H / 2, x2 = b.x, y2 = b.y + H / 2, mid = (x1 + x2) / 2;
+      return svg("path", { d: `M${x1},${y1} C${mid},${y1} ${mid},${y2} ${x2 - 6},${y2}`, class: "rq-dep-edge" + (bad ? " bad" : ""), "marker-end": `url(#dpArrow${bad ? "Bad" : ""})` },
+        svg("title", {}, `${e.case_id} needs ${e.requires_id} first (${e.origin || "link"})${bad ? ` - ${e.requires_id} ${e.prerequisite_outcome}` : ""}`));
+    });
+    const boxes = nodes.map((n) => { const p = at[n.id]; return svg("g", { class: `rq-dep-node ${DEP_KIND[n.outcome] || ""}`, transform: `translate(${p.x},${p.y})` },
+      svg("title", {}, `${n.id}: ${n.title || ""} - ${n.outcome}${n.blocked_by ? ` (blocked by ${n.blocked_by})` : ""}`),
+      svg("rect", { width: W, height: H, rx: 8 }), svg("text", { x: 10, y: 20, class: "id" }, short(n.id, 26)),
+      svg("text", { x: 10, y: 38, class: "st" }, short(n.outcome + (n.blocked_by ? ` · by ${n.blocked_by}` : ""), 30))); });
+    const arrow = (id, cls) => svg("marker", { id, viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: "auto-start-reverse" }, svg("path", { d: "M0,0 L10,5 L0,10 z", class: cls }));
+    return h("div", { class: "rq-dep-scroll" }, svg("svg", { width, height, viewBox: `0 0 ${width} ${height}`, role: "img", "aria-label": label },
+      svg("defs", {}, arrow("dpArrow", "rq-dep-tip"), arrow("dpArrowBad", "rq-dep-tip bad")), ...lines, ...boxes));
+  }
+  function dependencyCounts(counts, edges, cycles) {
+    return h("div", { class: "rq-stats" }, metricTile(edges.length, "prerequisite links"),
+      ...Object.entries(counts).map(([k, v]) => metricTile(v, k.toLowerCase(), DEP_KIND[k] || "")),
+      cycles.length ? metricTile(cycles.length, "circular chains (not followed)", "warn") : null);
+  }
+  async function dependenciesView() {
+    const tbody = $("dpTable").tBodies[0], want = $("dpEx").value;
+    $("dpSummary").replaceChildren(h("p", { class: "small", text: "Loading…" }));
+    let v;
+    try { v = await api(`/dependencies/view${want ? `?execution=${encodeURIComponent(want)}` : ""}`); }
+    catch (e) {
+      $("dpSummary").replaceChildren(h("p", { class: "rq-issue", role: "alert", text: `Dependencies unavailable · ${e.message}` }));
+      $("dpGraph").replaceChildren(); tbody.replaceChildren(); $("dpEngine").replaceChildren(); return;
+    }
+    const sel = $("dpEx");
+    sel.replaceChildren(...kids(v.executions.length ? v.executions.map((e) => h("option", { value: e.id, selected: v.execution && e.id === v.execution.id,
+      text: `${e.id} · ${e.strategy || "requirements"} · ${e.status} · ${when(e.created_at)}` })) : h("option", { value: "", text: "No execution yet" })));
+    if (!v.nodes.length) {
+      $("dpSummary").replaceChildren(h("p", { class: "rq-empty", text: "No prerequisites between test cases yet. They come from Jira links (\"is blocked by\", \"depends on\"), from preconditions, or are set on a test case by hand." }));
+      $("dpGraph").replaceChildren(); tbody.replaceChildren();
+    } else {
+      const ex = v.execution;
+      $("dpSummary").replaceChildren(dependencyCounts(v.counts, v.edges, v.cycles),
+        h("p", { class: "small", text: ex ? `Outcomes of execution ${ex.id} (${ex.status}).` : "No execution yet: the graph shows the prerequisites only." }),
+        ...v.cycles.map((c) => h("p", { class: "small rq-issue", text: `Circular prerequisites, not followed: ${c.join(" → ")}` })));
+      $("dpGraph").replaceChildren(dependencyGraph(v.nodes, v.edges, `Prerequisite graph of ${v.nodes.length} test cases`));
+      const needs = (id) => v.edges.filter((e) => e.case_id === id).map((e) => e.requires_id);
+      tbody.replaceChildren(...v.nodes.map((n) => h("tr", {},
+        h("td", {}, h("button", { class: "rq-open", type: "button", text: n.id, onclick: () => tcDetail(n.id) }), h("div", { class: "small", text: n.title })),
+        h("td", { text: needs(n.id).join(", ") || "—" }),
+        h("td", {}, badge(n.outcome, DEP_KIND[n.outcome] || ""), n.own_status && n.own_status !== n.outcome ? h("div", { class: "small", text: `its own result: ${n.own_status}` }) : null),
+        h("td", { class: "small", text: n.blocked_by ? `Blocked by ${n.blocked_by}. ${n.reason}` : n.reason || "—" }),
+        h("td", {}, ...kids(evidenceLinks(n).length ? evidenceLinks(n) : "—")))));
+    }
+    const eng = v.engine;
+    if (!v.execution) $("dpEngine").replaceChildren(h("p", { class: "small", text: "No execution yet." }));
+    else if (!eng) $("dpEngine").replaceChildren(h("p", { class: "small", text: "This execution's run folder is not available (not started, removed, or not yours to read)." }));
+    else if (!eng.available) $("dpEngine").replaceChildren(h("p", { class: "small", text: eng.why }));
+    else $("dpEngine").replaceChildren(dependencyCounts(eng.counts, eng.edges, eng.cycles),
+      ...(eng.results_recorded ? [] : [h("p", { class: "small", text: "The run has not recorded its results yet." })]),
+      dependencyGraph(eng.nodes, eng.edges.map((e) => ({ ...e, prerequisite_outcome: (eng.nodes.find((n) => n.id === e.requires_id) || {}).outcome })), `Engine prerequisite graph of run ${eng.run}`),
+      h("ul", { class: "small" }, ...eng.nodes.filter((n) => n.blocked_by || n.outcome === "Failed").map((n) => h("li", { text: `${n.id} ${n.title}: ${n.outcome}${n.blocked_by ? ` (blocked by ${n.blocked_by})` : ""} - ${n.reason}` }))));
+  }
+  $("dpEx").addEventListener("change", () => dependenciesView());
+  $("dpRefresh").addEventListener("click", () => dependenciesView());
   async function executedCoverage() {
     const box = $("rqExecCoverage");
     try {

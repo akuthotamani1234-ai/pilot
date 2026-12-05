@@ -27,6 +27,7 @@
         <a href="#agents" data-view="agents" title="Live Execution"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/></svg><span class="rq-nav-text">Live Execution</span><span class="rq-done" aria-hidden="true"></span></a>
         <a href="#reports" data-view="reports" title="Reports"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M5 20V10M12 20V4M19 20v-7"/></svg><span class="rq-nav-text">Reports</span><span class="rq-done" aria-hidden="true"></span></a>
         <a href="#traceability" data-view="traceability" title="Traceability Matrix"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M6 6h4v4H6zM14 14h4v4h-4zM10 8h4a2 2 0 0 1 2 2v4"/></svg><span class="rq-nav-text">Traceability Matrix</span><span class="rq-done" aria-hidden="true"></span></a>
+        <a href="#dependencies" data-view="dependencies" title="Dependencies"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="12" r="2.5"/><path d="M8.5 6.8 15.6 11M8.5 17.2l7.1-4.2"/></svg><span class="rq-nav-text">Dependencies</span><span class="rq-done" aria-hidden="true"></span></a>
         <a href="#writeback" data-view="writeback" title="Defects"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M12 5v6M12 15h.01"/><path d="M10.3 3.6 2.7 17a2 2 0 0 0 1.7 3h15.2a2 2 0 0 0 1.7-3L13.7 3.6a2 2 0 0 0-3.4 0Z"/></svg><span class="rq-nav-text">Defects</span><span class="rq-done" aria-hidden="true"></span></a>
         <div class="rq-nav-label">Administration</div>
         <a href="#confluence" data-view="confluence" title="Confluence"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M5 6h14M5 12h14M5 18h9"/></svg><span class="rq-nav-text">Confluence</span><span class="rq-done" aria-hidden="true"></span></a>
@@ -399,6 +400,18 @@
         <button class="secondary" type="button" id="trExport">Export CSV</button></form>
       <div class="rq-table-wrap"><table class="rq-table" id="trTable"><caption class="rq-sr">Requirement traceability</caption>
         <thead><tr><th scope="col">Requirement</th><th scope="col">Criterion</th><th scope="col">Source</th><th scope="col">Test case</th><th scope="col">Test status</th><th scope="col">Latest result</th><th scope="col">Last run</th><th scope="col">Evidence</th><th scope="col">Coverage</th></tr></thead><tbody></tbody></table></div>
+    </section>
+    <section class="rq-view" id="view-dependencies" data-title="Dependencies" hidden>
+      <header class="rq-head"><h1>Test dependencies</h1><p class="small">Prerequisites between test cases, and what each one really did in an execution: a prerequisite that failed and the tests it blocked. Read from the recorded results only; nothing here is simulated.</p></header>
+      <form class="rq-toolbar" id="dpForm"><label for="dpEx">Execution</label><select id="dpEx"></select>
+        <button class="secondary" type="button" id="dpRefresh">Refresh</button></form>
+      <div id="dpSummary" aria-live="polite"></div>
+      <div id="dpGraph" class="rq-dep-graph"></div>
+      <div class="rq-table-wrap"><table class="rq-table" id="dpTable"><caption class="rq-sr">Test cases with prerequisites and their outcome</caption>
+        <thead><tr><th scope="col">Test case</th><th scope="col">Needs first</th><th scope="col">Outcome</th><th scope="col">Why</th><th scope="col">Evidence</th></tr></thead><tbody></tbody></table></div>
+      <h2 class="rq-sub">Engine test cases of this execution's run</h2>
+      <p class="small">The run's own designed cases (autonomous and hybrid included): a case that needs the signed-in account depends on the run's login journey; cases may also declare prerequisites.</p>
+      <div id="dpEngine" aria-live="polite"></div>
     </section>
     <section class="rq-view" id="view-reports" data-title="Reports" hidden>
       <header class="rq-head rq-head-row"><div><h1>Reports</h1><p class="small">The real results of each execution: what passed, failed or was blocked, with the run's own screenshots, logs and assertions, and the requirement coverage they give. Earlier executions are kept.</p></div>
