@@ -1102,7 +1102,8 @@
           <label>Page timeout in s (0 = default) <input id="advTimeout" type="number" min="0" max="300" value="${esc(a.timeout ?? 0)}"></label>
           <label>Browser <select id="advBrowser">${["chromium:Chromium", "firefox:Firefox", "webkit:WebKit (not Safari)", "chrome:Google Chrome", "msedge:Microsoft Edge"]
             .map((x) => { const [v, l] = x.split(":"); return `<option value="${v}" ${(a.browser || "chromium") === v ? "selected" : ""}>${l}</option>`; }).join("")}</select></label>
-          <label>Screen size <select id="advViewport">${["desktop:Desktop 1366×900", "tablet:Tablet 820×1180", "mobile:Mobile 390×844", "custom:Custom…"]
+          <label>Screen size <select id="advViewport">${["desktop:Desktop 1366×900", "laptop:Laptop 1280×800", "tablet:Tablet 820×1180", "tablet-landscape:Tablet landscape 1180×820",
+              "mobile:Mobile 390×844", "mobile-landscape:Mobile landscape 844×390", "custom:Custom…"]
             .map((x) => { const [v, l] = x.split(":"); const cur = /^\d+x\d+$/.test(a.viewport || "") ? "custom" : (a.viewport || "desktop");
                           return `<option value="${v}" ${cur === v ? "selected" : ""}>${l}</option>`; }).join("")}</select></label>
           <label id="advCustomBox" ${/^\d+x\d+$/.test(a.viewport || "") ? "" : "hidden"}>Width×height <input id="advCustom" placeholder="1280x720" value="${esc(/^\d+x\d+$/.test(a.viewport || "") ? a.viewport : "")}"></label>

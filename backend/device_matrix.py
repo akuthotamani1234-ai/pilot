@@ -158,6 +158,15 @@ def viewport_evidence_from_app_map(app_map: list[dict] | None = None) -> list[di
             "source": "discovery",
             "pages": len(phone_pages),
         })
+    sizes: dict[str, int] = {}
+    for p in sample:  # (RESPONSIVE_VIEWPORTS: each extra size the crawler really checked)
+        for seen_at in (p.get("layouts") or {}).values():
+            if isinstance(seen_at, dict) and seen_at.get("size"):
+                sizes[seen_at["size"]] = sizes.get(seen_at["size"], 0) + 1
+    for size, n in sizes.items():
+        if size not in ("1366x900", "390x844"):
+            evidence.append({"surface": "web", "viewport": size, "outcome": outcome, "source": "discovery",
+                             "pages": n})
     return evidence
 
 

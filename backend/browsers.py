@@ -5,7 +5,8 @@
                  chrome / msedge are the branded browsers installed on the machine (Playwright 'channel').
                  WebKit is Playwright's build of the WebKit engine - it is NOT Safari, and a pass in it is not a Safari
                  verification.
-  TEST_VIEWPORT  desktop (default, 1366x900) | tablet (820x1180) | mobile (390x844) | WIDTHxHEIGHT (a custom size)
+  TEST_VIEWPORT  desktop (default, 1366x900) | laptop (1280x800) | tablet (820x1180) | tablet-landscape (1180x820) |
+                 mobile (390x844) | mobile-landscape (844x390) | WIDTHxHEIGHT (a custom size)
 
 The executor resolves both into QA_BROWSER / QA_VIEWPORT for the generated suite's conftest.py, which launches exactly
 that engine and writes what it really launched (engine name, version, user agent) to <run>/browser.json - so a report
@@ -29,7 +30,9 @@ ENGINES: dict[str, tuple[str, str | None]] = {  # name -> (Playwright browser ty
 LABELS = {"chromium": "Chromium", "firefox": "Firefox", "webkit": "WebKit (Playwright build, not Safari)",
           "chrome": "Google Chrome", "msedge": "Microsoft Edge"}
 # the same sizes the device matrix and the visual check use (desktop 1366x900, phone 390x844)
-VIEWPORTS: dict[str, tuple[int, int]] = {"desktop": (1366, 900), "tablet": (820, 1180), "mobile": (390, 844)}
+VIEWPORTS: dict[str, tuple[int, int]] = {"desktop": (1366, 900), "laptop": (1280, 800), "tablet": (820, 1180),
+                                         "tablet-landscape": (1180, 820), "mobile": (390, 844),
+                                         "mobile-landscape": (844, 390)}
 _CUSTOM = re.compile(r"^\s*(\d{3,4})\s*[x×]\s*(\d{3,4})\s*$", re.I)
 MIN_SIDE, MAX_SIDE = 240, 3840
 
@@ -48,14 +51,26 @@ def parse_viewport(value: str | None) -> dict:
     raw = (value or "desktop").strip().lower()
     if raw in VIEWPORTS:
         w, h = VIEWPORTS[raw]
-        return {"name": raw, "width": w, "height": h, "mobile": raw != "desktop"}
+        return {"name": raw, "width": w, "height": h, "mobile": raw.startswith(("mobile", "tablet"))}
     m = _CUSTOM.match(raw)
     if not m:
-        raise ValueError(f"Unknown screen size '{value}'. Use desktop, tablet, mobile or WIDTHxHEIGHT (e.g. 1280x720).")
+        raise ValueError(f"Unknown screen size '{value}'. Use {', '.join(VIEWPORTS)} or WIDTHxHEIGHT (e.g. 1280x720).")
     w, h = int(m.group(1)), int(m.group(2))
     if not (MIN_SIDE <= w <= MAX_SIDE and MIN_SIDE <= h <= MAX_SIDE):
         raise ValueError(f"Screen size {w}x{h} is outside {MIN_SIDE}..{MAX_SIDE} pixels per side.")
     return {"name": f"{w}x{h}", "width": w, "height": h, "mobile": w < 768}
+
+
+def parse_viewports(value: str | None) -> list[dict]:
+    """A comma-separated list of screen sizes (RESPONSIVE_VIEWPORTS); ValueError on the first unknown one."""
+    out, seen = [], set()
+    for part in (value or "").split(","):
+        if part.strip():
+            vp = parse_viewport(part)
+            if vp["name"] not in seen:
+                seen.add(vp["name"])
+                out.append(vp)
+    return out
 
 
 def spec(browser: str | None = None, viewport: str | None = None) -> dict:

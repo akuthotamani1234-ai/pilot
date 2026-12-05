@@ -1735,6 +1735,18 @@ LAYOUT_JS = r"""() => {
 }"""
 
 
+def _responsive_sizes() -> list[dict]:
+    """RESPONSIVE_VIEWPORTS as screen sizes (backend/browsers.py); an unknown name is reported once and skipped."""
+    from ..browsers import parse_viewports
+    try:
+        return [vp for vp in parse_viewports(settings.responsive_viewports) if (vp["width"], vp["height"]) != (390, 844)]
+    except ValueError as e:
+        if not getattr(_responsive_sizes, "warned", False):
+            _responsive_sizes.warned = True
+            print(f"  [discovery] RESPONSIVE_VIEWPORTS ignored: {e}", flush=True)
+        return []
+
+
 SHOWS_JS = "() => !!document.body && document.body.innerText.trim().length > 0"
 
 
@@ -2832,6 +2844,22 @@ def discovery_agent(state: QAState, *, on_visit_start=None, on_inventory=None) -
                             page.wait_for_timeout(300)
                         except Exception:
                             pass
+                extra_sizes = _responsive_sizes() if page_testable(entry) else []
+                for vp in extra_sizes:  # (W2: the same layout checks at each extra screen size)
+                    try:
+                        page.set_viewport_size({"width": vp["width"], "height": vp["height"]})
+                        page.wait_for_timeout(500)
+                        entry.setdefault("layouts", {})[vp["name"]] = {"size": f"{vp['width']}x{vp['height']}",
+                                                                       "problems": page.evaluate(LAYOUT_JS)}
+                    except Exception as e:
+                        print(f"  [discovery] {vp['name']} size could not be checked on {url}: "
+                              f"{str(e).splitlines()[0][:100]}")
+                if extra_sizes:
+                    try:
+                        page.set_viewport_size({"width": 1366, "height": 900})
+                        page.wait_for_timeout(300)
+                    except Exception:
+                        pass
                 if not inside and app_map and not _same_app(entry, app_map[0], base_host):
                     raise _NotTheApp()
                 try:  # the page's HTML code, so the report can point at the exact line to change
@@ -3026,6 +3054,11 @@ def discovery_agent(state: QAState, *, on_visit_start=None, on_inventory=None) -
             for problem in entry.get("layout") or []:  # (at phone width - a finding, never a release blocker)
                 issues.append({"type": "layout", "url": url, "page": slug,
                                "detail": f"{problem['kind']}: {problem['detail']}", "screenshot": entry["screenshot"]})
+            for size_name, seen_at in (entry.get("layouts") or {}).items():  # (each extra screen size, named)
+                for problem in seen_at.get("problems") or []:
+                    issues.append({"type": "layout", "url": url, "page": slug, "viewport": size_name,
+                                   "detail": f"[{size_name} {seen_at.get('size')}] {problem['kind']}: "
+                                             f"{problem['detail']}", "screenshot": entry["screenshot"]})
 
             # A login form: sign in with the test account and test the whole app behind it
             form = login_form(entry) if not auth and not login["found"] and not entry.get("error") else None

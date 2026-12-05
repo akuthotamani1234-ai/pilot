@@ -152,3 +152,52 @@ def test_studio_lists_browsers_and_refuses_unknown_ones(monkeypatch):
     assert "not Safari" in r.json()["note"]
     assert client.post("/api/compare-browsers", json={"runs": ["../x", "y"]},
                        headers={"X-Agentic-QA": "1"}).status_code in (400, 404)
+
+
+# W2: a layout defect at tablet width only (a 1000px block between 700 and 830px) - the phone pass alone never sees it
+RESPONSIVE = b"""<!doctype html><meta name="viewport" content="width=device-width"><title>Plans</title><h1>Plans</h1>
+<style>@media (min-width: 700px) and (max-width: 830px) { .table { width: 1000px; } }</style>
+<div class="table">Price table</div><a href="/">Home</a>"""
+
+
+def test_extra_screen_sizes_find_a_tablet_only_layout_defect(tmp_path, monkeypatch):
+    from backend.agents import discovery
+    from backend.device_matrix import viewport_evidence_from_app_map
+
+    class Site(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.end_headers()
+            self.wfile.write(RESPONSIVE)
+
+        def log_message(self, *a):
+            pass
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Site)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{srv.server_address[1]}/"
+    for k, v in {"headless": True, "max_pages": 1, "swarm_sample": 0, "a11y_check": False, "mobile_check": True,
+                 "responsive_viewports": "tablet,laptop,mobile-landscape"}.items():
+        monkeypatch.setattr(settings, k, v)
+    try:
+        out = discovery.discovery_agent({"url": url, "run_dir": str(tmp_path), "site_key": "resp", "log": []})
+    finally:
+        srv.shutdown()
+    (page,) = out["app_map"]
+    assert not page.get("layout")  # (phone width: fine)
+    assert [p["kind"] for p in page["layouts"]["tablet"]["problems"]] == ["horizontal scroll"]
+    assert page["layouts"]["laptop"]["problems"] == [] and page["layouts"]["mobile-landscape"]["problems"] == []
+    layout_issues = [i for i in out["crawl_issues"] if i["type"] == "layout"]
+    assert [i["viewport"] for i in layout_issues] == ["tablet"] and "820x1180" in layout_issues[0]["detail"]
+    sizes = {row["viewport"] for row in viewport_evidence_from_app_map(out["app_map"])}
+    assert {"820x1180", "1280x800", "844x390"} <= sizes
+
+
+def test_an_unknown_extra_size_is_reported_not_guessed(capsys, monkeypatch):
+    from backend.agents import discovery
+    monkeypatch.setattr(settings, "responsive_viewports", "tablet,giant")
+    monkeypatch.delattr(discovery._responsive_sizes, "warned", raising=False)
+    assert discovery._responsive_sizes() == []
+    assert "RESPONSIVE_VIEWPORTS ignored" in capsys.readouterr().out
+    assert [v["name"] for v in browsers.parse_viewports("laptop, mobile-landscape,laptop")] == ["laptop",
+                                                                                              "mobile-landscape"]

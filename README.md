@@ -268,7 +268,10 @@ The generated tests run in **Chromium** by default. Choose another in ⚙ Advanc
 | webkit | `python -m playwright install webkit` (Linux: also `install-deps webkit`) | Playwright's WebKit build - **not Safari** |
 | chrome / msedge | the browser installed on the machine | never downloaded by Qpilot |
 
-Screen sizes: `desktop` 1366×900, `tablet` 820×1180, `mobile` 390×844, or `WIDTHxHEIGHT`. The tests themselves write
+Screen sizes: `desktop` 1366×900, `laptop` 1280×800, `tablet` 820×1180, `tablet-landscape` 1180×820, `mobile` 390×844,
+`mobile-landscape` 844×390, or `WIDTHxHEIGHT`. While exploring, every page's layout (sideways scroll, controls off
+screen or covered) is checked at the phone width, and also at each size in `RESPONSIVE_VIEWPORTS`
+(e.g. `tablet,laptop,mobile-landscape`); each finding names the size it was seen at. The tests themselves write
 `runs/<run>/browser.json` (engine, version, user agent, size) and the report shows the browser that **really** ran.
 Each result and failure screenshot carries the browser. To compare browsers, run once per browser and then:
 `python main.py --compare-browsers <run-chromium> <run-firefox>` (or `POST /api/compare-browsers`): tests that pass in

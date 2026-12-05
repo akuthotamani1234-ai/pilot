@@ -98,6 +98,9 @@ class Settings:
     # msedge; desktop | tablet | mobile | WIDTHxHEIGHT. WebKit is Playwright's WebKit build, not Safari.
     test_browser: str = os.getenv("TEST_BROWSER", "chromium")
     test_viewport: str = os.getenv("TEST_VIEWPORT", "desktop")
+    # extra screen sizes the crawler checks each page's layout at (sideways scroll, controls off screen or covered), on
+    # top of the phone width (MOBILE_CHECK): e.g. "tablet,laptop,mobile-landscape". Empty = only the phone width.
+    responsive_viewports: str = os.getenv("RESPONSIVE_VIEWPORTS", "")
     slow_mo_ms: int = int(os.getenv("SLOW_MO_MS", "1000"))  # one delay per watched user action; headless stays fast
     # save a video of the test browsers in runs/<run>/videos (one per browser window; large files - off by default)
     record_video: bool = os.getenv("RECORD_VIDEO", "false").lower() == "true"
