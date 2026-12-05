@@ -1764,6 +1764,33 @@ def _network_checks(app_map: list[dict], issues: list[dict], run_dir: Path) -> N
           flush=True)
 
 
+def _auth_checks(state: dict, issues: list[dict], run_dir: Path) -> None:
+    """W7 (AUTH_CHECKS): logout, a dropped session, persistence, 'remember me', account isolation and (controlled
+    mailbox only) password reset - each in its own fresh browser context, never the crawler's session."""
+    from .. import auth_checks
+    ok, why = auth_checks.allowed(settings.environment)
+    if not ok:
+        print(f"  [discovery] authentication checks skipped: {why}", flush=True)
+        return
+    inputs = auth_checks.inputs_from(state, settings)
+    try:
+        with sync_playwright() as pw:
+            b = pw.chromium.launch(headless=True)
+            try:
+                res = auth_checks.run_checks(b, environment=settings.environment, **inputs)
+            finally:
+                b.close()
+    except Exception as e:
+        print(f"  [discovery] authentication checks could not run: {str(e).splitlines()[0][:150]}", flush=True)
+        return
+    auth_checks.write(run_dir, res)
+    for f in res["findings"]:
+        issues.append({"type": "auth", "url": res.get("protected_url") or "", "page": "",
+                       "detail": f"[{f['check']}] {f['detail']}", "rule": f["rule"], "evidence": f["evidence"]})
+    print("  [discovery] authentication checks: " + (res.get("skipped") or ", ".join(
+        f"{c['check']}={c['status']}" for c in res["checks"])) + " (auth_checks.json)", flush=True)
+
+
 def _responsive_sizes() -> list[dict]:
     """RESPONSIVE_VIEWPORTS as screen sizes (backend/browsers.py); an unknown name is reported once and skipped."""
     from ..browsers import parse_viewports
@@ -3700,6 +3727,8 @@ def discovery_agent(state: QAState, *, on_visit_start=None, on_inventory=None) -
     provenanced = write_graph(run_dir, app_map, crawl)
     if settings.network_checks and app_map and not runctl.stopping():
         _network_checks(app_map, issues, run_dir)
+    if settings.auth_checks and login.get("logged_in") and not runctl.stopping():
+        _auth_checks({"app_map": app_map, "login": login}, issues, run_dir)
     from ..portfolio_capture import capture_portfolios
     portfolios = capture_portfolios(
         run_dir, app_map, source_url=state.get("url") or start_url, crawl=crawl if isinstance(crawl, dict) else None)

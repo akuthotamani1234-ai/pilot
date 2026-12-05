@@ -211,6 +211,13 @@ class Settings:
     network_checks: bool = os.getenv("NETWORK_CHECKS", "false").lower() == "true"
     network_max_pages: int = int(os.getenv("NETWORK_MAX_PAGES", "5"))
     network_slow_ms: int = int(os.getenv("NETWORK_SLOW_MS", "1500"))
+    # authentication checks (backend/auth_checks.py) after the crawler signed in: logout, a dropped session, a second
+    # tab / a new browser, 'remember me', two accounts (TEST_ACCOUNTS) and - with a CONTROLLED test mailbox only -
+    # the password-reset link. Each in its own fresh browser; never on production. Off by default.
+    auth_checks: bool = os.getenv("AUTH_CHECKS", "false").lower() == "true"
+    # a test mailbox you control: a URL answering a JSON list of {to, subject, body}; "{to}" is replaced by the
+    # test account's e-mail. Empty = the password-reset check is not run.
+    reset_mailbox_url: str = os.getenv("RESET_MAILBOX_URL", "")
     a11y_check: bool = os.getenv("A11Y_CHECK", "true").lower() != "false"
     a11y_max_pages: int = int(os.getenv("A11Y_MAX_PAGES", "25"))
     a11y_keyboard_pages: int = int(os.getenv("A11Y_KEYBOARD_PAGES", "10"))

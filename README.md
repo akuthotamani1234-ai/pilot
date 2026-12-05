@@ -298,6 +298,17 @@ files are not allowed - a wrong-type file that must be refused. A wrong file kep
 sure?" (seen while exploring) is clicked and the question answered **Cancel**: the page must stay as it was. The
 uploaded files are tiny built-in samples (a 1×1 PNG, a one-page PDF, a text line).
 
+### Authentication checks (opt-in)
+`AUTH_CHECKS=true`, after the crawler signed in with the test account, checks - each in its own fresh browser, never
+the crawler's session: **logout** (the protected page must ask to sign in again), a **dropped session** (cookies and
+storage cleared - a *simulated* expiry, the site's own timeout is not waited for), **persistence** (a second tab stays
+signed in, a new browser does not), **remember me** (some cookie must outlive the browser with the box ticked - only
+cookie names and lifetimes are recorded), **two accounts** (with a second one in `TEST_ACCOUNTS`: neither sees the
+other's name / e-mail) and, only with a test mailbox you control (`RESET_MAILBOX_URL`), the **password-reset link**
+(it opens a new-password form; a changed link must be refused; the new password is never saved). A check without
+what it needs says *not applicable* / *inconclusive*, never passed. Results: crawl issues + `auth_checks.json`.
+Never on production.
+
 ### Accessibility checks
 While exploring, the first `A11Y_MAX_PAGES` pages (default 25) are checked with **axe-core 4.14.1** (bundled in
 `backend/vendor/axe-core`, MPL-2.0, its SHA-256 checked before every use) for the WCAG 2.0/2.1/2.2 A and AA rules,
