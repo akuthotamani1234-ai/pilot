@@ -15,13 +15,21 @@
               when it allows DELETE explicitly; anything else is Blocked with the reason - never sent silently
   evidence    each request and answer with secrets redacted (Authorization, cookies, api keys, password / token
               fields, card-like numbers), the status, the time and every check with what it found
+  W9          dependencies (depends_on: a test whose prerequisite did not pass is Blocked, never run on stale data);
+              dynamic values ({{$uuid}}, {{$now}}, {{$rand}} - one set per test, the same for its repeats);
+              idempotency (repeat a request - with an Idempotency-Key when the API documents one - and require the
+              same status and the same answer at the given paths; a 5xx on a repeat always fails); webhooks
+              (expect_webhook: a delivery must reach the local receiver within the time, with its checks, the
+              documented payload schema and - when the run has a shared secret - a valid HMAC-SHA256 signature)
 """
 from __future__ import annotations
 
 import json
 import os
+import random
 import re
 import time
+import uuid
 from typing import Any, Literal
 from urllib.parse import urljoin, urlparse
 
@@ -62,6 +70,11 @@ class ApiTest(BaseModel):
     max_ms: int = Field(default=10000, ge=100, le=120000)
     case: str = Field(default="", max_length=80)  # the requirement test case it verifies
     kind: str = Field(default="", max_length=30)  # schema / business_rule / negative / boundary / auth / validation
+    depends_on: list[str] = Field(default_factory=list, max_length=10)  # names of earlier tests that must have passed
+    repeat: int = Field(default=1, ge=1, le=3)  # send the same request this many times (idempotency)
+    same_answer: list[str] = Field(default_factory=list, max_length=10)  # paths equal in every answer ("" = all)
+    idempotency_key: str = Field(default="", max_length=60)  # header name: one fresh key, the same for every repeat
+    expect_webhook: dict | None = None  # {"event": name, "within_ms": 5000, "checks": [Check...], "signed": bool}
 
 
 # ---------------------------------------------------------------- the specification
@@ -247,6 +260,22 @@ def explore_tests(ops: list[dict], allow: set[str] | None = None, authed: bool =
             out.append(ApiTest(name=f"GET {op['path']} refuses a request without credentials", path=op["path"],
                                auth=False, expect_status=denied, schema_check=False, kind="auth"))
         body = op.get("body") or {}
+        key = next((p["name"] for p in op["params"] if p["in"] == "header"
+                    and re.fullmatch(r"(x-)?idempotency[-_]?key", p["name"] or "", re.I)), "")
+        example = body.get("example") if isinstance(body, dict) else None
+        ok_codes = _documented(op, 200, 300)
+        if op["method"] in allow and op["method"] in ("POST", "PATCH") and key and isinstance(example, dict) \
+                and ok_codes and not path_params:
+            item_props = ((op["responses"].get(str(ok_codes[0])) or {}).get("properties") or {})
+            out.append(ApiTest(name=f"{op['method']} {op['path']} sent twice with the same {key} makes ONE result",
+                               method=op["method"], path=op["path"], body=example, expect_status=ok_codes,
+                               repeat=2, idempotency_key=key, same_answer=["id"] if "id" in item_props else [""],
+                               kind="idempotency"))
+        if op["method"] == "PUT" and "PUT" in allow and isinstance(example, dict) and ok_codes \
+                and all(p.get("example") is not None for p in path_params):
+            out.append(ApiTest(name=f"PUT {op['path']} sent twice answers the same (PUT is idempotent)", method="PUT",
+                               path=op["path"], path_params={p["name"]: p["example"] for p in path_params},
+                               body=example, expect_status=ok_codes, repeat=2, same_answer=[""], kind="idempotency"))
         if op["method"] in allow and op["method"] in WRITE_METHODS and body.get("required") and bad \
                 and not path_params:
             out.append(ApiTest(name=f"{op['method']} {op['path']} refuses a body without its required fields "
@@ -359,7 +388,12 @@ def redact(value, secrets: list[str] = ()):
 
 
 def _fill(text: str, saved: dict) -> str:
-    return re.sub(r"\{\{(\w+)\}\}", lambda m: str(saved.get(m.group(1), m.group(0))), text)
+    return re.sub(r"\{\{(\$?\w+)\}\}", lambda m: str(saved.get(m.group(1), m.group(0))), text)
+
+
+def _dynamic() -> dict:
+    """Fresh values for one test ({{$uuid}}, {{$now}}, {{$rand}}): unique data, the same for all its repeats."""
+    return {"$uuid": uuid.uuid4().hex, "$now": int(time.time() * 1000), "$rand": random.randint(100000, 999999)}
 
 
 def _fill_any(value, saved: dict):
@@ -374,8 +408,53 @@ def _fill_any(value, saved: dict):
 
 # ---------------------------------------------------------------- execution
 
+def _webhook_checks(want: dict, webhook, since: float, res: dict, secrets: list, secret: str, sig_header: str,
+                    payloads: dict) -> list[str]:
+    """The delivery a request should cause: it arrived in time, matches its checks and documented payload schema,
+    and (when the run has a shared secret and the test asks for it) carries a valid signature. Failures, as text."""
+    from .webhooks import signature_ok
+    within = int(want.get("within_ms") or 5000)
+    got = webhook.wait(since, within)
+    if got is None:
+        res["checks"].append({"check": f"a webhook arrives within {within} ms", "ok": False, "found": "none",
+                              "kind": "webhook"})
+        return [f"no webhook arrived within {within} ms"]
+    failed = []
+    res["webhook"] = {"path": got["path"], "headers": redact(dict(got["headers"]), secrets),
+                      "body": redact(got["json"], secrets)}
+    res["checks"].append({"check": f"a webhook arrives within {within} ms", "ok": True,
+                          "found": f"{round((got['at'] - since) * 1000)} ms", "kind": "webhook"})
+    for raw in want.get("checks") or []:
+        c = raw if isinstance(raw, Check) else Check(**raw)
+        ok, found = run_check(got["json"], c) if got["json"] is not None else (False, "the payload is not JSON")
+        res["checks"].append({"check": f"webhook {c.path or '(payload)'} {c.op} {json.dumps(c.value)[:60]}",
+                              "ok": ok, "found": redact(found, secrets), "kind": "webhook"})
+        if not ok:
+            failed.append(f"webhook {c.path or '(payload)'} {c.op} {c.value!r}: {found}")
+    schema = payloads.get(str(want.get("event") or ""))
+    if schema and got["json"] is not None:
+        problems = schema_problems(got["json"], schema)
+        res["checks"].append({"check": "webhook payload matches its documented schema", "ok": not problems,
+                              "found": "; ".join(problems[:5]) or "as documented", "kind": "webhook"})
+        failed += [f"webhook {p}" for p in problems[:3]]
+    if want.get("signed"):
+        if not secret:
+            res["checks"].append({"check": "webhook signature", "ok": False, "kind": "webhook",
+                                  "found": "not verifiable: this run has no shared webhook secret"})
+            failed.append("the webhook signature could not be verified (no shared secret for this run)")
+        else:
+            value = next((v for k, v in got["headers"].items() if k.lower() == sig_header.lower()), "")
+            ok = signature_ok(got["raw"], value, secret)
+            res["checks"].append({"check": f"webhook signature ({sig_header}, HMAC-SHA256)", "ok": ok, "kind": "webhook",
+                                  "found": "valid" if ok else ("missing" if not value else "does not match the body")})
+            if not ok:
+                failed.append("the webhook signature is " + ("missing" if not value else "not valid for its body"))
+    return failed
+
+
 def run(base: str, tests: list[ApiTest], *, auth: dict | None = None, allow: set[str] | None = None,
-        ops: list[dict] | None = None, client=None, allow_local: bool = False) -> list[dict]:
+        ops: list[dict] | None = None, client=None, allow_local: bool = False, webhook=None,
+        webhook_secret: str = "", webhook_signature: str = "X-Signature", payloads: dict | None = None) -> list[dict]:
     """Execute the tests in order (later ones may use values saved by earlier ones). auth: {"type": "bearer" |
     "basic" | "header", "token" / "username"+"password" / "name"+"value"}. allow: the methods beyond GET / HEAD /
     OPTIONS this run may send (e.g. {"POST", "PUT"}; DELETE only when named)."""
@@ -390,14 +469,34 @@ def run(base: str, tests: list[ApiTest], *, auth: dict | None = None, allow: set
     except UrlError as error:
         return [{"name": t.name, "case": t.case, "status": "Blocked", "reason": f"Blocked: {error}"} for t in tests]
     secrets = [str(v) for k, v in (auth or {}).items() if k != "type" and v and len(str(v)) > 3]
+    if webhook_secret:
+        secrets.append(webhook_secret)
+    outcome: dict[str, str] = {}  # test name -> its status (for depends_on)
     own = client is None
     client = client or httpx.Client(timeout=30, follow_redirects=False)
-    saved: dict = {}
+    saved: dict = {"webhook_url": webhook.url} if webhook is not None else {}
     results = []
     try:
         for t in tests:
+            saved_all = saved
+            saved = {**saved_all, **_dynamic()}
             res = {"name": t.name, "case": t.case, "method": t.method, "path": t.path, "checks": [],
                    **({"kind": t.kind} if t.kind else {})}
+            unmet = [d for d in t.depends_on if outcome.get(d) != "Passed"]
+            if unmet:
+                res.update(status="Blocked", reason=f"Blocked: it depends on {', '.join(unmet)[:200]}, which did not "
+                                                    "pass (or did not run) - not sent with missing or stale data")
+                results.append(res)
+                outcome[t.name] = "Blocked"
+                saved = saved_all
+                continue
+            if t.expect_webhook is not None and webhook is None:
+                res.update(status="Blocked", reason="Blocked: it expects a webhook, and this run has no receiver the API "
+                                                    "can reach (a local API only)")
+                results.append(res)
+                outcome[t.name] = "Blocked"
+                saved = saved_all
+                continue
             if t.method not in SAFE_METHODS and t.method not in allow:
                 res.update(status="Blocked", reason=(
                     f"Blocked: {t.method} changes data - it is sent only when this run allows {t.method} (a staging / "
@@ -407,7 +506,7 @@ def run(base: str, tests: list[ApiTest], *, auth: dict | None = None, allow: set
             path = _fill(t.path, saved)
             for name, value in t.path_params.items():  # (a {param} of the documented path, possibly {{saved}})
                 path = path.replace("{" + name + "}", str(_fill_any(value, saved)))
-            if "{" in path or "{{" in json.dumps(t.query) + json.dumps(t.body):
+            if "{" in path or "{{" in json.dumps(_fill_any(t.query, saved)) + json.dumps(_fill_any(t.body, saved)):
                 res.update(status="Blocked", reason=f"Blocked: a value it needs is not known ({path}) - an earlier "
                                                     "request that saves it did not run or failed")
                 results.append(res)
@@ -424,17 +523,25 @@ def run(base: str, tests: list[ApiTest], *, auth: dict | None = None, allow: set
                 elif auth.get("type") == "header" and auth.get("name"):
                     headers[auth["name"]] = str(auth.get("value") or "")
             basic = (auth["username"], auth["password"]) if t.auth and auth and auth.get("type") == "basic" else None
+            if t.idempotency_key:
+                headers[t.idempotency_key] = "qa-" + saved["$uuid"]
             body = _fill_any(t.body, saved)
+            hook_since = time.time()
             started = time.perf_counter()
             try:
                 r = client.request(t.method, url, params=_fill_any(t.query, saved) or None, headers=headers,
                                    json=body if body is not None else None, auth=basic)
+                again = [client.request(t.method, url, params=_fill_any(t.query, saved) or None, headers=headers,
+                                        json=body if body is not None else None, auth=basic)
+                         for _ in range(t.repeat - 1)]
             except httpx.HTTPError as error:
                 res.update(status="Failed", category="API unreachable", reason=f"{type(error).__name__}: "
                                                                                 f"{str(error)[:200]}")
                 results.append(res)
+                outcome[t.name] = "Failed"
+                saved = saved_all
                 continue
-            ms = round((time.perf_counter() - started) * 1000)
+            ms = round((time.perf_counter() - started) * 1000) // t.repeat
             try:
                 data = r.json()
             except ValueError:
@@ -468,6 +575,31 @@ def run(base: str, tests: list[ApiTest], *, auth: dict | None = None, allow: set
                                       "kind": "value", "op": c.op, "path": c.path, "value": c.value})
                 if not ok:
                     failed.append(f"{c.path or '(answer)'} {c.op} {c.value!r}: {found}")
+            for n, r2 in enumerate(again, 2):  # (idempotency: every repeat answers like the first)
+                try:
+                    d2 = r2.json()
+                except ValueError:
+                    d2 = None
+                same = r2.status_code == r.status_code and r2.status_code < 500
+                res["checks"].append({"check": f"repeat {n}: the same status", "ok": same, "found": r2.status_code,
+                                      "kind": "idempotency"})
+                if not same:
+                    failed.append(f"repeat {n} answered {r2.status_code}, the first {r.status_code} (not idempotent)")
+                for path_ in t.same_answer:
+                    try:
+                        a, b = _get(data, path_), _get(d2, path_)
+                        ok2, found2 = a == b, json.dumps(b)[:120]
+                    except KeyError:
+                        ok2, found2 = False, f"{path_ or '(answer)'} is missing"
+                    res["checks"].append({"check": f"repeat {n}: {path_ or '(answer)'} unchanged", "ok": ok2,
+                                          "found": redact(found2, secrets), "kind": "idempotency"})
+                    if not ok2:
+                        failed.append(f"repeat {n}: {path_ or '(answer)'} changed to {redact(found2, secrets)} (a "
+                                      "repeated request made something new - not idempotent)")
+            if t.expect_webhook is not None:
+                failed += _webhook_checks(t.expect_webhook, webhook, hook_since, res, secrets, webhook_secret,
+                                          webhook_signature, payloads or {})
+            saved = saved_all
             for name, p in t.save.items():
                 try:
                     saved[name] = _get(data, p)
@@ -478,6 +610,7 @@ def run(base: str, tests: list[ApiTest], *, auth: dict | None = None, allow: set
             only_paths = failed and all("is missing" in f for f in failed if not f.startswith(("status ", "took ")))\
                 and not any(f.startswith(("status ", "took ", "$")) for f in failed)
             accepted_bad = t.kind in ("negative", "boundary", "auth", "validation") and 200 <= r.status_code < 300
+            outcome[t.name] = "Failed" if failed else "Passed"
             res.update(status="Failed" if failed else "Passed", reason="; ".join(failed)[:600],
                        category=("Test mistake" if only_paths else
                                  "Validation defect (invalid input accepted)" if accepted_bad else

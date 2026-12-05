@@ -325,6 +325,17 @@ other's name / e-mail) and, only with a test mailbox you control (`RESET_MAILBOX
 what it needs says *not applicable* / *inconclusive*, never passed. Results: crawl issues + `auth_checks.json`.
 Never on production.
 
+### REST API: idempotency, dependencies, dynamic values, webhooks (W9)
+API tests (an OpenAPI document; writes only with operation-specific permission) also cover: **idempotency** - a
+POST / PATCH that documents an `Idempotency-Key` header is sent twice with the same key, a PUT twice, and both answers
+must match (same status, same id / answer; a 5xx on a repeat always fails); **dependencies** - a test that needs an
+earlier one (`depends_on`) is *Blocked* when that one did not pass, never sent with stale data; **dynamic values** -
+`{{$uuid}}`, `{{$now}}`, `{{$rand}}` give each test fresh data (the same for its repeats), next to the values saved from
+earlier answers (`{{name}}`); **webhooks** - a test may expect the API to call back: a receiver on 127.0.0.1 records the
+delivery, which must arrive in time, match its checks and the documented payload schema (OpenAPI 3.1 `webhooks` /
+callbacks) and, with `API_WEBHOOK_SECRET`, carry a valid HMAC-SHA256 signature. The receiver is only started for an API
+on this machine: a public API cannot call 127.0.0.1, so a webhook test there is Blocked, never passed.
+
 ### Accessibility checks
 While exploring, the first `A11Y_MAX_PAGES` pages (default 25) are checked with **axe-core 4.14.1** (bundled in
 `backend/vendor/axe-core`, MPL-2.0, its SHA-256 checked before every use) for the WCAG 2.0/2.1/2.2 A and AA rules,

@@ -18,6 +18,7 @@ come with later phases, and /capabilities says which actions exist today.
 from __future__ import annotations
 
 import json
+import os
 import re
 import threading
 import time
@@ -689,7 +690,17 @@ def _launch_api(t, tests: list[dict], case_ids: list[str], explore: bool = False
                     kinds[x.kind] = kinds.get(x.kind, 0) + 1
                 say(f"[api] {len(found)} autonomous API test(s) from the specification: "
                     + ", ".join(f"{n} {k}" for k, n in sorted(kinds.items())))
-            results = api_testing.run(base, planned, auth=auth, allow=set(t.api_allow), ops=ops)
+            from contextlib import nullcontext
+
+            from .webhooks import WebhookReceiver, spec_webhooks
+            local = (urlparse(base).hostname or "") in ("127.0.0.1", "localhost", "::1")
+            secret = os.environ.get("API_WEBHOOK_SECRET", "")  # (W9: the shared secret of signed webhooks)
+            if secret:
+                job["secrets"].append(secret)
+            # (a webhook receiver on 127.0.0.1 only for an API on this machine: a public API cannot call it back)
+            with (WebhookReceiver() if local else nullcontext()) as hook:
+                results = api_testing.run(base, planned, auth=auth, allow=set(t.api_allow), ops=ops, webhook=hook,
+                                          webhook_secret=secret, payloads=spec_webhooks(spec) if spec else {})
             for r in results:
                 say(f"[api] {r['status']}: {r['name']} {(r.get('reason') or '')[:160]}")
             (run_dir / "api_results.json").write_text(json.dumps(results, indent=1, default=str), encoding="utf-8")
