@@ -3,7 +3,8 @@
   navigation   Navigation Timing (level 2): time to first byte, DOMContentLoaded, load event (ms from navigation start)
   lcp          Largest Contentful Paint: the last 'largest-contentful-paint' entry seen so far (ms)
   cls          Cumulative Layout Shift: the sum of 'layout-shift' values without recent user input (unitless)
-  resources    how many resources loaded, their transfer size, the slowest ones
+  resources    how many resources loaded, their transfer size, the slowest ones (a resource slower than the
+               slow_resource_ms budget is a finding, named with its page)
 
 Each metric is reported ONLY when the browser exposes it (PerformanceObserver.supportedEntryTypes). A metric the browser
 does not expose, or that was not produced yet, is listed under "unavailable" - never replaced by another number (a load
@@ -61,13 +62,22 @@ def collect(page) -> dict | None:
     return data if isinstance(data, dict) else None
 
 
-def summarize(pages: list[dict]) -> dict | None:
+def summarize(pages: list[dict], slow_ms: float = 3000) -> dict | None:
     """One lab summary of the discovered pages (their 'perf' and 'load_time_ms'). Medians of what was MEASURED; a metric
     no page measured is listed as unavailable with the reason, never filled from another metric."""
     nav = {"ttfb_ms": [], "dom_content_loaded_ms": [], "load_ms": []}
     lcp, cls, tool_ms = [], [], []
     unavailable: set[str] = set()
+    slow: list[dict] = []
+    resources_seen = False
+    failed = 0
+    failed_examples: list[dict] = []
     for p in pages or []:
+        for f in p.get("failed_requests") or []:  # (the crawler's own record of requests that failed on the page)
+            failed += 1
+            if len(failed_examples) < 10:
+                failed_examples.append({"page": p.get("url"), "url": str(f.get("url", ""))[:200],
+                                        "error": str(f.get("error", ""))[:120]})
         try:
             if p.get("load_time_ms") is not None and float(p["load_time_ms"]) >= 0:
                 tool_ms.append(float(p["load_time_ms"]))
@@ -84,6 +94,11 @@ def summarize(pages: list[dict]) -> dict | None:
         if isinstance(perf.get("cls"), (int, float)):
             cls.append(float(perf["cls"]))
         unavailable.update(str(u) for u in perf.get("unavailable") or [])
+        if isinstance(perf.get("resources"), dict):
+            resources_seen = True
+        for r in (perf.get("resources") or {}).get("slowest") or []:
+            if isinstance(r.get("ms"), (int, float)) and r["ms"] > slow_ms:
+                slow.append({"url": r.get("url"), "ms": r["ms"], "page": p.get("url")})
     if not (tool_ms or lcp or cls or any(nav.values())):
         return None
     out: dict = {"measurement": "lab", "samples": len(tool_ms) or max(len(v) for v in nav.values())}
@@ -108,4 +123,10 @@ def summarize(pages: list[dict]) -> dict | None:
     out["unavailable"] = dict.fromkeys(missing, "not measured (the browser did not expose it on any page)")
     if unavailable:
         out["browser_unsupported"] = sorted(unavailable)
+    if resources_seen:  # (only a browser that listed its resources says none was slow)
+        out["slow_resource_threshold_ms"] = slow_ms
+        out["slow_resources"] = sorted(slow, key=lambda r: -r["ms"])[:10]
+    out["failed_requests"] = failed
+    if failed_examples:
+        out["failed_request_examples"] = failed_examples
     return out

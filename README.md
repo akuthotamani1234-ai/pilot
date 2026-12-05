@@ -277,6 +277,13 @@ Each result and failure screenshot carries the browser. To compare browsers, run
 `python main.py --compare-browsers <run-chromium> <run-firefox>` (or `POST /api/compare-browsers`): tests that pass in
 one browser and fail in another are listed as browser-specific. A browser that is not installed can't be chosen.
 
+### Performance (lab)
+Every explored page is measured by the browser itself: Largest Contentful Paint, Cumulative Layout Shift, Navigation
+Timing (time to first byte, DOMContentLoaded, load), its resources (the slowest ones) and the requests that failed. A
+metric the browser does not expose is listed as *not measured*, never replaced by another number. `PERF_BUDGETS`
+sets the limits (e.g. `lcp_ms=2500,cls=0.1,slow_resource_ms=2000`); results in `performance.json` and the report.
+These are one visit by the tester's own browser (lab data), not real-user monitoring.
+
 ### Accessibility checks
 While exploring, the first `A11Y_MAX_PAGES` pages (default 25) are checked with **axe-core 4.14.1** (bundled in
 `backend/vendor/axe-core`, MPL-2.0, its SHA-256 checked before every use) for the WCAG 2.0/2.1/2.2 A and AA rules,

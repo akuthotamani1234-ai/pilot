@@ -89,9 +89,11 @@ def test_a_browser_without_the_apis_reports_them_unavailable():
     assert t["browser_unsupported"] == ["largest-contentful-paint", "layout-shift"]
     v = evaluate_performance(t)
     assert v["verdict"] == "pass"
-    assert set(v["not_measured"]) == {"largest_contentful_paint_ms", "cumulative_layout_shift"}
+    # (no resource list either: the slow-resource budget is not measured - never a pass)
+    assert set(v["not_measured"]) == {"largest_contentful_paint_ms", "cumulative_layout_shift", "slow_resource_ms"}
 
 
 def test_nothing_measured_gives_no_summary():
     assert summarize([]) is None
     assert summarize([{"perf": None}]) is None
+

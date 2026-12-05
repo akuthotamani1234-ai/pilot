@@ -43,6 +43,34 @@ def _read_browser(run_dir) -> dict:
 
 
 
+
+def _perf_html(run_dir) -> str:
+    """Lab performance (performance.json) against the budgets: measured values only, the unmeasured ones named."""
+    try:
+        t = json.loads((Path(run_dir) / "performance.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return ""
+    from ..portfolio_capture import _budgets
+    from ..portfolio_gates import evaluate_performance
+    v = evaluate_performance(t, _budgets())
+    labels = {"largest_contentful_paint_ms": "Largest Contentful Paint (ms, median)",
+              "cumulative_layout_shift": "Cumulative Layout Shift (worst page)",
+              "dom_content_loaded_ms": "DOMContentLoaded (ms, median)", "load_ms": "Load event (ms, median)",
+              "ttfb_ms": "Time to first byte (ms, median)"}
+    over = {f["metric"] for f in v.get("findings") or []}
+    rows = "".join(f"<tr><td>{_e(lbl)}</td><td>{_e(t[k])}</td><td>{_e((v.get('budgets') or {}).get(k, '—'))}</td>"
+                   f"<td>{'over budget' if k in over else 'ok'}</td></tr>" for k, lbl in labels.items() if k in t)
+    slow = "".join(f"<li>{_e(r.get('url'))} – {_e(r.get('ms'))} ms <span class='muted'>({_e(r.get('page'))})</span></li>"
+                   for r in t.get("slow_resources") or [])
+    missing = ", ".join(labels.get(k, k) for k in (t.get("unavailable") or {}))
+    return (f"<div class='box'><h3>Performance (lab measurement, {int(t.get('samples') or 0)} page(s))</h3>"
+            + _table(["Metric", "Measured", "Budget", ""], rows, "No browser timing was measured.")
+            + (f"<p>Resources slower than {_e(t.get('slow_resource_threshold_ms'))} ms:</p><ul>{slow}</ul>" if slow else "")
+            + (f"<p>{int(t.get('failed_requests') or 0)} request(s) failed while the pages loaded (listed with the crawl "
+               "issues).</p>" if t.get("failed_requests") else "")
+            + (f"<p class='muted'>Not measured: {_e(missing)}.</p>" if missing else "")
+            + "<p class='muted'>One visit per page by the tester's own browser - not real-user data.</p></div>")
+
 def _a11y_html(run_dir) -> str:
     """Accessibility findings of the automated checks (accessibility.json): severity, rule, elements, evidence."""
     try:
@@ -1537,6 +1565,7 @@ This report never claims the entire site was tested.</p>
 
 {coverage_html}
 {_a11y_html(run_dir)}
+{_perf_html(run_dir)}
 
 <h2>Technical details</h2>
 <details><summary>Frontend changes since the last test</summary>{changes_html}</details>

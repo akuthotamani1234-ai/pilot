@@ -65,15 +65,46 @@ def evaluate_visual(report: dict | None) -> dict:
     }
 
 
+DEFAULT_PERF_BUDGETS = {"dom_content_loaded_ms": 3000, "load_ms": 5000, "largest_contentful_paint_ms": 4000,
+                        "cumulative_layout_shift": 0.1, "slow_resource_ms": 3000}
+_BUDGET_NAMES = {"dcl_ms": "dom_content_loaded_ms", "load_ms": "load_ms", "lcp_ms": "largest_contentful_paint_ms",
+                 "cls": "cumulative_layout_shift", "slow_resource_ms": "slow_resource_ms", "ttfb_ms": "ttfb_ms"}
+
+
+def perf_budgets(text: str | None = None) -> dict:
+    """PERF_BUDGETS ("lcp_ms=2500,cls=0.1,dcl_ms=3000,load_ms=5000,slow_resource_ms=2000,ttfb_ms=800") over the
+    defaults. ValueError for an unknown name or a value that is not a positive number."""
+    out = dict(DEFAULT_PERF_BUDGETS)
+    for part in (text or "").split(","):
+        if not part.strip():
+            continue
+        name, _, value = part.partition("=")
+        key = _BUDGET_NAMES.get(name.strip().lower())
+        if key is None:
+            raise ValueError(f"Unknown performance budget '{name.strip()}' (use {', '.join(_BUDGET_NAMES)})")
+        try:
+            number = float(value)
+        except ValueError:
+            raise ValueError(f"Performance budget {name.strip()} needs a number, not '{value.strip()}'") from None
+        if number <= 0:
+            raise ValueError(f"Performance budget {name.strip()} must be above 0")
+        out[key] = number
+    return out
+
+
 def evaluate_performance(timings: dict | None, budgets: dict | None = None) -> dict:
     """Compare observed timings (ms) with budgets. Missing timings stay unknown."""
     if not isinstance(timings, dict) or not timings:
         return _unknown("performance", "no performance timings recorded")
-    budgets = budgets or {"dom_content_loaded_ms": 3000, "load_ms": 5000, "largest_contentful_paint_ms": 4000,
-                         "cumulative_layout_shift": 0.1}
+    budgets = budgets or dict(DEFAULT_PERF_BUDGETS)
     findings = []
+    slow_limit = budgets.get("slow_resource_ms")
+    for res in timings.get("slow_resources") or [] if slow_limit is not None else []:
+        if float(res.get("ms") or 0) > float(slow_limit):  # (one resource slower than the budget: named, with its page)
+            findings.append({"kind": "slow_resource", "metric": "slow_resource_ms", "observed": res.get("ms"),
+                             "budget": float(slow_limit), "target": res.get("url"), "page": res.get("page")})
     for key, limit in budgets.items():
-        if key not in timings:
+        if key not in timings or key == "slow_resource_ms":
             continue
         try:
             value = float(timings[key])
@@ -82,7 +113,7 @@ def evaluate_performance(timings: dict | None, budgets: dict | None = None) -> d
             continue
         if value > cap:
             findings.append({"kind": "budget_exceeded", "metric": key, "observed": value, "budget": cap})
-    checked = [k for k in budgets if k in timings]
+    checked = [k for k in budgets if k in timings or (k == "slow_resource_ms" and "slow_resources" in timings)]
     if not checked:
         return _unknown("performance", "timings do not include any budgeted metrics")
     return {
@@ -92,7 +123,9 @@ def evaluate_performance(timings: dict | None, budgets: dict | None = None) -> d
         "reason": f"{len(findings)} budget breach(es)" if findings else "",
         "findings": findings,
         "checked": checked,
-        "not_measured": [k for k in budgets if k not in timings],  # (unknown - never counted as a pass)
+        "not_measured": [k for k in budgets if k not in checked],  # (unknown - never counted as a pass)
+        "budgets": budgets,
+        "failed_requests": timings.get("failed_requests") or 0,  # (listed with the crawl issues; not a timing)
         "measurement": timings.get("measurement", "lab"),
     }
 

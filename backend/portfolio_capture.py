@@ -41,7 +41,17 @@ def _performance(app_map: list[dict]) -> dict | None:
     """Lab timings of the discovered pages (perf_metrics.summarize): each metric only when it was measured. The
     median time to open a page is page_open_ms - it is never reported as an LCP or a DOMContentLoaded time."""
     from .perf_metrics import summarize
-    return summarize(app_map)
+    return summarize(app_map, slow_ms=_budgets()["slow_resource_ms"])
+
+
+def _budgets() -> dict:
+    from .config import settings
+    from .portfolio_gates import DEFAULT_PERF_BUDGETS, perf_budgets
+    try:
+        return perf_budgets(settings.perf_budgets)
+    except ValueError as e:
+        print(f"  [performance] PERF_BUDGETS ignored ({e}); the default budgets are used", flush=True)
+        return dict(DEFAULT_PERF_BUDGETS)
 
 
 def _security(app_map: list[dict], source_url: str = "") -> dict | None:

@@ -203,6 +203,9 @@ class Settings:
     # Accessibility (backend/a11y.py): axe-core 4.14.1 (pinned, hash-checked) + keyboard / focus checks on the first
     # A11Y_MAX_PAGES discovered pages (Tab-through only on the first A11Y_KEYBOARD_PAGES). Automated checks - never a
     # WCAG conformance claim.
+    # performance budgets of the lab measurements (portfolio_gates.perf_budgets): e.g. "lcp_ms=2500,cls=0.1,
+    # dcl_ms=3000,load_ms=5000,slow_resource_ms=2000,ttfb_ms=800"; empty = the defaults
+    perf_budgets: str = os.getenv("PERF_BUDGETS", "")
     a11y_check: bool = os.getenv("A11Y_CHECK", "true").lower() != "false"
     a11y_max_pages: int = int(os.getenv("A11Y_MAX_PAGES", "25"))
     a11y_keyboard_pages: int = int(os.getenv("A11Y_KEYBOARD_PAGES", "10"))

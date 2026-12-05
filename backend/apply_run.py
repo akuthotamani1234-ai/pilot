@@ -208,7 +208,9 @@ def _portfolios(run_dir: Path, locale_payload: dict) -> dict:
         }
     observed = locale_payload.get("observed") if isinstance(locale_payload.get("observed"), dict) else None
     expected = locale_payload.get("expected") if isinstance(locale_payload.get("expected"), dict) else None
+    from .portfolio_capture import _budgets
     return evaluate_portfolios(
+        budgets=_budgets(),
         a11y_page=a11y_page if isinstance(a11y_page, dict) else None,
         visual_report=visual if isinstance(visual, dict) else None,
         timings=timings if isinstance(timings, dict) else None,
