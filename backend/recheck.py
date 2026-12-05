@@ -69,8 +69,12 @@ def recheck(run_dir: Path, nodeids: list[str]) -> dict:
     test_dir = run_dir / "generated_tests"
     if not test_dir.is_dir() or not nodeids:
         return {"results": {}, "note": "This run has no test scripts to run again."}
+    from .dependencies import with_failed_prerequisites
+    nodeids, added = with_failed_prerequisites(list(nodeids), run_dir, _json(run_dir / "results.json", []))
     try:
         note = restore_login(state).replace("Resume: ", "") if state["login"].get("logged_in") else ""
+        if added:  # (P4: a prerequisite that did not pass runs again first - its dependant needs it)
+            note = (note + " " if note else "") + f"Also re-run first: {len(added)} prerequisite test(s) that did not pass."
         out = run_dir / "recheck.jsonl"
         _run_pytest(state, test_dir, out, run_dir / "recheck_screenshots", select=nodeids, traces=True, headless=True)
         fresh = {r["nodeid"]: r for r in _read(out)}

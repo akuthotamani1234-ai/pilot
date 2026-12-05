@@ -1838,6 +1838,33 @@ def register_requirements_api(app) -> None:
         finally:
             db.close()
 
+    @app.get("/api/requirements/dependencies/view")
+    def dependency_view(execution: str = "", authorization: str | None = A, x_qa_token: str | None = Q):
+        """W13: the prerequisite graph with each case's real outcome in one execution, plus the engine-level graph
+        of that execution's run (P4: autonomous and hybrid cases) when its run folder has one."""
+        ctx = _context(authorization, x_qa_token, "run.read")
+        if execution and not re.fullmatch(r"[A-Za-z0-9_.:-]{1,80}", execution):
+            raise HTTPException(400, "Unknown execution id.")
+        db = bridge.connect()
+        try:
+            if execution and not bridge.get_execution(db, ctx["tenant"], execution):
+                raise HTTPException(404, "No such execution in your workspace.")
+            view = bridge.dependency_view(db, ctx["tenant"], execution)
+            ex = bridge.get_execution(db, ctx["tenant"], view["execution"]["id"]) if view["execution"] else None
+            rows = bridge.results(db, ctx["tenant"], ex["id"]) if ex else []
+        finally:
+            db.close()
+        from . import server
+        from .dependencies import run_view
+        engine = None
+        if ex:
+            folders = [b.get("run_folder") for b in reversed(ex.get("batches") or [])] + [r.get("run_folder") for r in rows]
+            folder = next((d for name in folders if name and (d := server._plain_run_dir(name))), None)
+            reader = ctx["actor"] if ctx["mode"] in ("principal", "oidc") else None
+            if folder and server._refuse_job({"run": folder.name}, reader) is None:
+                engine = run_view(folder)
+        return view | {"engine": engine}
+
     @app.post("/api/requirements/dependencies/plan")
     def plan_dependencies(body: DependencyPlanBody, authorization: str | None = A, x_qa_token: str | None = Q):
         ctx = _context(authorization, x_qa_token, "review.write")

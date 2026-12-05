@@ -549,6 +549,12 @@ def fill_case_results(cases: list[dict], results: list[dict], failures: list[dic
         f = by_case.get(c.get("tc_id"))
         if f:
             c["failure_category"], c["confidence"] = f.get("category_name"), f.get("confidence")
+    # P4: a case that did not pass while a prerequisite it needs failed is Blocked, naming it (dependencies.py)
+    if test_dir is not None:
+        from ..dependencies import classify, read_plan
+        plan = read_plan(Path(test_dir).parent)
+        if plan.get("requires"):
+            classify(cases, plan)
 
 
 def _write_run_text(run_dir: Path, name: str, text: str) -> None:

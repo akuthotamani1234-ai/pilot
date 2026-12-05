@@ -80,8 +80,21 @@ REDACTED = "[REDACTED]"
 
 
 def _secrets() -> list[str]:
-    pw = os.environ.get("TEST_PASSWORD", "")
-    return [s for s in dict.fromkeys([pw, quote_plus(pw), quote(pw, safe=""), json.dumps(pw)[1:-1]]) if len(s) >= 4]
+    out = []
+    for pw in [os.environ.get("TEST_PASSWORD", ""), *(a[1] for a in _pool_accounts())]:
+        out += [pw, quote_plus(pw), quote(pw, safe=""), json.dumps(pw)[1:-1]]
+    return [s for s in dict.fromkeys(out) if len(s) >= 4]
+
+
+def _pool_accounts() -> list:
+    """TEST_POOL_ACCOUNTS (P3): equivalent test accounts for parallel workers - user:password, comma-separated. Read
+    from the environment only (never written to a file of the run)."""
+    out = []
+    for part in (os.environ.get("TEST_POOL_ACCOUNTS") or "").split(","):
+        user, sep, pw = part.strip().partition(":")
+        if sep and user.strip() and pw and (user.strip(), pw) not in out:
+            out.append((user.strip(), pw))
+    return out[:16]
 
 
 def _redact(text):
@@ -1800,7 +1813,7 @@ def _goto_logged_in(real_goto):
     def goto(self, url, *args, **kwargs):
         resp = real_goto(self, url, *args, **kwargs)
         item = _CURRENT["item"]
-        if item is None or getattr(item, "_qa_kind", "") != "user" or not _logged_out(self, url):
+        if item is None or not str(getattr(item, "_qa_kind", "")).startswith(("user", "pool:")) or not _logged_out(self, url):
             return resp
         for again in (_adopt_saved_login, _sign_in_again):
             if again(self.context):
@@ -1905,13 +1918,283 @@ RUN_ORDER = (("test_journeys", 0), ("test_checks", 1), ("test_flows", 1), ("test
              ("_data", 3), ("test_all_links", 4), ("test_cleanup", 9))
 
 
+@pytest.hookimpl(tryfirst=True)
 def pytest_collection_modifyitems(config, items):
+    _pool_groups(items)  # (P3: before xdist reads the group names)
+
     def rank(item):
         name = Path(str(item.fspath)).name
         return next((r for key, r in RUN_ORDER if key in name), 2)
     # visible Chrome: ONE window - the visitor tests of a group together, then the logged-in ones (each switch
     # closes one window and opens the other). Stable: the tests of one kind keep their order.
     items.sort(key=(lambda i: (rank(i), not i.get_closest_marker("guest"))) if not HEADLESS else rank)
+    if DEPS.get("requires"):  # prerequisites first (topological level); the clean-up tests stay last
+        for item in items:
+            _DEP_NODES.update({case: _DEP_NODES.get(case, []) + [item.nodeid] for case in _cases_of(item)})
+        level = DEPS.get("levels") or {}
+        items.sort(key=lambda i: (rank(i) >= 9, max((level.get(c, 0) for c in _cases_of(i)), default=0)))
+
+
+# Prerequisites between test cases (P4, backend/dependencies.py writes dependencies.json into the run folder): a
+# test whose DECLARED prerequisite case FAILED in this run is not run - it is skipped as "Blocked by prerequisite
+# ...", so a broken first step is reported once, as its own failure, not again for every test built on it. A
+# prerequisite still running on another worker is waited for (bounded: QA_DEPENDENCY_WAIT_S, then the test runs on its
+# own - every test still does its own prerequisite steps, so it never depends on another test's browser state).
+DEPS_FILE = RESULTS_FILE.parent / "dependencies.json"
+DEP_WAIT_S = float(os.environ.get("QA_DEPENDENCY_WAIT_S") or 120)
+_DEP_NODES: dict = {}  # case -> the nodeids of this session that implement it
+
+
+def _load_deps() -> dict:
+    if DEPS_FILE.is_symlink() or not DEPS_FILE.is_file():
+        return {}
+    try:
+        data = json.loads(DEPS_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+DEPS = _load_deps()
+
+
+def _cases_of(item) -> list:
+    file, name = Path(str(item.fspath)).name, item.name.split("[")[0]
+    return [case for case, t in (DEPS.get("tests") or {}).items() if file in (t.get("files") or [])
+            and any(name == n or (n.endswith("*") and name.startswith(n[:-1])) for n in t.get("tests") or [])]
+
+
+def _outcomes_so_far() -> dict:
+    """nodeid -> (outcome, error) of every test recorded in this run folder so far (all workers, an earlier attempt
+    of a resumed run, the main session before a retry)."""
+    seen = {}
+    folder = RESULTS_FILE.parent
+    saved = folder / "results.json"
+    if not _output_is_linked(saved) and saved.is_file():
+        try:
+            for r in json.loads(saved.read_text(encoding="utf-8")):
+                seen[r.get("nodeid")] = (r.get("outcome"), r.get("error") or "")
+        except (OSError, ValueError, AttributeError):
+            pass
+    for f in sorted(folder.glob("*.jsonl")):
+        if f.is_symlink() or not f.name.startswith(("results", "rerun", "recheck")):
+            continue
+        try:
+            for line in f.read_text(encoding="utf-8").splitlines():
+                if line.strip():
+                    r = json.loads(line)
+                    seen[r.get("nodeid")] = (r.get("outcome"), r.get("error") or "")
+        except (OSError, ValueError):
+            pass
+    return seen
+
+
+def _prerequisite_state(case: str, done: dict) -> str:
+    """'failed' / 'blocked' / 'ok' / 'pending' (not recorded yet) for one prerequisite case."""
+    nodes = _DEP_NODES.get(case) or [n for n in done if n and any(
+        n.rpartition("::")[2].split("[")[0] == t or (t.endswith("*") and n.rpartition("::")[2].startswith(t[:-1]))
+        for t in ((DEPS.get("tests") or {}).get(case) or {}).get("tests") or [])]
+    got = [done.get(n) for n in nodes]
+    if any(g and g[0] in ("failed", "error") for g in got):
+        return "failed"
+    if any(g and g[0] == "skipped" and str(g[1]).startswith("Blocked") for g in got):
+        return "blocked"
+    return "pending" if any(g is None for g in got) else "ok"
+
+
+SHARED_FILE = RESULTS_FILE.parent / f"shared.{os.environ.get('PYTEST_XDIST_WORKER', 'main')}.jsonl"
+
+
+def _qa_share(key: str, value) -> None:
+    """Cross-test data (P4): a prerequisite test hands a value it created (an order number, a record's id) to the
+    tests that depend on it. Kept in this run's folder only; secrets are redacted like every result."""
+    item = _CURRENT["item"]
+    if item is None or _output_is_linked(SHARED_FILE) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,60}", str(key)):
+        return
+    entry = {"cases": _cases_of(item), "test": item.nodeid, "key": str(key), "value": value if isinstance(value, (bool, int, float)) else _redact(str(value)[:500])}
+    with SHARED_FILE.open("a", encoding="utf-8") as f:
+        f.write(json.dumps(entry) + "\n")
+
+
+def _qa_shared(key: str, default=None):
+    """The newest value a PREREQUISITE of the running test shared under `key` (never another test's), else default."""
+    item = _CURRENT["item"]
+    requires = DEPS.get("requires") or {}
+    mine = {r for c in (_cases_of(item) if item is not None else []) for r in requires.get(c, [])}
+    found = default
+    for f in sorted(RESULTS_FILE.parent.glob("shared.*.jsonl")):
+        if f.is_symlink():
+            continue
+        try:
+            for line in f.read_text(encoding="utf-8").splitlines():
+                e = json.loads(line) if line.strip() else {}
+                if e.get("key") == key and mine.intersection(e.get("cases") or []):
+                    found = e.get("value")
+        except (OSError, ValueError):
+            pass
+    return found
+
+
+pytest.qa_share = _qa_share
+pytest.qa_shared = _qa_shared
+
+
+# Isolated accounts for parallel workers (P3). With TEST_POOL_ACCOUNTS (equivalent test accounts) and a website with a
+# login, the tests that change the cart or orders - the "cart" group, one after another with one account - are split
+# by file into one group per account ("cart-account-<k>"): each group runs on one worker with its OWN account, in its
+# own browser window and saved login (cookies, session, cart and orders are that account's), so up to N groups run at
+# the same time. A lease table in the run folder (account_leases.sqlite: account number, worker, expiry - never a
+# name or password) makes sure no two workers ever use one account at once: a busy account is waited for (the work is
+# serialized); a lease of a crashed worker (process gone) or past its expiry is taken over and written down. Without
+# pool accounts nothing changes: one "cart" group with the test account.
+POOL_DB = RESULTS_FILE.parent / "account_leases.sqlite"
+POOL_WAIT_S = float(os.environ.get("QA_POOL_WAIT_S") or 300)
+_POOL = {"held": set()}
+
+
+def _pool_active() -> list:
+    return _pool_accounts() if (LOGIN and AUTH_STATE) else []
+
+
+def _pool_groups(items) -> None:
+    pool = _pool_active()
+    if not pool:
+        return
+    cart = [i for i in items if any((m.args[0] if m.args else m.kwargs.get("name")) == "cart"
+                                    for m in i.iter_markers("xdist_group"))]
+    files = sorted({Path(str(i.fspath)).name for i in cart})
+    for item in cart:
+        k = files.index(Path(str(item.fspath)).name) % len(pool)
+        item.add_marker(pytest.mark.xdist_group(f"cart-account-{k}"))
+        item._qa_pool = k
+
+
+def _pool_state(k: int) -> Path:
+    return Path(AUTH_STATE).with_name(f"auth.pool-{k}.json")
+
+
+def _pool_db():
+    import sqlite3
+    db = sqlite3.connect(str(POOL_DB), timeout=30, isolation_level=None)
+    db.execute("CREATE TABLE IF NOT EXISTS leases (account INTEGER PRIMARY KEY, holder TEXT, pid INTEGER, expires REAL)")
+    db.execute("CREATE TABLE IF NOT EXISTS history (t REAL, account INTEGER, holder TEXT, action TEXT, test TEXT)")
+    return db
+
+
+def _pid_alive(pid) -> bool:
+    try:
+        os.kill(int(pid), 0)
+    except ProcessLookupError:
+        return False
+    except (PermissionError, OSError, ValueError):
+        return True
+    return True
+
+
+def _pool_me() -> str:
+    return f"{os.environ.get('PYTEST_XDIST_WORKER', 'main')}:{os.getpid()}"
+
+
+def _pool_lease(k: int, test: str) -> bool:
+    """Take account k for this worker (waits while another live worker holds it; False after QA_POOL_WAIT_S)."""
+    if _output_is_linked(POOL_DB):
+        return False
+    me, waited, deadline = _pool_me(), False, time.monotonic() + POOL_WAIT_S
+    while True:
+        db = _pool_db()
+        try:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT holder, pid, expires FROM leases WHERE account = ?", (k,)).fetchone()
+            other = row is not None and row[0] != me
+            if not other or row[2] < time.time() or not _pid_alive(row[1]):
+                action = "recovered" if other else "leased"  # (a crashed worker's or an expired lease: taken over)
+                db.execute("INSERT OR REPLACE INTO leases VALUES (?, ?, ?, ?)",
+                           (k, me, os.getpid(), time.time() + TEST_TIMEOUT_S + 120))
+                db.execute("INSERT INTO history VALUES (?, ?, ?, ?, ?)",
+                           (time.time(), k, me, action + (" after waiting" if waited else ""), test[:200]))
+                db.execute("COMMIT")
+                _POOL["held"].add(k)
+                return True
+            db.execute("COMMIT")
+        finally:
+            db.close()
+        if time.monotonic() > deadline:
+            return False
+        waited = True
+        time.sleep(0.5)
+
+
+def _pool_release(k: int, test: str = "") -> None:
+    if _output_is_linked(POOL_DB):
+        return
+    db = _pool_db()
+    try:
+        db.execute("DELETE FROM leases WHERE account = ? AND holder = ?", (k, _pool_me()))
+        db.execute("INSERT INTO history VALUES (?, ?, ?, ?, ?)", (time.time(), k, _pool_me(), "released", test[:200]))
+    finally:
+        db.close()
+    _POOL["held"].discard(k)
+
+
+def pytest_sessionfinish(session, exitstatus):
+    for k in list(_POOL["held"]):  # (a lease is never left behind by a worker that ends normally)
+        try:
+            _pool_release(k, "end of the worker's session")
+        except Exception:
+            pass
+
+
+class _AsAccount:
+    """While a pool test runs, the test account IS pool account k: qa_login, a sign-in again and the saved login use
+    it (restored afterwards; the password stays in this process's memory)."""
+
+    def __init__(self, k: int):
+        self.k = k
+
+    def __enter__(self):
+        global AUTH_STATE
+        self.saved = (os.environ.get("TEST_USERNAME"), os.environ.get("TEST_PASSWORD"), AUTH_STATE)
+        user, pw = _pool_active()[self.k]
+        os.environ["TEST_USERNAME"], os.environ["TEST_PASSWORD"] = user, pw
+        AUTH_STATE = str(_pool_state(self.k))
+        return self
+
+    def __exit__(self, *a):
+        global AUTH_STATE
+        user, pw, AUTH_STATE = self.saved
+        for key, v in (("TEST_USERNAME", user), ("TEST_PASSWORD", pw)):
+            if v is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = v
+
+
+@pytest.fixture(autouse=True)
+def _qa_prerequisites(request):
+    """Blocked by prerequisite: see DEPS above (a no-op when the run has no dependencies.json). Only DECLARED
+    prerequisites ('gating') skip; an inferred one (the login journey) only orders the tests."""
+    requires = DEPS.get("gating") or {}
+    mine = [c for c in _cases_of(request.node) if requires.get(c)]
+    if not mine:
+        yield
+        return
+    wanted = list(dict.fromkeys(r for c in mine for r in requires[c]))
+    deadline = time.monotonic() + DEP_WAIT_S
+    while True:
+        done = _outcomes_so_far()
+        states = {r: _prerequisite_state(r, done) for r in wanted}
+        bad = [r for r, s in states.items() if s in ("failed", "blocked")]
+        if bad:
+            request.node._qa_blocked = True
+            title = ((DEPS.get("tests") or {}).get(bad[0]) or {}).get("title") or ""
+            pytest.skip(f"Blocked by prerequisite {bad[0]}" + (f" ({title})" if title else "")
+                        + f": it {'failed' if states[bad[0]] == 'failed' else 'was itself blocked'} in this run - "
+                        "this test was not run, so the prerequisite's "
+                        "failure is not reported again as a failure of what this test checks")
+        if "pending" not in states.values() or time.monotonic() > deadline:
+            break
+        time.sleep(0.5)
+    yield
 
 
 # The browser's own message boxes (alert / confirm / prompt) are how many websites answer ("Product added."): written
@@ -1956,6 +2239,8 @@ def _context_options(kind: str) -> dict:
         state = _login_file(AUTH_STATE)
     elif kind.startswith("role:"):  # (another user role: its own saved login - never its password)
         state = _login_file(str(ROLE_STATES.get(kind[5:], "") or ""))
+    elif kind.startswith("pool:"):  # (P3: a pool account's own saved login, made by its first sign-in)
+        state = _login_file(str(_pool_state(int(kind[5:]))))
     if state:
         opts["storage_state"] = state
         if kind == "user":
@@ -1988,6 +2273,16 @@ def _shared(browser):
                 context.tracing.start(screenshots=True, snapshots=True)
             except Exception:
                 pass
+        if kind.startswith("pool:") and not opts.get("storage_state"):
+            tab = context.new_page()
+            ok = _sign_in_again(context, isolated_page=tab)  # (as the pool account: see _AsAccount)
+            if ok and not _output_is_linked(_pool_state(int(kind[5:]))):
+                context.storage_state(path=str(_pool_state(int(kind[5:]))))
+            tab.close()
+            if not ok:
+                context.close()
+                pytest.skip(f"Blocked: pool account {int(kind[5:]) + 1} (TEST_POOL_ACCOUNTS) could not sign in with the "
+                            "recorded login form - the tests of its group were not run")
         shared[kind] = {"context": context, "page": context.new_page()}
         _to_front(shared[kind]["page"])  # (visible Chrome: its new window in front of the other programs)
         return shared[kind]
@@ -1997,7 +2292,7 @@ def _shared(browser):
         kinds' windows close; their logins stay saved and a later test of that kind opens its window again."""
         if HEADLESS:
             return
-        for other in [k for k in shared if k != kind and (k in ("guest", "user") or k.startswith("role:"))]:
+        for other in [k for k in shared if k != kind and (k in ("guest", "user") or k.startswith(("role:", "pool:")))]:
             try:
                 shared.pop(other)["context"].close()
             except Exception:
@@ -2005,7 +2300,7 @@ def _shared(browser):
 
     shared["make"], shared["only"] = make, only
     yield shared
-    for kind in [k for k in shared if k == "guest" or k == "user" or k.startswith("role:")]:
+    for kind in [k for k in shared if k == "guest" or k == "user" or k.startswith(("role:", "pool:"))]:
         try:
             shared[kind]["context"].close()
         except Exception:
@@ -2041,7 +2336,7 @@ STORAGE_RESET_PATH = "/__qa_storage_reset__"
 
 def _login_storage(kind: str) -> dict:
     """{origin: [{name, value}]} - the web storage the saved login had ({} for a guest window)."""
-    path = _login_file(AUTH_STATE) if kind == "user" else ""
+    path = _login_file(AUTH_STATE) if kind == "user" or kind.startswith("pool:") else ""
     if not path:
         return {}
     try:
@@ -2100,6 +2395,18 @@ def page(_shared, request):
         old = _shared.pop(kind, None)
         if old:
             old["context"].close()
+    pool_k = getattr(request.node, "_qa_pool", None)
+    if pool_k is not None and kind == "user" and pool_k < len(_pool_active()):  # (P3: this group's own account)
+        if not _pool_lease(pool_k, request.node.nodeid):
+            pytest.skip(f"Not run: pool account {pool_k + 1} stayed in use by another worker for {POOL_WAIT_S:g} s "
+                        "(QA_POOL_WAIT_S) - an account is never used by two workers at once")
+        account = _AsAccount(pool_k).__enter__()
+
+        def _give_back(node=request.node.nodeid):
+            account.__exit__()
+            _pool_release(pool_k, node)
+        request.addfinalizer(_give_back)
+        kind = f"pool:{pool_k}"
     Locator._qa_logout_until = 0
     Locator._qa_logout = logout
     _shared["only"](kind)
@@ -2531,7 +2838,8 @@ def pytest_runtest_makereport(item, call):
     outcome = yield
     rep = outcome.get_result()
     # record the test-body result, or a setup/teardown error (and a test not run because the website was down)
-    down = rep.when == "setup" and rep.skipped and getattr(item, "_qa_down", False)
+    down = rep.when == "setup" and rep.skipped and (getattr(item, "_qa_down", False) or
+                                                   getattr(item, "_qa_blocked", False))
     if rep.when == "call" or (rep.when in ("setup", "teardown") and rep.failed) or down:
         entry = {
             "nodeid": item.nodeid,
@@ -2612,7 +2920,7 @@ def pytest_runtest_makereport(item, call):
                     except Exception:
                         pass
                 # the session ended DURING the test: the login page is no failure of the page this test is about
-                if rep.when == "call" and getattr(item, "_qa_kind", "") == "user" and _logged_out(p):
+                if rep.when == "call" and str(getattr(item, "_qa_kind", "")).startswith(("user", "pool:")) and _logged_out(p):
                     entry["outcome"] = "inconclusive"
                     entry["error"] = LOGGED_OUT + "\n" + entry["error"]
             if RECORD_TRACES and rep.when == "call" and not _output_is_linked(TRACE_DIR):

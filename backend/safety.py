@@ -23,7 +23,7 @@ REDACTED = "[REDACTED]"
 # environment variables whose values are secrets (never printed, never given to generated tests or started apps)
 SECRET_ENV = ("TEST_PASSWORD", "OPENAI_API_KEY", "GEMINI_API_KEY", "ANTHROPIC_API_KEY", "GITHUB_TOKEN",
               "SLACK_WEBHOOK_URL", "JIRA_API_TOKEN", "JIRA_READ_API_TOKEN", "CONFLUENCE_API_TOKEN", "WEBHOOK_TOKEN",
-              "TEST_TOTP_SECRET", "TEAMS_WEBHOOK_URL", "SMTP_PASSWORD", "API_WEBHOOK_SECRET")
+              "TEST_TOTP_SECRET", "TEAMS_WEBHOOK_URL", "SMTP_PASSWORD", "API_WEBHOOK_SECRET", "TEST_POOL_ACCOUNTS")
 API_KEY_ENV = ("OPENAI_API_KEY", "GEMINI_API_KEY", "ANTHROPIC_API_KEY", "GITHUB_TOKEN", "SLACK_WEBHOOK_URL",
                "JIRA_API_TOKEN", "JIRA_READ_API_TOKEN", "CONFLUENCE_API_TOKEN", "WEBHOOK_TOKEN", "TEST_TOTP_SECRET",
                "TEAMS_WEBHOOK_URL", "SMTP_PASSWORD", "API_WEBHOOK_SECRET")
@@ -323,6 +323,12 @@ def secret_values(include_username: bool = False) -> list[str]:
             vals.add(parts[2])
             if include_username:
                 vals.add(parts[1].strip())
+    for a in os.environ.get("TEST_POOL_ACCOUNTS", "").split(","):  # (P3 pool accounts: user:password)
+        user, sep, pw = a.partition(":")
+        if sep and pw:
+            vals.add(pw)
+            if include_username:
+                vals.add(user.strip())
     return sorted((v for v in vals if len(v) >= 4), key=len, reverse=True)
 
 

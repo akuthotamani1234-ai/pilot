@@ -52,6 +52,7 @@ def load() -> list[dict]:
                     "expectations": [str(v) for v in item.get("expectations") or []],
                     "criteria": [str(c)[:80] for c in (item.get("criteria") or [])],
                     "title": str(item.get("title", ""))[:200],
+                    "depends_on": [str(d)[:80] for d in (item.get("depends_on") or [])][:20],
                     **({"resume_design": item["resume_design"]} if isinstance(item.get("resume_design"), dict) else {}),
                     **({"automation": {**{k: str(a.get(k, ""))[:30000] for k in ("code", "test", "validated_in")},
                                        "coverage": a.get("coverage"),
@@ -73,6 +74,8 @@ def label(cases: list[dict], tests: list[dict]) -> list[dict]:
         if not t:
             continue
         case["requirement_test"] = t["tc"]
+        if t.get("depends_on"):  # (P4: its approved prerequisites, by requirement case id - dependencies.py)
+            case["depends_on"] = list(t["depends_on"])
         if proof := (t.get("automation") or {}).get("coverage"):
             case["previous_coverage"] = proof
         case["approved_expectations"] = t.get("expectations", [])

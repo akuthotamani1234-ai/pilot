@@ -823,7 +823,18 @@ def execution_agent(state: QAState) -> QAState:
             by_id[result["nodeid"]] = result
     results = list(by_id.values())
 
+    from ..dependencies import write_plan
+    deps = write_plan(run_dir, state.get("test_cases") or [])  # (P4: prerequisites first, a failed one blocks)
+    if deps["edges"]:
+        print(f"  [execution] prerequisites: {len(deps['edges'])} between {len(deps['requires'])} test case(s)"
+              + (f"; {len(deps['cycles'])} circular chain(s) not followed" if deps["cycles"] else ""), flush=True)
     # Bounded retries (TEST_RETRIES): run failed tests again, with a trace. Pass on a retry => flaky (the first
+    from ..account_pool import write_summary
+    pool = write_summary(run_dir)  # (P3: which pool account each worker used - no name, no password)
+    if pool:
+        print(f"  [execution] isolated accounts: {len(pool['accounts_used'])} used, at most "
+              f"{pool['most_in_use_at_once']} at once, {pool['waited']} wait(s), {pool['recovered']} recovered lease(s)",
+              flush=True)
     # failure is kept); failed again for another reason => the retry's failure is reported (see _merge_retry).
     for attempt in range(1, settings.test_retries + 1):
         failed_ids = [r["nodeid"] for r in results if r["outcome"] in ("failed", "error") and not r.get("flaky")

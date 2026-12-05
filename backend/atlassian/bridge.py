@@ -434,6 +434,40 @@ def dependency_graph(db, tenant: str) -> dict:
     return {"edges": all_edges, "cycles": pq.cycles(all_edges)}
 
 
+def dependency_view(db, tenant: str, execution_id: str = "") -> dict:
+    """The prerequisite graph (W13) with each case's REAL outcome in one execution (the newest when none is named):
+    stored results only - a case the execution did not include says so, nothing is simulated."""
+    from ..dependencies import levels
+    graph = dependency_graph(db, tenant)
+    executions = list_executions(db, tenant, limit=30)
+    ex = get_execution(db, tenant, execution_id) if execution_id else (executions[0] if executions else None)
+    rows = {r["test_case_id"]: r for r in results(db, tenant, ex["id"])} if ex else {}
+    cases = {c["id"]: c for c in list_cases(db, tenant)}
+    ids = sorted({e["case_id"] for e in graph["edges"]} | {e["requires_id"] for e in graph["edges"]})
+    lvl = levels(graph["edges"], ids)
+    in_ex = set((ex or {}).get("case_ids") or []) | set(((ex or {}).get("prerequisites") or {}).get("added") or [])
+    nodes = []
+    for cid in sorted(ids, key=lambda i: (lvl.get(i, 0), i)):
+        c, r = cases.get(cid) or {}, rows.get(cid) or {}
+        outcome = r.get("status") or ("Not run yet" if cid in in_ex and ex and ex.get("status") in ("running", "queued")
+                                      else "Not in this execution" if ex else "No execution yet")
+        nodes.append({"id": cid, "title": c.get("title", ""), "requirement": c.get("requirement_id", ""),
+                      "case_status": c.get("status", "missing"), "level": lvl.get(cid, 0), "outcome": outcome,
+                      "own_status": r.get("own_status", ""), "blocked_by": r.get("blocked_by", ""),
+                      "reason": str(r.get("reason") or "")[:400], "evidence": (r.get("evidence") or [])[:3],
+                      "run_folder": r.get("run_folder", ""), "role": r.get("role", "")})
+    state = {n["id"]: n["outcome"] for n in nodes}
+    edges = [dict(e, prerequisite_outcome=state.get(e["requires_id"], "")) for e in graph["edges"]]
+    counts: dict[str, int] = {}
+    for n in nodes:
+        counts[n["outcome"]] = counts.get(n["outcome"], 0) + 1
+    return {"edges": edges, "cycles": graph["cycles"], "nodes": nodes, "counts": counts,
+            "execution": {"id": ex["id"], "status": ex.get("status"), "strategy": ex.get("strategy"),
+                          "created_at": ex.get("created_at")} if ex else None,
+            "executions": [{"id": e["id"], "status": e.get("status"), "strategy": e.get("strategy"),
+                            "created_at": e.get("created_at")} for e in executions]}
+
+
 def _with_prerequisites(text: str, prereqs: list[dict]) -> str:
     """The dependent test does its prerequisites' steps first (its own browser state: tests stay isolated)."""
     if not prereqs:
@@ -464,6 +498,7 @@ def _tests_for(cases: list[dict], by_id: dict, prerequisite_info: dict) -> list[
              "expectations": list(dict.fromkeys(v for v in [c.get("expected"), *(c.get("assertions") or []),
                                                           *cited_negative_steps(c)] if v)),
              "tc": c["id"], "prerequisite_for": [d for d, ch in chains.items() if c["id"] in ch],
+             "depends_on": [p for p in chains.get(c["id"], []) if p in by_id],
              "requirement": c["requirement_id"], "criteria": c["criterion_ids"], "title": c["title"]} for c in cases]
 
 
