@@ -2216,6 +2216,55 @@ DIALOG_JS = r"""(() => {
 })();"""
 
 
+# Interaction latency (lab, INP-style): the browser's own Event Timing entries of the clicks and key presses a test makes.
+# The observer reports each slow-enough event (>= 16 ms, the API's minimum) through a binding, so the events of every page
+# a test visits are kept. A browser without the 'event' entry type (WebKit) is reported as not measured, never as fast.
+INP_JS = r"""(() => {
+  if (window.__qaInpOn) return;
+  window.__qaInpOn = true;
+  try {
+    const types = (window.PerformanceObserver && PerformanceObserver.supportedEntryTypes) || [];
+    if (!types.includes('event')) return;
+    const KINDS = new Set(['pointerdown', 'pointerup', 'click', 'keydown', 'keyup', 'mousedown', 'mouseup']);
+    new PerformanceObserver((list) => {
+      for (const e of list.getEntries()) {
+        const id = e.interactionId || 0;
+        if (!(id > 0 || (e.interactionId === undefined && KINDS.has(e.name)))) continue;
+        try { window.__qaInp(e.name, Math.round(e.duration), id, String(location.pathname).slice(0, 120)); } catch (x) {}
+      }
+    }).observe({type: 'event', durationThreshold: 16, buffered: true});
+  } catch (x) {}
+})();"""
+_INP: dict = {"events": []}
+
+
+def _inp_add(_source, name, duration, interaction_id, path) -> None:
+    if len(_INP["events"]) < 500:
+        _INP["events"].append({"name": str(name)[:20], "ms": float(duration or 0), "id": int(interaction_id or 0),
+                               "path": str(path)[:120]})
+
+
+def _interaction_summary(p) -> dict | None:
+    """The test's worst interaction (an interaction's latency is its longest event), or None when not readable."""
+    try:
+        supported = bool(p.evaluate("() => ((window.PerformanceObserver && PerformanceObserver.supportedEntryTypes)"
+                                    " || []).includes('event')"))  # (also delivers the binding calls still queued)
+    except Exception:
+        return None
+    if not supported:
+        return {"measured": False, "why": "this browser does not expose Event Timing"}
+    worst: dict = {}
+    for e in _INP["events"]:
+        key = e["id"] or f"{e['name']}@{len(worst)}"
+        if key not in worst or e["ms"] > worst[key]["ms"]:
+            worst[key] = e
+    if not worst:
+        return {"measured": True, "interactions": 0}  # (no interaction slower than 16 ms, or none made)
+    top = max(worst.values(), key=lambda e: e["ms"])
+    return {"measured": True, "interactions": len(worst), "worst_ms": top["ms"], "worst_event": top["name"],
+            "worst_page": top["path"]}
+
+
 def _login_file(path: str) -> str:
     """A real saved login. A link is not this run's cookies."""
     saved = Path(path or "")
@@ -2266,6 +2315,11 @@ def _shared(browser):
         context.set_default_navigation_timeout(NAV_TIMEOUT_MS)
         _guard(context)
         context.add_init_script(DIALOG_JS)
+        try:
+            context.expose_binding("__qaInp", _inp_add)
+            context.add_init_script(INP_JS)
+        except Exception:  # (interaction latency is then not measured; the tests run as before)
+            pass
         if _CLOCK_SCRIPT:  # freezes Date at one instant; the snippet itself does not use the network
             context.add_init_script(_CLOCK_SCRIPT)
         if RECORD_TRACES:
@@ -2431,6 +2485,7 @@ def page(_shared, request):
             current["item"] = None
         reset(p, kind)
     p.goto("about:blank")
+    _INP["events"] = []  # (this test's interactions only)
     _status(p, "Next test", request.node.name)  # (visible browser: say what comes, instead of an empty window)
     request.node._qa_page = p
     request.node._qa_kind = kind
@@ -2885,6 +2940,14 @@ def pytest_runtest_makereport(item, call):
             entry["steps"] = verified[:MAX_STEPS]
             if len(verified) > MAX_STEPS:  # (said, never cut silently)
                 entry["steps_left_out"] = len(verified) - MAX_STEPS
+        p_inp = getattr(item, "_qa_page", None) if rep.when == "call" else None
+        if p_inp is not None and "_interaction_summary" in globals():
+            try:
+                inter = None if p_inp.is_closed() else _interaction_summary(p_inp)
+            except Exception:
+                inter = None
+            if inter:
+                entry["interaction"] = inter
         if getattr(item, "_qa_warnings", None):  # (the browser's console warnings: listed, never a failure)
             entry["warnings"] = list(dict.fromkeys(item._qa_warnings))[:10]
         live = list(getattr(item, "_qa_steps", []))  # every step it did, in order - the failing one marked

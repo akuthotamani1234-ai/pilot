@@ -424,6 +424,30 @@ def _run_pytest(state: QAState, test_dir: Path, results_file: Path, shot_dir: Pa
     return {"timed_out": timed_out, "stopped": stopped, "returncode": proc.returncode, "sandbox": sandbox}
 
 
+def _merge_interaction_latency(run_dir: Path, results: list[dict]) -> None:
+    """The tests' interaction latency (lab, INP-style) joins the crawl's lab timings in performance.json, so the
+    performance budget (inp_ms) and the report see it. Nothing is written when no test could measure it."""
+    from ..perf_metrics import summarize_interactions
+    summary = summarize_interactions(results)
+    if summary is None:
+        return
+    try:
+        perf = json.loads((run_dir / "performance.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        perf = {"measurement": "lab"}
+    if not isinstance(perf, dict):
+        perf = {"measurement": "lab"}
+    perf["interaction"] = summary
+    if "interaction_latency_ms" in summary:
+        perf["interaction_latency_ms"] = summary["interaction_latency_ms"]
+        (perf.get("unavailable") or {}).pop("interaction_latency_ms", None)
+    else:
+        perf.pop("interaction_latency_ms", None)
+        perf.setdefault("unavailable", {})["interaction_latency_ms"] = (
+            summary.get("note") or "not measured (no test ran in a browser that exposes Event Timing)")
+    _write_run_json(run_dir, "performance.json", perf)
+
+
 def _write_run_json(run_dir: Path, name: str, payload) -> None:
     from ..finalization import folder_is_linked
     from .change_detection import run_path_is_linked
@@ -867,6 +891,7 @@ def execution_agent(state: QAState) -> QAState:
         since = re.search(r"since (\d\d:\d\d)", down[0]["error"])
         info["website_down"] = {"tests": len(down), "since": since.group(1) if since else ""}
     _write_run_json(run_dir, "results.json", results)
+    _merge_interaction_latency(run_dir, results)
     _write_run_json(run_dir, "execution.json", dict(info, tests=len(results)))
     passed = sum(r["outcome"] == "passed" for r in results)
     failed = sum(r["outcome"] in ("failed", "error") for r in results)

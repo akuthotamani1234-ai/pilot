@@ -56,7 +56,8 @@ def _perf_html(run_dir) -> str:
     labels = {"largest_contentful_paint_ms": "Largest Contentful Paint (ms, median)",
               "cumulative_layout_shift": "Cumulative Layout Shift (worst page)",
               "dom_content_loaded_ms": "DOMContentLoaded (ms, median)", "load_ms": "Load event (ms, median)",
-              "ttfb_ms": "Time to first byte (ms, median)"}
+              "ttfb_ms": "Time to first byte (ms, median)",
+              "interaction_latency_ms": "Interaction latency, INP-style (ms, worst test interaction)"}
     over = {f["metric"] for f in v.get("findings") or []}
     rows = "".join(f"<tr><td>{_e(lbl)}</td><td>{_e(t[k])}</td><td>{_e((v.get('budgets') or {}).get(k, '—'))}</td>"
                    f"<td>{'over budget' if k in over else 'ok'}</td></tr>" for k, lbl in labels.items() if k in t)
@@ -68,8 +69,22 @@ def _perf_html(run_dir) -> str:
             + (f"<p>Resources slower than {_e(t.get('slow_resource_threshold_ms'))} ms:</p><ul>{slow}</ul>" if slow else "")
             + (f"<p>{int(t.get('failed_requests') or 0)} request(s) failed while the pages loaded (listed with the crawl "
                "issues).</p>" if t.get("failed_requests") else "")
+            + _interaction_html(t.get("interaction"))
             + (f"<p class='muted'>Not measured: {_e(missing)}.</p>" if missing else "")
             + "<p class='muted'>One visit per page by the tester's own browser - not real-user data.</p></div>")
+
+def _interaction_html(inter) -> str:
+    """The slowest interactions the tests made (Event Timing): test, event, page, ms; and the browsers without it."""
+    if not isinstance(inter, dict):
+        return ""
+    rows = "".join(f"<li>{_e(r.get('test'))}: {_e(r.get('event'))} on {_e(r.get('page'))} – {_e(r.get('ms'))} ms</li>"
+                   for r in (inter.get("slowest") or [])[:5])
+    unsupported = int(inter.get("tests_unsupported") or 0)
+    return ((f"<p>Slowest interactions of the tests ({int(inter.get('tests_measured') or 0)} test(s) measured):</p>"
+             f"<ul>{rows}</ul>" if rows else "")
+            + (f"<p class='muted'>{unsupported} test(s) ran in a browser without Event Timing: their interaction "
+               "latency is not measured.</p>" if unsupported else ""))
+
 
 def _a11y_html(run_dir) -> str:
     """Accessibility findings of the automated checks (accessibility.json): severity, rule, elements, evidence."""

@@ -130,3 +130,36 @@ def summarize(pages: list[dict], slow_ms: float = 3000) -> dict | None:
     if failed_examples:
         out["failed_request_examples"] = failed_examples
     return out
+
+
+def summarize_interactions(results: list[dict]) -> dict | None:
+    """Interaction latency of the run (lab, INP-style) from the tests' own clicks and key presses (conftest records
+    each test's worst interaction from the browser's Event Timing entries). None when no test could measure it.
+
+    interaction_latency_ms  the worst interaction of all tests (the run made few interactions per page, so the
+                            worst one is reported, not a percentile)
+    tests_measured          tests whose browser exposed Event Timing; tests_unsupported: those whose browser did not
+    slowest                 the 10 slowest tests' worst interactions (test, event, page path, ms)
+    Not real-user INP: synthetic input from the tester's own browser, one run."""
+    measured, unsupported, rows = 0, 0, []
+    for r in results or []:
+        inter = r.get("interaction")
+        if not isinstance(inter, dict):
+            continue
+        if not inter.get("measured"):
+            unsupported += 1
+            continue
+        measured += 1
+        if isinstance(inter.get("worst_ms"), (int, float)):
+            rows.append({"test": r.get("test"), "event": inter.get("worst_event"), "page": inter.get("worst_page"),
+                         "ms": float(inter["worst_ms"]), "interactions": inter.get("interactions")})
+    if not measured and not unsupported:
+        return None
+    out: dict = {"measurement": "lab", "tests_measured": measured, "tests_unsupported": unsupported}
+    if rows:
+        rows.sort(key=lambda x: -x["ms"])
+        out["interaction_latency_ms"] = rows[0]["ms"]
+        out["slowest"] = rows[:10]
+    elif measured:
+        out["note"] = "no interaction took 16 ms or more (the browser's smallest reported duration)"
+    return out

@@ -66,13 +66,15 @@ def evaluate_visual(report: dict | None) -> dict:
 
 
 DEFAULT_PERF_BUDGETS = {"dom_content_loaded_ms": 3000, "load_ms": 5000, "largest_contentful_paint_ms": 4000,
-                        "cumulative_layout_shift": 0.1, "slow_resource_ms": 3000}
+                        "cumulative_layout_shift": 0.1, "slow_resource_ms": 3000,
+                        "interaction_latency_ms": 500}  # (INP-style, lab: 500 ms is the 'poor' boundary)
 _BUDGET_NAMES = {"dcl_ms": "dom_content_loaded_ms", "load_ms": "load_ms", "lcp_ms": "largest_contentful_paint_ms",
-                 "cls": "cumulative_layout_shift", "slow_resource_ms": "slow_resource_ms", "ttfb_ms": "ttfb_ms"}
+                 "cls": "cumulative_layout_shift", "slow_resource_ms": "slow_resource_ms", "ttfb_ms": "ttfb_ms",
+                 "inp_ms": "interaction_latency_ms"}
 
 
 def perf_budgets(text: str | None = None) -> dict:
-    """PERF_BUDGETS ("lcp_ms=2500,cls=0.1,dcl_ms=3000,load_ms=5000,slow_resource_ms=2000,ttfb_ms=800") over the
+    """PERF_BUDGETS ("lcp_ms=2500,cls=0.1,dcl_ms=3000,load_ms=5000,slow_resource_ms=2000,ttfb_ms=800,inp_ms=200") over the
     defaults. ValueError for an unknown name or a value that is not a positive number."""
     out = dict(DEFAULT_PERF_BUDGETS)
     for part in (text or "").split(","):
