@@ -1092,6 +1092,7 @@
     } catch (_) { /* (the server checks the choice again) */ }
   }, true);
 
+  let runChecks = null;  // (C2: the mounted optional-checks panel of the setup form)
   function advancedHtml(saved) {
     const a = saved.adv || {};
     const opt = (v, label) => `<option value="${v}" ${a.env === v ? "selected" : ""}>${label}</option>`;
@@ -1137,6 +1138,10 @@
             sandbox's official test cards, then checks it in the order history, its details, tracking and invoice, and
             cancels or returns that order only. Without them it stops at the order button.</p>
         </div>
+        <details class="login-box ro-box" id="advChecksBox">
+          <summary>Optional checks for this run <span class="muted small">(off unless you turn them on; .env stays the default)</span></summary>
+          <div id="advChecks"></div>
+        </details>
         <div class="fields">
           <label>Login page URL <input id="advLoginUrl" type="text" spellcheck="false" placeholder="only if it isn't linked from the start page"></label>
           <label>Text shown only when logged in <input id="advSuccess" type="text" spellcheck="false" placeholder="e.g. Dashboard"></label>
@@ -1215,7 +1220,14 @@
     $("advEnv").addEventListener("change", () => {
       $("advProdBox").hidden = $("advEnv").value !== "production";
       $("advStagingBox").hidden = $("advEnv").value !== "staging";
+      if (runChecks) runChecks.refresh && runChecks.refresh();
     });
+    // C2: the optional checks (backend/run_options.py) - their authorization follows the staging choices above
+    runChecks = window.QpilotRunOptions ? window.QpilotRunOptions.mount($("advChecks"), { target: "web",
+      context: () => { const env = $("advEnv").value || "test";
+        return { environment: env, writes_confirmed: env === "staging" && $("advWrites").checked,
+                 test_payment: env === "staging" && $("advPay").checked }; } }) : null;
+    ["advWrites", "advPay"].forEach((id) => $(id).addEventListener("change", () => runChecks && runChecks.refresh && runChecks.refresh()));
     $("m-ai").addEventListener("input", updateSetupSummary);
     $("m-ai").querySelectorAll(".setup-sections a").forEach((link) => link.addEventListener("click", (event) => {
       event.preventDefault();
@@ -1477,6 +1489,7 @@
     if (accountMode === "existing" && !!val("aiUser") !== !!$("aiPass").value) problems.push("Give both the test account's user name and its password (or neither).");
     if (val("advEnv") === "production" && !$("advProd").checked) problems.push("Tick the production confirmation, or choose Test / Staging.");
     if (!!val("advUserSel") !== !!val("advPassSel")) problems.push("Login boxes: give the user name box AND the password box (or neither).");
+    if (runChecks && (runChecks.errors || []).length) problems.push("Optional checks: " + runChecks.errors.join("; "));
     if (problems.length) {
       $("aiNote").hidden = false;
       $("aiNote").textContent = problems.join(" ");
@@ -1517,6 +1530,10 @@
                    browser: val("advBrowser") || null, viewport: chosenViewport(),
                    my_tests: $("myTests") ? $("myTests").value : null, review: !!($("myReview") && $("myReview").checked),
                    objective_focus: !!($("myFocus") && $("myFocus").checked) };
+    if (runChecks && runChecks.values) {  // (C2: only what was turned on / filled in; the server checks it again)
+      const chosenOptions = runChecks.values();
+      if (Object.keys(chosenOptions).length) body.options = chosenOptions;
+    }
     if ($("webContract") && $("webContract").value.trim()) {
       try { body.qa_contract = JSON.parse($("webContract").value); }
       catch (_) { $("aiNote").hidden = false; $("aiNote").textContent = "The QA contract must be valid JSON."; return; }

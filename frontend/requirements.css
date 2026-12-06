@@ -346,3 +346,24 @@ dialog::backdrop { background: rgb(24 29 36 / 35%); }
 .rq-dep-edge.bad { stroke: var(--error); stroke-dasharray: 6 4; }
 .rq-dep-tip { fill: var(--control-line); }
 .rq-dep-tip.bad { fill: var(--error); }
+
+/* C2: the optional checks of one run (frontend/run-options.js) - wraps on a phone, never scrolls sideways */
+.ro-group { border: 1px solid rgba(127,127,127,.3); border-radius: 8px; margin: 8px 0; padding: 8px 10px; min-width: 0; }
+.ro-group > legend { font-weight: 600; padding: 0 4px; }
+.ro-item { display: flex; gap: 8px; align-items: flex-start; margin: 6px 0; min-width: 0; overflow-wrap: anywhere; }
+.ro-wide, .ro-list { display: block; }
+.ro-wide textarea, .ro-wide input { display: block; width: 100%; max-width: 100%; box-sizing: border-box; margin-top: 4px; }
+.ro-list { border: 0; padding: 0; margin: 6px 0; min-width: 0; }
+.ro-list > legend { font-weight: 500; padding: 0; }
+.ro-list .tick { display: inline-flex; gap: 6px; margin-right: 12px; }
+.ro-help { display: block; opacity: .85; line-height: 1.35; }
+.ro-cap { display: block; font-size: .85em; opacity: .8; }
+.ro-partial, .ro-unsupported { color: #b45309; }
+.ro-effective { margin-top: 10px; }
+.ro-effective h4 { margin: 4px 0; }
+.ro-table { max-width: 100%; overflow-x: auto; }
+.ro-table table { width: 100%; border-collapse: collapse; font-size: .9em; }
+.ro-table td, .ro-table th { padding: 3px 6px; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.ro-val { max-width: 18em; }
+.ro-errors { color: #b91c1c; }
+.rq-checks { margin: 10px 0; }

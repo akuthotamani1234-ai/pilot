@@ -1482,6 +1482,8 @@
           api_allow: [...document.querySelectorAll(".exApiAllow:checked")].map((x) => x.value) } : {}),
         ...(android ? { android_mode: $("exAndMode").value, device_id: $("exDevice").value.trim(), package_name: $("exPackage").value.trim(),
           app_activity: $("exActivity").value.trim(), appium_url: $("exAppium").value.trim() } : {}), save_target: $("tgSave").checked && projects.length > 0, project_key: projects[0] || "" };
+      if (xcChecks && (xcChecks.errors || []).length) return fail("Optional checks: " + xcChecks.errors.join("; "));
+      if (xcChecks && xcChecks.values) target.options = xcChecks.values();  // (tokens: this run only, never kept)
       // preflight: the same checks the server enforces - nothing is created when the run could not test anything
       out.textContent = "Checking the AI, the browser and the website (the page is opened once)…";
       $("xcProblems").replaceChildren();
@@ -1490,6 +1492,7 @@
       catch (err) { return fail(err.message); }
       if (!pre.ok) { showProblems(pre.problems); return fail(pre.problems.find((p) => p.blocking).message); }
       $("exPass").value = ""; $("exKey").value = ""; $("exApiToken").value = "";  // (sent once, never kept in the page)
+      $("xcChecks").querySelectorAll('input[type="password"]').forEach((x) => { x.value = ""; });
       out.textContent = `Starting the test run (AI: ${pre.ai.provider}${pre.ai.model ? ` · ${pre.ai.model}` : ""})…`;
       try {
         const r = await api("/executions", { method: "POST", body: { strategy, scope, target, retry_of: mode === "selected" ? WF.draft?.retry_of || "" : "" } });
@@ -1506,6 +1509,17 @@
     } finally { submit.disabled = false; }
   });
   $("xcApp").addEventListener("change", () => { $("xcAndroid").hidden = $("xcApp").value !== "android"; $("xcApi").hidden = $("xcApp").value !== "api"; $("xcIos").hidden = $("xcApp").value !== "ios"; });
+  // C2: the optional checks of the chosen kind of application (backend/run_options.py), mounted again on a change
+  let xcChecks = null;
+  function mountChecks() {
+    if (!window.QpilotRunOptions || !$("xcChecks")) return;
+    xcChecks = window.QpilotRunOptions.mount($("xcChecks"), { target: $("xcApp").value,
+      context: () => ({ environment: $("exDemo").checked ? "staging" : $("exEnv").value, writes_confirmed: $("exDemo").checked,
+                        test_payment: $("exDemo").checked }) });
+  }
+  $("xcApp").addEventListener("change", mountChecks);
+  ["exEnv", "exDemo"].forEach((id) => $(id) && $(id).addEventListener("change", () => xcChecks && xcChecks.refresh && xcChecks.refresh()));
+  mountChecks();
   // the application keeps the tester out (bot check, CAPTCHA, SSO / MFA ...): the run is paused - an authorized person
   // signs in / passes the check in their own browser and gives the run that session (only the site's own cookies)
   async function livePause(job) {

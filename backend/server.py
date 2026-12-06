@@ -316,6 +316,9 @@ class RunRequest(BaseModel):
     payment_sandbox: str | None = None  # staging + test payment: the provider whose sandbox it pays in
     duplicate_submit: bool = False  # order journey: replay the placed order once, expect no second order (own test shop)
     after_sales: bool = False  # one more test order: partial return + exchange (own test shop, sandbox payments only)
+    # C2: the Studio's opt-in checks for this run (backend/run_options.py); validated, authorization-gated; a key left
+    # out keeps the .env value. Never returned or written to disk
+    options: dict[str, Any] | None = None
     test_coupon: str | None = Field(None, max_length=64)  # a coupon code the owner made for testing (order journey)
     tax_rate: str | None = Field(None, pattern=r"^(0(\.\d{1,6})?|1(\.0+)?)?$")  # declared tax rate, e.g. 0.08
     tax_on_shipping: bool = False    # the declared tax rule also taxes the shipping charge
@@ -3501,6 +3504,32 @@ def resolve_profile(body: ProfileBody):
     return out
 
 
+class RunOptionsPreview(BaseModel):
+    target: Literal["web", "api", "android", "ios"] = "web"
+    environment: str = Field(default="test", max_length=20)
+    writes_confirmed: bool = False
+    test_payment: bool = False
+    values: dict[str, Any] = Field(default_factory=dict)
+
+
+@app.get("/api/run-options")
+def list_run_options(target: Literal["web", "api", "android", "ios"] = "web"):
+    """C2: the opt-in checks the Studio shows for a target - label, description, default, what each needs and what
+    this machine supports. A secret's value is never returned (only whether .env has one)."""
+    from . import run_options
+    return {"target": target, "options": run_options.catalog(target)}
+
+
+@app.post("/api/run-options/preview")
+def preview_run_options(req: RunOptionsPreview):
+    """C2: the effective configuration a run would use (this run's value, .env's or the default; secrets as 'set' /
+    'not set'), and why an option is refused."""
+    from . import run_options
+    return run_options.effective(req.target, req.values, {"environment": req.environment,
+                                                          "writes_confirmed": req.writes_confirmed,
+                                                          "test_payment": req.test_payment})
+
+
 @app.get("/api/browsers")
 def list_browsers():
     """Browsers and screen sizes for the Studio: which are installed here (files only - nothing started)."""
@@ -3844,6 +3873,17 @@ def _launch_run(req: RunRequest, caller: str | None):
             env["TEST_TAX_ON_SHIPPING"] = "1"
         env["TEST_DUPLICATE_SUBMIT"] = "1" if env["TEST_PAYMENT"] == "1" and req.duplicate_submit else "0"
         env["TEST_AFTER_SALES"] = "1" if env["TEST_PAYMENT"] == "1" and req.after_sales else "0"
+        option_lines: list[str] = []
+        if req.options:  # (C2: the Studio's opt-in checks - refused with the reason, never turned on quietly)
+            from . import run_options
+            context = {"environment": req.environment, "writes_confirmed": env["CONFIRM_WRITES"] == "1",
+                       "test_payment": env["TEST_PAYMENT"] == "1"}
+            chosen, problems = run_options.validate("web", req.options, context)
+            if problems:
+                raise HTTPException(400, "Advanced checks: " + "; ".join(problems))
+            env.update(run_options.env_for(chosen))
+            option_lines = ["Advanced checks for this run: " + ", ".join(
+                f"{run_options.BY_KEY[k]['label']}" + ("" if v is True else f" = {v}") for k, v in chosen.items())]
         env["RECORD_VIDEO"] = "true" if req.record_video else "false"  # (the tick in the chat decides)
         if req.my_tests is not None:  # (the chat's box: what is in it becomes this website's own tests - main.py)
             env["QA_MY_TESTS_SET"], env["QA_MY_TESTS"] = "1", req.my_tests[:12000]
@@ -3926,7 +3966,7 @@ def _launch_run(req: RunRequest, caller: str | None):
                    if v and len(v) >= 4]
         start_lines = (["Thorough budgets active for this run "
                         "(repeated controls, ≥80 actions/page, ≥60 min crawl, ≥500 test cases, every URL pattern)."]
-                       if apply_thorough else [])
+                       if apply_thorough else []) + option_lines
         jobs[job_id] = {"id": job_id, "source": source, "status": "running", "proc": proc, "lines": start_lines,
                         "_handoff": env.get("QA_REQUIREMENT_TESTS_FILE"),
                         "pages": [], "stages": {}, "current": None, "run": None, "started": time.time(), "llm": llm,
@@ -4037,6 +4077,7 @@ async def start_mobile_run(
     llm_model: str | None = Form(None),
     llm_budget_usd: Annotated[float | None, Form(gt=0, allow_inf_nan=False)] = None,
     apk: Annotated[UploadFile | None, File()] = None,
+    run_options: str = Form("", max_length=20000),  # C2: the Studio's opt-in checks (JSON; backend/run_options.py)
     authorization: str | None = Header(default=None),
     x_qa_token: str | None = Header(default=None, alias="X-QA-Token"),
 ):
@@ -4177,6 +4218,15 @@ async def start_mobile_run(
               f"Android app {config['package_name']}" if config["package_name"] else "Uploaded Android APK")
     command = [sys.executable, "-u", "-m", "backend.android_runner", "--config", str(config_path)]
     env = os.environ.copy()
+    if run_options.strip():  # (C2: validated like .env; an option refused is said, never turned on quietly)
+        from . import run_options as _run_options
+        try:
+            chosen_options, option_problems = _run_options.validate("android", json.loads(run_options))
+        except ValueError:
+            chosen_options, option_problems = {}, ["the options are not valid JSON"]
+        if option_problems:
+            raise HTTPException(400, "Advanced checks: " + "; ".join(option_problems))
+        env.update(_run_options.env_for(chosen_options))
     _stamp_tenant_env(env, caller or "")
     _worker_ai_settings(env, llm_provider, llm_model, llm_budget_usd, api_key.strip())
     if test_username:

@@ -388,10 +388,15 @@ class ExecutionTarget(AISelection):
     use_saved_account: bool = True  # the project's saved test account for this same website (never returned)
     save_target: bool = False  # remember this website (and the account typed, if any) for the project
     project_key: str = Field(default="", max_length=20)
+    # C2: the Studio's opt-in checks for this target (backend/run_options.py) - tokens among them for this run only
+    options: dict = Field(default_factory=dict)
 
     def public(self) -> dict:
-        return {k: v for k, v in self.model_dump().items() if k not in ("test_password", "api_key", "api_token")} | {
-            "test_password": "[set]" if self.test_password else "", "api_key": "[set]" if self.api_key else ""}
+        from .run_options import SECRET_KEYS
+        return {k: v for k, v in self.model_dump().items() if k not in ("test_password", "api_key", "api_token",
+                                                                         "options")} | {
+            "test_password": "[set]" if self.test_password else "", "api_key": "[set]" if self.api_key else "",
+            "options": {k: ("[set]" if v else "") if k in SECRET_KEYS else v for k, v in self.options.items()}}
 
 
 class DraftBody(BaseModel):
@@ -622,7 +627,8 @@ def _launch_for(launch: dict, case_ids: list[str]) -> int:
         test_username=t.test_username or None, test_password=t.test_password or None,
         auth_mode="existing" if t.test_username and t.test_password else "auto",
         page_timeout_s=t.page_timeout_s, requirement_tests=tests,
-        requirements_only=strategy == "requirements", objective_focus=strategy == "requirements", fresh=False)
+        requirements_only=strategy == "requirements", objective_focus=strategy == "requirements", fresh=False,
+        options=t.options or None)  # (C2: the opt-in checks, gated again by the web run)
     if strategy == "requirements" and t.authorized and req.environment == "staging":
         req._approved_logout_cases = {c["tc"] for c in tests if c.get("logout_required")}
     req._validated_cases_only = strategy == "requirements" and bool(tests) and all(
@@ -676,8 +682,11 @@ def _launch_api(t, tests: list[dict], case_ids: list[str], explore: bool = False
     its run folder holds api_results.json (every request and answer, redacted) and test_cases.json.
     explore (autonomous / hybrid): also every documented GET that needs no unknown input (api_testing.smoke_tests:
     status + response schema; read-only)."""
-    from . import api_testing, llm, server
-    from .config import settings as _settings
+    from . import api_testing, llm, run_options, server
+    chosen, problems = run_options.validate("api", t.options)  # (refused before anything starts)
+    if problems:
+        raise HTTPException(400, "Advanced checks: " + "; ".join(problems))
+    opt_env = run_options.env_for(chosen)
     config, mode = _planner_config(t)
     host = (urlparse(t.api_spec_url or t.url).hostname or "api").replace(":", "_")
     run_id = f"api_{host}_{time.strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:12]}"
@@ -692,6 +701,10 @@ def _launch_api(t, tests: list[dict], case_ids: list[str], explore: bool = False
                                "workflow": "standard", "privacy_mode": mode, "principal_id": ""}
         job = server.jobs[job_id]
     auth = {"type": "bearer", "token": t.api_token} if t.api_token else None
+
+    def option(name: str) -> str:  # (this run's value first, then the installation's environment)
+        return opt_env.get(name) or os.environ.get(name, "")
+    job["secrets"] += [opt_env[o["env"]] for o in run_options.OPTIONS if o["kind"] == "secret" and opt_env.get(o["env"])]
 
     def say(line: str) -> None:
         job["lines"].append(line)
@@ -711,31 +724,32 @@ def _launch_api(t, tests: list[dict], case_ids: list[str], explore: bool = False
             say(f"[api] {len(planned)} API test(s) planned for {len(cases)} test case(s)")
             if spec:
                 _spec_versions(spec, base, run_dir, say)
-            limited_token = os.environ.get("API_LIMITED_TOKEN", "")  # (R9: a lower-role account; never shown)
+            limited_token = option("API_LIMITED_TOKEN")  # (R9: a lower-role account; never shown)
             limited = {"type": "bearer", "token": limited_token} if limited_token and auth else None
             if limited_token:
                 job["secrets"].append(limited_token)
             # (C10: an expired token and per-role tokens the user supplied - secrets, never shown or written)
-            expired_token = os.environ.get("API_EXPIRED_TOKEN", "")
+            expired_token = option("API_EXPIRED_TOKEN")
             expired = {"type": "bearer", "token": expired_token} if expired_token and auth else None
             roles, access, cross = {}, {}, []
             try:
-                roles = api_testing.parse_role_tokens(os.environ.get("API_ROLE_TOKENS", "")) if auth else {}
-                access = api_testing.parse_role_access(_settings.api_role_access)
-                cross = api_testing.parse_cross_account(_settings.api_cross_account)
+                roles = api_testing.parse_role_tokens(option("API_ROLE_TOKENS")) if auth else {}
+                access = api_testing.parse_role_access(option("API_ROLE_ACCESS"))
+                cross = api_testing.parse_cross_account(option("API_CROSS_ACCOUNT"))
             except ValueError as error:
                 say(f"[api] role / cross-account checks not planned: {str(error)[:200]}")
             for secret_value in [expired_token] + [a["token"] for a in roles.values()]:
                 if secret_value:
                     job["secrets"].append(secret_value)
-            if _settings.api_auth_matrix and auth and not expired_token:
+            matrix = option("API_AUTH_MATRIX").lower() in ("1", "true", "yes")
+            if matrix and auth and not expired_token:
                 say("[api] expired-credential check: requires configuration (API_EXPIRED_TOKEN, a token you supply)")
             if explore:
                 found = api_testing.explore_tests(ops, allow=set(t.api_allow), authed=bool(auth),
-                                                  auth_matrix=_settings.api_auth_matrix, limited=bool(limited),
+                                                  auth_matrix=matrix, limited=bool(limited),
                                                   expired=bool(expired),
-                                                  role_access=access if _settings.api_auth_matrix else {},
-                                                  cross_account=cross if _settings.api_auth_matrix else [])
+                                                  role_access=access if matrix else {},
+                                                  cross_account=cross if matrix else [])
                 planned = planned + found
                 kinds = {}
                 for x in found:
@@ -797,7 +811,7 @@ def _launch_ios(t, tests: list[dict], case_ids: list[str], strategy: str = "requ
         status, driver = "done", None
         say = job["lines"].append
         from .config import settings as _settings
-        if _settings.ios_network_check:  # (C11: what an iOS run can do about the network - said, never forced)
+        if _settings.ios_network_check or t.options.get("ios_network_check") is True:  # (C11: what an iOS run can do about the network - said, never forced)
             support = ios.network_support(cfg)
             (run_dir / "ios_network.json").write_text(json.dumps(support, indent=1), encoding="utf-8")
             say(f"[ios] network interruption checks: {support['status']} on {support['target']} - "
@@ -890,6 +904,7 @@ def _launch_android(t, tests: list[dict], authorization, x_qa_token, only: bool 
               llm_provider=t.llm_provider or None, llm_model=t.llm_model or None, llm_budget_usd=t.llm_budget_usd, api_key=t.api_key,
               test_username=t.test_username, test_password=t.test_password,
               account_mode="existing" if has_account else "legacy",
+              run_options=json.dumps(t.options or {}),
               authorization=authorization, x_qa_token=x_qa_token)
     kw = {k: v for k, v in kw.items() if type(v).__name__ not in ("PydanticUndefinedType",)}
     result = asyncio.run(server.start_mobile_run(**kw))

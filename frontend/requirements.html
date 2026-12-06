@@ -324,6 +324,8 @@
             <label class="rq-wide" for="exAppium">Appium server<input id="exAppium" value="http://127.0.0.1:4723" autocomplete="off"></label>
             <p class="small rq-wide">The test cases run on the device through Qpilot's Android engine (Appium): native screens and the app's own WebView, switched step by step. Each case's result comes from the engine's replayed journey.</p>
           </div>
+          <details class="rq-checks" id="xcChecksBox"><summary>Optional checks for this run <small>(off unless turned on; .env stays the default)</small></summary>
+            <div id="xcChecks"></div></details>
           <div class="rq-row"><button type="button" class="secondary" id="tgCheck">Check website</button><span class="small" id="tgCheckOut" role="status" aria-live="polite"></span></div>
           <div id="tgAccount"></div>
           <div class="rq-filter-grid" id="tgCreds">
@@ -477,6 +479,7 @@
   </div>
   <div class="rq-tabpanel" id="dtBody" role="tabpanel" aria-labelledby="dtTab-details" tabindex="0"></div>
 </dialog>
+<script src="/static/run-options.js"></script>
 <script src="/static/requirements.js"></script>
 </body>
 </html>
