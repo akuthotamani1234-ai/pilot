@@ -2254,43 +2254,122 @@ INP_JS = r"""(() => {
     const types = (window.PerformanceObserver && PerformanceObserver.supportedEntryTypes) || [];
     if (!types.includes('event')) return;
     const KINDS = new Set(['pointerdown', 'pointerup', 'click', 'keydown', 'keyup', 'mousedown', 'mouseup']);
-    new PerformanceObserver((list) => {
-      for (const e of list.getEntries()) {
+    const doc = Math.random().toString(36).slice(2, 10);  // (this document: interactions and entries are matched per page)
+    const path = () => String(location.pathname).slice(0, 120);
+    const send = (entries) => {
+      for (const e of entries) {
         const id = e.interactionId || 0;
         if (!(id > 0 || (e.interactionId === undefined && KINDS.has(e.name)))) continue;
-        try { window.__qaInp(e.name, Math.round(e.duration), id, String(location.pathname).slice(0, 120)); } catch (x) {}
+        try { window.__qaInp(e.name, Math.round(e.duration), id, path(), doc); } catch (x) {}
       }
-    }).observe({type: 'event', durationThreshold: 16, buffered: true});
+    };
+    const obs = new PerformanceObserver((list) => send(list.getEntries()));
+    obs.observe({type: 'event', durationThreshold: 16, buffered: true});
+    // every real click / key press this page received: with no entry for it, it was faster than 16 ms - but only once
+    // the browser has had the time to report it (see __qaInpFlush)
+    const made = (e) => {
+      if (e.isTrusted === false || (e.type === 'keydown' && e.repeat)) return;
+      try { window.__qaInpMade(path(), doc); } catch (x) {}
+    };
+    addEventListener('pointerdown', made, true);
+    addEventListener('keydown', made, true);
+    // leaving the page: what the browser has already reported is collected before the page goes
+    addEventListener('pagehide', () => { try { send(obs.takeRecords()); } catch (x) {} }, true);
+    // the end of a test: the browser reports an interaction only after the next painted frame, so wait for frames
+    // and collect what it reported, until two rounds bring nothing new (bounded: maxMs)
+    window.__qaInpFlush = async (maxMs) => {
+      const t0 = performance.now();
+      const frame = () => new Promise((r) => {
+        let done = false;
+        requestAnimationFrame(() => { done = true; r(); });
+        setTimeout(() => { if (!done) r(); }, 100);
+      });
+      let rounds = 0, quiet = 0;
+      while (performance.now() - t0 < maxMs) {
+        await frame(); await frame();
+        await new Promise((r) => setTimeout(r, 0));
+        const got = obs.takeRecords();
+        send(got);
+        rounds += 1;
+        quiet = got.length ? 0 : quiet + 1;
+        if (rounds >= 3 && quiet >= 2) return {done: true, doc, rounds};
+      }
+      return {done: false, doc, rounds};
+    };
   } catch (x) {}
 })();"""
-_INP: dict = {"events": []}
+_INP: dict = {"events": [], "made": {}}
+INP_FLUSH_MS = 1500  # (the most one test waits for the browser to report its last interactions)
 
 
-def _inp_add(_source, name, duration, interaction_id, path) -> None:
+def _inp_reset() -> None:
+    _INP["events"], _INP["made"] = [], {}
+
+
+def _inp_add(_source, name, duration, interaction_id, path, doc="") -> None:
     if len(_INP["events"]) < 500:
         _INP["events"].append({"name": str(name)[:20], "ms": float(duration or 0), "id": int(interaction_id or 0),
-                               "path": str(path)[:120]})
+                               "path": str(path)[:120], "doc": str(doc)[:12]})
+
+
+def _inp_made(_source, path, doc="") -> None:
+    """A real click / key press reached a page of this test (counted per page)."""
+    made = _INP.setdefault("made", {})
+    if len(made) < 200 or str(doc) in made:
+        made[str(doc)[:12]] = made.get(str(doc)[:12], 0) + 1
 
 
 def _interaction_summary(p) -> dict | None:
-    """The test's worst interaction (an interaction's latency is its longest event), or None when not readable."""
+    """The test's worst interaction (an interaction's latency is its longest event), or a reason why there is no
+    number. Lab only (the test's own synthetic input), never real-user INP.
+
+      measured False   'unsupported'     the browser exposes no Event Timing
+                       'no_interaction'  the test made no click / key press
+                       'not_collected'   it made some, but the browser's report of them could not be collected
+      measured True    worst_ms          the slowest interaction (16 ms or more)
+                       fast              every interaction faster than 16 ms - only claimed when every page the test
+                                         clicked on was waited for (complete), never from a missing report
+                       complete False    some interactions were on a page the test left before the browser reported
+                                         them: what was seen is a lower bound ('unconfirmed')"""
     try:
         supported = bool(p.evaluate("() => ((window.PerformanceObserver && PerformanceObserver.supportedEntryTypes)"
-                                    " || []).includes('event')"))  # (also delivers the binding calls still queued)
+                                    " || []).includes('event')"))
     except Exception:
-        return None
-    if not supported:
-        return {"measured": False, "why": "this browser does not expose Event Timing"}
+        supported = None
+    if supported is False:
+        return {"measured": False, "reason": "unsupported", "why": "this browser does not expose Event Timing"}
+    flush = None
+    if supported:
+        try:
+            flush = p.evaluate("ms => window.__qaInpFlush ? window.__qaInpFlush(ms) : null", INP_FLUSH_MS)
+        except Exception:
+            flush = None
+    made = dict(_INP.get("made") or {})
+    total = sum(made.values())
+    seen_docs = {e.get("doc") for e in _INP["events"]}
+    current = (flush or {}).get("doc") if (flush or {}).get("done") else None
+    unconfirmed = sum(n for d, n in made.items() if d != current and d not in seen_docs)
     worst: dict = {}
     for e in _INP["events"]:
         key = e["id"] or f"{e['name']}@{len(worst)}"
         if key not in worst or e["ms"] > worst[key]["ms"]:
             worst[key] = e
-    if not worst:
-        return {"measured": True, "interactions": 0}  # (no interaction slower than 16 ms, or none made)
-    top = max(worst.values(), key=lambda e: e["ms"])
-    return {"measured": True, "interactions": len(worst), "worst_ms": top["ms"], "worst_event": top["name"],
-            "worst_page": top["path"]}
+    if worst:
+        top = max(worst.values(), key=lambda e: e["ms"])
+        out = {"measured": True, "interactions": len(worst), "interactions_made": total, "worst_ms": top["ms"],
+               "worst_event": top["name"], "worst_page": top["path"], "complete": not unconfirmed}
+        if unconfirmed:
+            out["unconfirmed"] = unconfirmed
+        return out
+    if not total:
+        if supported is None:
+            return {"measured": False, "reason": "not_collected", "why": "the page could not be read"}
+        return {"measured": False, "reason": "no_interaction", "why": "the test made no click or key press"}
+    if unconfirmed:
+        return {"measured": False, "reason": "not_collected", "interactions_made": total, "unconfirmed": unconfirmed,
+                "why": f"{unconfirmed} interaction(s) were on a page the test left (or could not wait for) before "
+                       "the browser reported their timing"}
+    return {"measured": True, "interactions": 0, "interactions_made": total, "fast": True, "complete": True}
 
 
 def _login_file(path: str) -> str:
@@ -2345,6 +2424,7 @@ def _shared(browser):
         context.add_init_script(DIALOG_JS)
         try:
             context.expose_binding("__qaInp", _inp_add)
+            context.expose_binding("__qaInpMade", _inp_made)
             context.add_init_script(INP_JS)
         except Exception:  # (interaction latency is then not measured; the tests run as before)
             pass
@@ -2513,7 +2593,7 @@ def page(_shared, request):
             current["item"] = None
         reset(p, kind)
     p.goto("about:blank")
-    _INP["events"] = []  # (this test's interactions only)
+    _inp_reset()  # (this test's interactions only)
     _status(p, "Next test", request.node.name)  # (visible browser: say what comes, instead of an empty window)
     request.node._qa_page = p
     request.node._qa_kind = kind

@@ -134,32 +134,51 @@ def summarize(pages: list[dict], slow_ms: float = 3000) -> dict | None:
 
 def summarize_interactions(results: list[dict]) -> dict | None:
     """Interaction latency of the run (lab, INP-style) from the tests' own clicks and key presses (conftest records
-    each test's worst interaction from the browser's Event Timing entries). None when no test could measure it.
+    each test's worst interaction from the browser's Event Timing entries). None when no test recorded anything.
 
-    interaction_latency_ms  the worst interaction of all tests (the run made few interactions per page, so the
-                            worst one is reported, not a percentile)
-    tests_measured          tests whose browser exposed Event Timing; tests_unsupported: those whose browser did not
-    slowest                 the 10 slowest tests' worst interactions (test, event, page path, ms)
-    Not real-user INP: synthetic input from the tester's own browser, one run."""
-    measured, unsupported, rows = 0, 0, []
+    interaction_latency_ms     the worst interaction of all tests (the run made few interactions per page, so the
+                               worst one is reported, not a percentile)
+    tests_measured             tests with a measurement (complete, or a lower bound: tests_incomplete)
+    tests_unsupported          their browser exposes no Event Timing
+    tests_not_collected        they clicked, but the browser's report of it could not be collected
+    tests_without_interaction  they made no click or key press
+    slowest                    the 10 slowest tests' worst interactions (test, event, page path, ms)
+    Not real-user INP: synthetic input from the tester's own browser, one run. 'Every interaction under 16 ms' is
+    said only when every measured test was complete - a missing report never reads as fast."""
+    counts = {"measured": 0, "unsupported": 0, "not_collected": 0, "no_interaction": 0, "incomplete": 0}
+    rows, fast = [], 0
     for r in results or []:
         inter = r.get("interaction")
         if not isinstance(inter, dict):
             continue
         if not inter.get("measured"):
-            unsupported += 1
+            reason = inter.get("reason") or "unsupported"  # (older results: only the unsupported case existed)
+            counts[reason if reason in ("unsupported", "not_collected", "no_interaction") else "not_collected"] += 1
             continue
-        measured += 1
+        counts["measured"] += 1
+        if inter.get("complete") is False:
+            counts["incomplete"] += 1
         if isinstance(inter.get("worst_ms"), (int, float)):
             rows.append({"test": r.get("test"), "event": inter.get("worst_event"), "page": inter.get("worst_page"),
                          "ms": float(inter["worst_ms"]), "interactions": inter.get("interactions")})
-    if not measured and not unsupported:
+        elif inter.get("fast") and inter.get("complete") is not False:
+            fast += 1
+    if not any(counts.values()):
         return None
-    out: dict = {"measurement": "lab", "tests_measured": measured, "tests_unsupported": unsupported}
+    out: dict = {"measurement": "lab", "tests_measured": counts["measured"], "tests_unsupported": counts["unsupported"],
+                 "tests_not_collected": counts["not_collected"], "tests_without_interaction": counts["no_interaction"],
+                 "tests_incomplete": counts["incomplete"]}
     if rows:
         rows.sort(key=lambda x: -x["ms"])
         out["interaction_latency_ms"] = rows[0]["ms"]
         out["slowest"] = rows[:10]
-    elif measured:
-        out["note"] = "no interaction took 16 ms or more (the browser's smallest reported duration)"
+        if counts["incomplete"] or counts["not_collected"]:
+            out["note"] = ("a lower bound: some interactions were on pages left before the browser reported them, "
+                           "or could not be collected")
+    elif fast and not counts["incomplete"] and not counts["not_collected"]:
+        out["note"] = "every measured interaction took under 16 ms (the browser's smallest reported duration)"
+    elif counts["measured"] or counts["not_collected"]:
+        out["note"] = "not measured: the browser's report of the tests' interactions could not be collected"
+    else:
+        out["note"] = "not measured (no test made an interaction in a browser that exposes Event Timing)"
     return out

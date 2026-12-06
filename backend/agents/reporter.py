@@ -79,11 +79,20 @@ def _interaction_html(inter) -> str:
         return ""
     rows = "".join(f"<li>{_e(r.get('test'))}: {_e(r.get('event'))} on {_e(r.get('page'))} – {_e(r.get('ms'))} ms</li>"
                    for r in (inter.get("slowest") or [])[:5])
-    unsupported = int(inter.get("tests_unsupported") or 0)
+    n = {k: int(inter.get(k) or 0) for k in ("tests_unsupported", "tests_not_collected", "tests_without_interaction",
+                                             "tests_incomplete")}
+    said = [f"{n['tests_unsupported']} test(s) ran in a browser without Event Timing: not measured"
+            if n["tests_unsupported"] else "",
+            f"{n['tests_not_collected']} test(s) clicked, but the browser's timing of it could not be collected: "
+            "not measured (never counted as fast)" if n["tests_not_collected"] else "",
+            f"{n['tests_incomplete']} test(s) measured only in part (a page was left before the browser reported "
+            "an interaction): a lower bound" if n["tests_incomplete"] else "",
+            f"{n['tests_without_interaction']} test(s) made no click or key press" if n["tests_without_interaction"]
+            else ""]
     return ((f"<p>Slowest interactions of the tests ({int(inter.get('tests_measured') or 0)} test(s) measured):</p>"
              f"<ul>{rows}</ul>" if rows else "")
-            + (f"<p class='muted'>{unsupported} test(s) ran in a browser without Event Timing: their interaction "
-               "latency is not measured.</p>" if unsupported else ""))
+            + (f"<p class='muted'>{_e(inter.get('note'))}</p>" if inter.get("note") else "")
+            + "".join(f"<p class='muted'>{_e(x)}.</p>" for x in said if x))
 
 
 def _a11y_html(run_dir) -> str:
