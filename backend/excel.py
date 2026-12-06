@@ -16,11 +16,11 @@ CASES_HEADERS = ["#", "Test ID", "Page", "URL", "Feature", "Element", "Test Case
                  "Risk", "Preconditions", "Test Data", "Test Data Ref", "Test Steps", "Executed Steps",
                  "Expected Result", "Actual Result", "Automation Status", "Automated By", "Execution Status", "Details",
                  "Evidence", "Requirement / Workflow", "Skip / Block Reason", "Exec Time (s)", "AI Tokens",
-                 "AI Cost (USD)"]
+                 "AI Cost (USD)", "Observed / Notes", "Verification", "Safety Enforcement", "Limitations"]
 RESULTS_HEADERS = ["#", "Script", "Test", "Execution Status", "Duration (s)", "Checks", "Flaky", "Healed",
                    "Steps executed", "Failed at step", "Error", "Screenshot", "Trace", "Page URL"]
 WIDTHS_CASES = [5, 14, 18, 38, 18, 22, 44, 11, 11, 10, 9, 30, 28, 24, 46, 56, 40, 40, 16, 14, 16, 50, 34, 26, 30, 12,
-                11, 13]
+                11, 13, 50, 20, 40, 50]
 
 
 def executed_steps(c: dict, results: list[dict] | None) -> str:
@@ -118,6 +118,94 @@ def case_hits(case: dict, results: list[dict]) -> list[dict]:
         return [r for r in results if r.get("id") == case["id"]]
     files, names = set(_case_files(case)), _case_names(case)
     return [r for r in results if r["file"] in files and name_matches(r["test"], names)]
+
+
+SAFETY_SIGNS = re.compile(r"\bblocked\b|protected action|not clicked|never (?:clicked|sent|placed|paid)|"
+                          r"needs? (?:explicit )?approval|refused to|was not (?:clicked|sent|submitted)", re.I)
+AUTH_SIGNS = re.compile(r"authori[sz]|needs? (?:staging|test payment|test mode|confirm)|CONFIRM_WRITES|"
+                        r"test copy|not allowed (?:in|on) |permission|forbidden by (?:the )?(?:policy|settings)", re.I)
+UNSUPPORTED_SIGNS = re.compile(r"unsupported|not supported|not installed|could not start|not available (?:here|on)", re.I)
+PARTIAL_SIGNS = re.compile(r"inconclusive|partial|not verified|could not (?:be )?(?:verified|checked|confirmed)|"
+                           r"lower bound|needs? configuration|not declared", re.I)
+
+
+def case_observations(case: dict, results: list[dict] | None) -> dict:
+    """C3: what the case's test(s) really observed - one reading shared by the HTML report, the Excel workbook and
+    test_cases.json, so the three never disagree.
+
+    observed      the tests' own notes, inconclusive / failure reasons and warnings (redacted at the source)
+    verification  'functional: verified' | 'functional: partially verified' | 'functional: failed' |
+                  'safety enforcement' (the tool stopped a protected action - nothing about the feature was checked)
+                  | 'not verified'
+    safety        each blocked / protected / not-clicked action - kept apart from the functional result
+    limitations   [{kind, text}]: blocked action, authorization restriction, unsupported, not executed,
+                  partial verification, missing evidence
+    evidence      screenshots, traces and the evidence a step kept (before / after ...)"""
+    status, detail = case_result(case, results)
+    hits = case_hits(case, results or []) if results is not None else []
+    observed, safety, limits = [], [], []
+
+    def add(kind: str, text: str) -> None:
+        text = str(text or "").strip()[:400]
+        if text and {"kind": kind, "text": text} not in limits:
+            limits.append({"kind": kind, "text": text})
+
+    texts = [detail] if detail and status != "Passed" else []  # (a pass's detail repeats its tests' notes)
+    for r in hits:
+        for key in ("note", "error"):
+            if r.get(key):
+                observed.append(f"{r.get('test', '')}: {str(r[key])[:400]}")
+                texts.append(str(r[key]))
+        for w in r.get("warnings") or []:
+            observed.append(f"{r.get('test', '')}: warning - {str(w)[:300]}")
+            texts.append(str(w))
+        if r.get("steps_left_out"):
+            add("partial verification", f"{r['steps_left_out']} more verified step(s) were left out of the record")
+    for t in texts:
+        for part in re.split(r";\s+|\n", t):
+            if SAFETY_SIGNS.search(part):
+                if part.strip()[:400] not in safety:
+                    safety.append(part.strip()[:400])
+                add("blocked action", part)
+            if AUTH_SIGNS.search(part):
+                add("authorization restriction", part)
+            if UNSUPPORTED_SIGNS.search(part):
+                add("unsupported", part)
+            if PARTIAL_SIGNS.search(part) and status not in ("Failed", "Flaky"):
+                add("partial verification", part)
+    planned = case.get("steps") if isinstance(case.get("steps"), list) else []
+    if status in ("Not run", "Pending", "Skipped", "Blocked"):
+        add("not executed", f"none of the {len(planned)} planned step(s) ran ({status.lower()}"
+                            + (f": {detail[:200]}" if detail else "") + ")" if planned else
+            f"the case did not run ({status.lower()}" + (f": {detail[:200]}" if detail else "") + ")")
+    elif status in ("Failed", "Flaky"):
+        for r in hits:
+            steps = r.get("live_steps") or []
+            at = next((i for i, s in enumerate(steps, start=1) if s.get("ok") is False), None)
+            if at:
+                add("not executed", f"{r.get('test', '')}: stopped at step {at} of {len(steps)} executed "
+                                    f"('{str(steps[at - 1].get('text', ''))[:120]}'); the steps after it did not run")
+    evidence = [x for r in hits for x in (r.get("screenshot"), r.get("trace")) if x]
+    evidence += [x for r in hits for x in (r.get("evidence") or []) if isinstance(x, str)]
+    if status in ("Failed", "Flaky", "Inconclusive") and not any(r.get("screenshot") or r.get("trace") for r in hits):
+        add("missing evidence", "no screenshot or trace was kept for this result")
+    if status == "Inconclusive":
+        add("partial verification", detail or "the test ran but did not verify the expected result")
+    if status == "Blocked" and (safety or SAFETY_SIGNS.search(detail or "") or case.get("blocked")):
+        verification = "safety enforcement"
+        if not safety:
+            safety.append((detail or "Protected action - needs explicit approval")[:400])
+    elif status == "Passed":
+        partial = any(x["kind"] in ("partial verification", "blocked action", "unsupported") for x in limits)
+        verification = "functional: partially verified" if partial else "functional: verified"
+    elif status in ("Failed", "Flaky"):
+        verification = "functional: failed"
+    elif status == "Inconclusive":
+        verification = "functional: partially verified"
+    else:
+        verification = "not verified"
+    return {"status": status, "observed": list(dict.fromkeys(observed))[:12], "verification": verification,
+            "safety": safety[:10], "limitations": limits[:15], "evidence": list(dict.fromkeys(evidence))[:20]}
 
 
 def requirement_block(case: dict) -> str:
@@ -411,17 +499,21 @@ def write_workbook(run_dir: Path, cases: list[dict], results: list[dict] | None 
         steps = "\n".join(f"{i}. {s}" for i, s in enumerate(steps, start=1)) if isinstance(steps, list) else str(steps)
         auto, how = automation_status(c, test_dir)
         res, detail = case_result(c, results)
+        ob = case_observations(c, results)
+        lines = lambda v: "\n".join(map(str, v)) if isinstance(v, list) else str(v or "")  # noqa: E731
+        evidence = lines(c.get("evidence")) or "\n".join(ob["evidence"])
         if auto == "Not automated" and res == "Not run":
             detail = c.get("automation_note") or "No automated script could be written for this case."
         cc = case_cost.get((c.get("page", ""), c.get("id", "")), {})
-        lines = lambda v: "\n".join(map(str, v)) if isinstance(v, list) else str(v or "")  # noqa: E731
         ws.append([n, c.get("tc_id") or c.get("id", ""), c.get("page", ""), c.get("url", ""), c.get("feature", ""),
                    c.get("element", ""), c.get("title", ""), c.get("type", ""), c.get("scenario", ""),
                    c.get("priority", ""), c.get("risk", ""),
                    lines(c.get("preconditions")), str(c.get("test_data") or ""), c.get("test_data_ref", ""), steps,
                    executed_steps(c, results), str(c.get("expected", "")), c.get("actual_result", "") if results is not None else "", auto, how,
-                   res, detail, lines(c.get("evidence")), c.get("requirement", ""), c.get("skip_reason", ""),
-                   cc.get("exec_s", ""), cc.get("tokens", ""), cc.get("cost_usd", "")])
+                   res, detail, evidence, c.get("requirement", ""), c.get("skip_reason", ""),
+                   cc.get("exec_s", ""), cc.get("tokens", ""), cc.get("cost_usd", ""),
+                   "\n".join(ob["observed"]), ob["verification"] if results is not None else "", "\n".join(ob["safety"]),
+                   "\n".join(f"{x['kind']}: {x['text']}" for x in ob["limitations"])])
     _style_sheet(ws, WIDTHS_CASES, [CASES_HEADERS.index("Automation Status") + 1,
                                     CASES_HEADERS.index("Execution Status") + 1])
 

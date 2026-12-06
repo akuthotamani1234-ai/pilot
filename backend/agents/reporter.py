@@ -552,7 +552,7 @@ def registry_html(run_dir: Path, state: QAState) -> str:
 
 def fill_case_results(cases: list[dict], results: list[dict], failures: list[dict], test_dir: Path) -> None:
     """Automation status, actual result, execution status and evidence of every test case (after the tests ran)."""
-    from ..excel import automation_status, case_hits, case_result
+    from ..excel import automation_status, case_hits, case_observations, case_result
     by_case = {f.get("tc_id"): f for f in failures if f.get("tc_id")}
     for c in cases:
         status, detail = case_result(c, results)
@@ -567,7 +567,10 @@ def fill_case_results(cases: list[dict], results: list[dict], failures: list[dic
             c["actual_result"] = "Skipped: " + (hits[0].get("error") or "")[:200]
         else:
             c["actual_result"] = status
-        c["evidence"] = [x for r in hits for x in (r.get("screenshot"), r.get("trace")) if x][:10]
+        ob = case_observations(c, results)
+        c["evidence"] = ob["evidence"][:20]
+        c["observed"], c["verification"] = ob["observed"], ob["verification"]
+        c["safety_enforcement"], c["limitations"] = ob["safety"], ob["limitations"]
         if status == "Skipped" and not c.get("skip_reason"):
             c["skip_reason"] = c["actual_result"]
         f = by_case.get(c.get("tc_id"))
@@ -579,6 +582,75 @@ def fill_case_results(cases: list[dict], results: list[dict], failures: list[dic
         plan = read_plan(Path(test_dir).parent)
         if plan.get("requires"):
             classify(cases, plan)
+            for c in cases:  # (a case P4 blocked behind a failed prerequisite: nothing about it was verified)
+                if c.get("execution_status") == "Blocked" and "prerequisite" in str(c.get("actual_result") or ""):
+                    c["verification"] = "not verified"
+                    c.setdefault("limitations", []).append({"kind": "not executed",
+                                                            "text": str(c["actual_result"])[:400]})
+
+
+def case_details_html(cases: list[dict]) -> str:
+    """C3: every test case from test_cases.json with what it expected and what its tests observed - safety
+    enforcement (a protected action the tool refused to do) kept apart from functional verification."""
+    def ul(items, cls=""):
+        return (f"<ul class='{cls}' style='margin:2px 0 0 16px;font-size:12px'>"
+                + "".join(f"<li>{_e(x)}</li>" for x in items) + "</ul>") if items else ""
+
+    def ev(c):
+        out = []
+        for x in c.get("evidence") or []:
+            x = str(x)
+            label, _, name = x.rpartition(": ") if ": " in x else ("", "", x)
+            if label:  # (a step's own evidence: 'before: test_x_before.png' in this run's screenshots)
+                href = "failure_screenshots/" + Path(name).name
+            else:
+                href, label = x, "trace" if x.endswith(".zip") else "screenshot" if x.endswith((".png", ".jpg")) else "file"
+            out.append(f'<a href="{_e(href)}" target="_blank">{_e(label)}</a>')
+        return " ".join(out) or "<span class='muted'>none</span>"
+
+    def limits(c):
+        return ul([f"{x.get('kind')}: {x.get('text')}" for x in c.get("limitations") or []])
+
+    def row(c, safety=False):
+        status = c.get("execution_status") or "Pending"
+        cls = {"Passed": "ok", "Failed": "bad", "Flaky": "bad"}.get(status, "")
+        cells = (f"<td><b>{_e(c.get('tc_id') or c.get('id'))}</b><br>{_e(c.get('title'))}"
+                 f"<br><span class='muted'>{_e(c.get('page'))}</span></td>"
+                 f"<td class='{cls}'>{_e(status)}<br><span class='muted'>{_e(c.get('verification', ''))}</span></td>")
+        if safety:
+            return (f"<tr>{cells}<td>{ul(c.get('safety_enforcement') or [c.get('actual_result') or ''])}</td>"
+                    f"<td>{_e(c.get('expected', ''))}</td><td>{limits(c)}</td></tr>")
+        return (f"<tr>{cells}<td>{_e(c.get('expected', ''))}</td><td>{_e(c.get('actual_result', ''))}"
+                f"{ul(c.get('observed') or [])}</td><td>{ul(c.get('safety_enforcement') or [])}{limits(c)}"
+                f"{('<br>Failure: ' + _e(c['failure_category'])) if c.get('failure_category') else ''}</td>"
+                f"<td>{ev(c)}</td></tr>")
+
+    safety = [c for c in cases if c.get("verification") == "safety enforcement"]
+    functional = [c for c in cases if c.get("verification") != "safety enforcement"]
+    order = {"functional: failed": 0, "functional: partially verified": 1, "not verified": 2,
+             "functional: verified": 3}
+    functional.sort(key=lambda c: order.get(c.get("verification"), 2))
+    counts = {}
+    for c in cases:
+        counts[c.get("verification") or "pending"] = counts.get(c.get("verification") or "pending", 0) + 1
+    kinds = {}
+    for c in cases:
+        for x in c.get("limitations") or []:
+            kinds[x.get("kind")] = kinds.get(x.get("kind"), 0) + 1
+    summary = " · ".join(f"{n} {_e(k)}" for k, n in sorted(counts.items()))
+    lim = " · ".join(f"{n} {_e(k)}" for k, n in sorted(kinds.items()))
+    return (f"<h2>Test cases - expected and observed</h2><div class='box'><p>{summary or 'No test cases.'}</p>"
+            + (f"<p class='muted'>Limitations recorded: {lim}</p>" if lim else "")
+            + "<p class='muted'>Functional verification says what the tests checked on the application. Safety "
+              "enforcement is listed apart: a protected action (pay, order, delete...) the tool refused to do "
+              "proves only that the safeguard worked, nothing about the feature.</p>"
+            + "<h4>Functional verification</h4><details open><summary>" + f"{len(functional)} test case(s)</summary>"
+            + _table(["Test case", "Status", "Expected", "Actual / observed", "Notes and limitations", "Evidence"],
+                     "".join(row(c) for c in functional), "No test cases.") + "</details>"
+            + f"<h4>Safety enforcement ({len(safety)})</h4>"
+            + _table(["Test case", "Status", "What was stopped", "Expected (not verified)", "Limitations"],
+                     "".join(row(c, True) for c in safety), "No protected action was stopped in this run.")
+            + "</div>")
 
 
 def _write_run_text(run_dir: Path, name: str, text: str) -> None:
@@ -1623,6 +1695,7 @@ This report never claims the entire site was tested.</p>
 <details><summary>AI cost of this run</summary>{cost_html}</details>
 <details><summary>Bug reports - suspected website bugs ({len(bugs)})</summary>{bug_html or '<p class="muted">No confirmed bug report in the available evidence. Review provisional and untriaged results separately.</p>'}</details>
 <details><summary>All findings ({len(failures)})</summary>{_table(["Severity", "Type", "Page", "What went wrong"], finding_rows, "No findings.")}</details>
+{case_details_html(cases)}
 <details><summary>All test results ({len(results)})</summary>{_table(["", "Script", "Test", "Result", "Checks", "Time", "Evidence"], result_rows, "No tests ran.")}</details>
 <details><summary>Agent log</summary><ol>{log_items}</ol></details>
 

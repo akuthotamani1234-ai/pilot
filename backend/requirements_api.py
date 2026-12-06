@@ -628,7 +628,7 @@ def _launch_for(launch: dict, case_ids: list[str]) -> int:
         auth_mode="existing" if t.test_username and t.test_password else "auto",
         page_timeout_s=t.page_timeout_s, requirement_tests=tests,
         requirements_only=strategy == "requirements", objective_focus=strategy == "requirements", fresh=False,
-        options=t.options or None)  # (C2: the opt-in checks, gated again by the web run)
+        options=getattr(t, "options", None) or None)  # (C2: the opt-in checks, gated again by the web run)
     if strategy == "requirements" and t.authorized and req.environment == "staging":
         req._approved_logout_cases = {c["tc"] for c in tests if c.get("logout_required")}
     req._validated_cases_only = strategy == "requirements" and bool(tests) and all(
@@ -683,7 +683,7 @@ def _launch_api(t, tests: list[dict], case_ids: list[str], explore: bool = False
     explore (autonomous / hybrid): also every documented GET that needs no unknown input (api_testing.smoke_tests:
     status + response schema; read-only)."""
     from . import api_testing, llm, run_options, server
-    chosen, problems = run_options.validate("api", t.options)  # (refused before anything starts)
+    chosen, problems = run_options.validate("api", getattr(t, "options", None) or {})  # (refused before anything starts)
     if problems:
         raise HTTPException(400, "Advanced checks: " + "; ".join(problems))
     opt_env = run_options.env_for(chosen)
@@ -811,7 +811,7 @@ def _launch_ios(t, tests: list[dict], case_ids: list[str], strategy: str = "requ
         status, driver = "done", None
         say = job["lines"].append
         from .config import settings as _settings
-        if _settings.ios_network_check or t.options.get("ios_network_check") is True:  # (C11: what an iOS run can do about the network - said, never forced)
+        if _settings.ios_network_check or (getattr(t, "options", None) or {}).get("ios_network_check") is True:  # (C11: what an iOS run can do about the network - said, never forced)
             support = ios.network_support(cfg)
             (run_dir / "ios_network.json").write_text(json.dumps(support, indent=1), encoding="utf-8")
             say(f"[ios] network interruption checks: {support['status']} on {support['target']} - "
@@ -904,7 +904,7 @@ def _launch_android(t, tests: list[dict], authorization, x_qa_token, only: bool 
               llm_provider=t.llm_provider or None, llm_model=t.llm_model or None, llm_budget_usd=t.llm_budget_usd, api_key=t.api_key,
               test_username=t.test_username, test_password=t.test_password,
               account_mode="existing" if has_account else "legacy",
-              run_options=json.dumps(t.options or {}),
+              run_options=json.dumps(getattr(t, "options", None) or {}),
               authorization=authorization, x_qa_token=x_qa_token)
     kw = {k: v for k, v in kw.items() if type(v).__name__ not in ("PydanticUndefinedType",)}
     result = asyncio.run(server.start_mobile_run(**kw))
