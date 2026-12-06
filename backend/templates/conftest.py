@@ -1089,6 +1089,10 @@ def _qa_order_settings() -> dict:
         kinds = json.loads(os.environ.get("QA_SANDBOX_CARD_KINDS") or "{}") if paying else {}
     except ValueError:
         kinds = {}
+    try:  # (R8: the owner's declared promotion rules - a dict, else nothing; never guessed)
+        promo = json.loads(os.environ.get("QA_PROMO_RULES") or "{}")
+    except ValueError:
+        promo = {}
     user = os.environ.get("TEST_USERNAME") or ""
     return {"mode": CHECKOUT_FLOW, "cards": sorted(SANDBOX_CARDS) if paying else [], "card_kinds": kinds,
             "coupon": os.environ.get("QA_TEST_COUPON") or "", "tax_rate": os.environ.get("QA_TAX_RATE") or "",
@@ -1100,16 +1104,7 @@ def _qa_order_settings() -> dict:
             # (R4 / R5: a test order for the stock after an order / a cash-on-delivery order - only where allowed)
             "stock_order": paying and os.environ.get("QA_STOCK_ORDER") == "1",
             "cod_orders": paying and os.environ.get("QA_COD_ORDERS") == "1",
-            "promo_rules": _qa_promo_rules()}
-
-
-def _qa_promo_rules() -> dict:
-    """The owner's declared promotion rules (R8): a dict, else nothing - never guessed."""
-    try:
-        rules = json.loads(os.environ.get("QA_PROMO_RULES") or "{}")
-    except ValueError:
-        return {}
-    return rules if isinstance(rules, dict) else {}
+            "promo_rules": promo if isinstance(promo, dict) else {}}
 
 
 pytest.qa_order_settings = _qa_order_settings
