@@ -79,7 +79,9 @@ class ApiTest(BaseModel):
     expect_webhook: dict | None = None  # {"event": name, "within_ms": 5000, "checks": [Check...], "signed": bool}
     # R9: which credential is sent: the run's ("" - or none when auth is False), a deliberately INVALID one, or the
     # run's LIMITED account (a role that may not do this: the API must answer 403)
-    credential: Literal["", "invalid", "limited"] = ""
+    credential: Literal["", "invalid", "limited", "expired", "role"] = ""
+    # C10: with credential "role", the declared role whose token is sent (API_ROLE_TOKENS)
+    role: str = Field(default="", max_length=40)
 
 
 # ---------------------------------------------------------------- the specification
@@ -171,7 +173,7 @@ def smoke_tests(ops: list[dict]) -> list[ApiTest]:
     for op in ops:
         if op["method"] != "GET":
             continue
-        query, path, unknown = {}, op["path"], False
+        query, headers, path, unknown = {}, {}, op["path"], False
         for p in op["params"]:
             if not p["required"]:
                 continue
@@ -183,11 +185,13 @@ def smoke_tests(ops: list[dict]) -> list[ApiTest]:
                 path = path.replace("{" + p["name"] + "}", str(value))
             elif p["in"] == "query":
                 query[p["name"]] = value
+            elif p["in"] == "header" and p["name"]:  # (C10: a required request header is sent with its example)
+                headers[str(p["name"])] = str(value)
         if unknown or "{" in path:  # (a path parameter with no known value - declared or not - is not guessed)
             continue
         ok = sorted(int(c) for c in op["responses"] if c.isdigit() and 200 <= int(c) < 300) or [200]
         out.append(ApiTest(name=f"{op['method']} {op['path']} answers as documented", method="GET", path=path,
-                           query=query, expect_status=ok))
+                           query=query, headers=headers, expect_status=ok))
     return out
 
 
@@ -204,7 +208,8 @@ def _item_schema(op: dict) -> dict:
 
 
 def explore_tests(ops: list[dict], allow: set[str] | None = None, authed: bool = False, auth_matrix: bool = False,
-                  limited: bool = False) -> list[ApiTest]:
+                  limited: bool = False, expired: bool = False, role_access: dict | None = None,
+                  cross_account: list | None = None) -> list[ApiTest]:
     """Autonomous API tests from the specification alone - each kind only where the document says what must
     happen (nothing is guessed):
       schema         each GET without unknown input -> its documented status and response schema (smoke_tests)
@@ -221,6 +226,17 @@ def explore_tests(ops: list[dict], allow: set[str] | None = None, authed: bool =
       auth_matrix    (R9, opt-in) EVERY secured operation that documents 401 / 403 and can be sent without guessing:
                      no credential and a deliberately invalid one -> 401 / 403; with `limited` (a second account of a
                      lower role) an operation that documents 403 -> 403. Writes only for methods this run allows.
+                     C10: with `expired` (an expired token the user supplied, API_EXPIRED_TOKEN) -> 401.
+      headers_in     (C10) a required request header the document declares (with its example), left out -> a
+                     documented 4xx; the positive tests send it
+      negotiation    (C10) an operation that documents 406: an Accept it cannot produce -> 406; a write that documents
+                     415 (only methods this run allows): a body sent as text/plain -> 415
+      roles          (C10) API_ROLE_ACCESS: per declared role, the operations it may use (-> documented 2xx) and the
+                     ones it may not (-> 403), each with that role's own token (API_ROLE_TOKENS)
+      cross_account  (C10) API_CROSS_ACCOUNT: a resource the run's account owns, asked for by ANOTHER declared account
+                     -> refused (a documented 403 / 404, never 2xx); the owner still gets it
+      error schemas  (C10) every negative / auth answer is checked against the error schema the document gives for
+                     that status
     A 5xx is always a failure; an invalid input answered 2xx is a 'Validation defect'."""
     allow = {m.upper() for m in (allow or set())}
     out = []
@@ -276,10 +292,14 @@ def explore_tests(ops: list[dict], allow: set[str] | None = None, authed: bool =
                                        kind="boundary"))
         denied = [c for c in _documented(op, 400, 500) if c in (401, 403)]
         if authed and op.get("secured") and denied and op["method"] == "GET" and not path_params:
+            req = _sendable(op, allow) or {}  # (C10: with its required headers - only the credential differs)
             out.append(ApiTest(name=f"GET {op['path']} refuses a request without credentials", path=op["path"],
+                               query=req.get("query") or {}, headers=req.get("headers") or {},
                                auth=False, expect_status=denied, schema_check=False, kind="auth"))
         if authed and auth_matrix and op.get("secured") and denied:
-            out += _auth_matrix(op, denied, allow, limited)
+            out += _auth_matrix(op, denied, allow, limited, expired)
+        out += _required_header_tests(op, allow, bad)
+        out += _negotiation_tests(op, allow)
         body = op.get("body") or {}
         key = next((p["name"] for p in op["params"] if p["in"] == "header"
                     and re.fullmatch(r"(x-)?idempotency[-_]?key", p["name"] or "", re.I)), "")
@@ -302,10 +322,185 @@ def explore_tests(ops: list[dict], allow: set[str] | None = None, authed: bool =
             out.append(ApiTest(name=f"{op['method']} {op['path']} refuses a body without its required fields "
                                     f"({', '.join(body['required'][:4])})", method=op["method"], path=op["path"],
                                body={}, expect_status=bad, schema_check=False, kind="validation"))
+    if authed:
+        out += role_tests(ops, role_access or {}, allow)
+        out += cross_account_tests(ops, cross_account or [], allow)
     return out
 
 
-def _auth_matrix(op: dict, denied: list[int], allow: set[str], limited: bool) -> list[ApiTest]:
+def parse_role_access(text: str) -> dict:
+    """API_ROLE_ACCESS -> {role: {"allow": [..], "deny": [..]}}; ValueError on anything else (never half-read)."""
+    if not str(text or "").strip():
+        return {}
+    data = json.loads(text)
+    if not isinstance(data, dict):
+        raise ValueError("API_ROLE_ACCESS must be a JSON object: {\"role\": {\"allow\": [...], \"deny\": [...]}}")
+    out = {}
+    for role, rules in list(data.items())[:10]:
+        if not re.fullmatch(r"[A-Za-z0-9_.-]{1,40}", str(role)) or not isinstance(rules, dict) \
+                or set(rules) - {"allow", "deny"}:
+            raise ValueError(f"API_ROLE_ACCESS: role '{str(role)[:40]}' needs a name of letters / digits and only "
+                             "'allow' / 'deny' lists")
+        for key in ("allow", "deny"):
+            if not isinstance(rules.get(key, []), list) or not all(isinstance(x, str) for x in rules.get(key, [])):
+                raise ValueError(f"API_ROLE_ACCESS: '{role}.{key}' must be a list of operations ('GET /items')")
+        out[str(role)] = {"allow": rules.get("allow", [])[:40], "deny": rules.get("deny", [])[:40]}
+    return out
+
+
+def parse_role_tokens(text: str) -> dict[str, dict]:
+    """API_ROLE_TOKENS (a secret) -> {role: {"type": "bearer", "token": ..}}. The error never repeats a value."""
+    if not str(text or "").strip():
+        return {}
+    try:
+        data = json.loads(text)
+    except ValueError:
+        raise ValueError("API_ROLE_TOKENS is not valid JSON ({\"role\": \"token\"})") from None
+    if not isinstance(data, dict) or not all(isinstance(k, str) and isinstance(v, str) and v for k, v in data.items()):
+        raise ValueError("API_ROLE_TOKENS must be a JSON object of role names and tokens")
+    return {k[:40]: {"type": "bearer", "token": v} for k, v in list(data.items())[:10]}
+
+
+def parse_cross_account(text: str) -> list[dict]:
+    """API_CROSS_ACCOUNT -> [{"operation", "path_params", "other"}]; ValueError on anything else."""
+    if not str(text or "").strip():
+        return []
+    data = json.loads(text)
+    if not isinstance(data, list) or not all(isinstance(x, dict) and isinstance(x.get("operation"), str)
+                                             and isinstance(x.get("path_params", {}), dict) for x in data):
+        raise ValueError("API_CROSS_ACCOUNT must be a JSON list of {\"operation\": \"GET /orders/{id}\", "
+                         "\"path_params\": {...}, \"other\": \"limited\" or a role}")
+    return [{"operation": x["operation"], "path_params": x.get("path_params") or {},
+             "other": str(x.get("other") or "limited")} for x in data[:20]]
+
+
+ERROR_KINDS = ("negative", "boundary", "auth", "validation", "headers_in", "negotiation", "roles", "cross_account")
+UNSENT_HEADERS = {"authorization", "accept", "content-type", "cookie", "content-length", "host"}
+
+
+def _sendable(op: dict, allow: set[str]) -> dict | None:
+    """The request of one documented operation filled ONLY from the document's examples (path values, required query
+    values and headers, a body example for a write) - None when something would have to be guessed or the method is
+    not allowed in this run."""
+    method = op["method"]
+    if method not in SAFE_METHODS and method not in allow:
+        return None
+    path_params, query, headers = {}, {}, {}
+    for p in op["params"]:
+        if p["in"] == "path" or p.get("required"):
+            value = p.get("example")
+            if value is None:
+                value = (p["schema"].get("enum") or [None])[0]
+            if value is None:
+                value = p["schema"].get("default")
+            if value is None:
+                return None
+            if p["in"] == "path":
+                path_params[p["name"]] = value
+            elif p["in"] == "query":
+                query[p["name"]] = value
+            elif p["in"] == "header" and str(p["name"]).lower() not in UNSENT_HEADERS:
+                headers[str(p["name"])] = str(value)
+    body = op.get("body") or {}
+    example = body.get("example") if isinstance(body, dict) else None
+    if method in WRITE_METHODS and not isinstance(example, dict):
+        return None
+    return {"method": method, "path": op["path"], "path_params": path_params, "query": query, "headers": headers,
+            "body": example if method in WRITE_METHODS else None}
+
+
+def _required_header_tests(op: dict, allow: set[str], bad: list[int]) -> list[ApiTest]:
+    """C10: each required request header the document declares, left out -> one of the documented 4xx."""
+    req = _sendable(op, allow)
+    if not req or not bad or not req["headers"]:
+        return []
+    out = []
+    for name in list(req["headers"])[:5]:
+        headers = {k: v for k, v in req["headers"].items() if k != name}
+        out.append(ApiTest(name=f"{op['method']} {op['path']} refuses a request without its required {name} header",
+                           **dict(req, headers=headers), expect_status=bad, schema_check=False, kind="headers_in"))
+    return out
+
+
+def _negotiation_tests(op: dict, allow: set[str]) -> list[ApiTest]:
+    """C10: content negotiation only where the document says what happens - 406 for an Accept the operation cannot
+    produce, 415 for a body in a media type it does not take (writes only for methods this run allows)."""
+    codes = _documented(op, 400, 500)
+    req = _sendable(op, allow)
+    if not req:
+        return []
+    out = []
+    if 406 in codes:
+        out.append(ApiTest(name=f"{op['method']} {op['path']} answers 406 to an Accept it cannot produce",
+                           **dict(req, headers={**req["headers"], "Accept": "application/x-qa-unsupported"}),
+                           expect_status=[406], schema_check=False, kind="negotiation"))
+    if 415 in codes and op["method"] in WRITE_METHODS:
+        out.append(ApiTest(name=f"{op['method']} {op['path']} answers 415 to a body sent as text/plain",
+                           **dict(req, headers={**req["headers"], "Content-Type": "text/plain"}),
+                           expect_status=[415], schema_check=False, kind="negotiation"))
+    return out
+
+
+def _operation(ops: list[dict], ref: str) -> dict | None:
+    """'GET /items/{id}' (or an operationId) -> the documented operation."""
+    ref = " ".join(str(ref or "").split())
+    for op in ops:
+        if ref == op["id"] or ref.upper() == f"{op['method']} {op['path']}".upper():
+            return op
+    return None
+
+
+def role_tests(ops: list[dict], access: dict, allow: set[str]) -> list[ApiTest]:
+    """C10: declared role access (API_ROLE_ACCESS = {"viewer": {"allow": ["GET /items"], "deny": ["POST /items"]}}):
+    each role's token on the operations it may use -> a documented 2xx, on the ones it may not -> 403. Only operations
+    the document has and that can be sent without guessing; nothing about a role is assumed."""
+    out = []
+    for role, rules in (access or {}).items():
+        if not isinstance(rules, dict):
+            continue
+        for want, refs in (("allow", rules.get("allow") or []), ("deny", rules.get("deny") or [])):
+            for ref in list(refs)[:40]:
+                op = _operation(ops, ref)
+                req = _sendable(op, allow) if op else None
+                if not req:
+                    continue
+                ok = _documented(op, 200, 300) or [200]
+                expect = ok if want == "allow" else [403]
+                verb = "may use" if want == "allow" else "is refused (403)"
+                out.append(ApiTest(name=f"role {role} {verb}: {op['method']} {op['path']}", **req, credential="role",
+                                   role=str(role)[:40], expect_status=expect, schema_check=want == "allow",
+                                   kind="roles"))
+    return out
+
+
+def cross_account_tests(ops: list[dict], declared: list, allow: set[str]) -> list[ApiTest]:
+    """C10: API_CROSS_ACCOUNT = [{"operation": "GET /orders/{id}", "path_params": {"id": 17}, "other": "limited" or
+    a role name}]: the resource belongs to the run's account (it gets it: a documented 2xx), and the other account
+    must be refused - a documented 403 / 404 (both when neither is documented), never the owner's data."""
+    out = []
+    for item in (declared or [])[:20]:
+        if not isinstance(item, dict):
+            continue
+        op = _operation(ops, item.get("operation") or "")
+        if not op:
+            continue
+        op = dict(op, params=[dict(p, example=(item.get("path_params") or {}).get(p["name"], p.get("example")))
+                              for p in op["params"]])
+        req = _sendable(op, allow)
+        if not req or op["method"] not in SAFE_METHODS:  # (only reads: another account never changes the owner's data)
+            continue
+        other = str(item.get("other") or "limited")[:40]
+        refused = [c for c in _documented(op, 400, 500) if c in (403, 404)] or [403, 404]
+        name = f"{op['method']} {req['path']} {json.dumps(req['path_params'])[:60]}"
+        out.append(ApiTest(name=f"the owner gets {name}", **req, expect_status=_documented(op, 200, 300) or [200],
+                           kind="cross_account"))
+        out.append(ApiTest(name=f"another account ({other}) is refused {name}", **req,
+                           credential="limited" if other == "limited" else "role", role="" if other == "limited"
+                           else other, expect_status=refused, schema_check=False, kind="cross_account"))
+    return out
+
+
+def _auth_matrix(op: dict, denied: list[int], allow: set[str], limited: bool, expired: bool = False) -> list[ApiTest]:
     """R9: the 401 / 403 checks of one secured operation - only with values the document gives (never guessed)."""
     path_params = [p for p in op["params"] if p["in"] == "path"]
     if any(p.get("example") is None for p in path_params):
@@ -319,12 +514,18 @@ def _auth_matrix(op: dict, denied: list[int], allow: set[str], limited: bool) ->
         return []
     base = {"method": method, "path": op["path"], "path_params": {p["name"]: p["example"] for p in path_params},
             "body": example if method in WRITE_METHODS else None, "schema_check": False, "kind": "auth"}
+    req = _sendable(op, allow)
+    if req:  # (C10: the required query values and request headers too - only the credential differs)
+        base.update(query=req["query"], headers=req["headers"])
     out = []
     if method != "GET" or path_params:  # (a GET without path values already has its no-credential check)
         out.append(ApiTest(name=f"{method} {op['path']} refuses a request without credentials", auth=False,
                            expect_status=denied, **base))
     out.append(ApiTest(name=f"{method} {op['path']} refuses an invalid credential", credential="invalid",
                        expect_status=[c for c in denied if c == 401] or denied, **base))
+    if expired and 401 in denied:  # (C10: an expired token the user supplied - never made up)
+        out.append(ApiTest(name=f"{method} {op['path']} refuses an expired credential (401)", credential="expired",
+                           expect_status=[401], **base))
     if limited and 403 in denied and method in SAFE_METHODS:
         out.append(ApiTest(name=f"{method} {op['path']} refuses the limited account (403)", credential="limited",
                            expect_status=[403], **base))
@@ -525,7 +726,8 @@ def _webhook_checks(want: dict, webhook, since: float, res: dict, secrets: list,
 def run(base: str, tests: list[ApiTest], *, auth: dict | None = None, allow: set[str] | None = None,
         ops: list[dict] | None = None, client=None, allow_local: bool = False, webhook=None,
         webhook_secret: str = "", webhook_signature: str = "X-Signature", payloads: dict | None = None,
-        limited_auth: dict | None = None) -> list[dict]:
+        limited_auth: dict | None = None, expired_auth: dict | None = None,
+        role_auths: dict[str, dict] | None = None) -> list[dict]:
     """Execute the tests in order (later ones may use values saved by earlier ones). auth: {"type": "bearer" |
     "basic" | "header", "token" / "username"+"password" / "name"+"value"}. allow: the methods beyond GET / HEAD /
     OPTIONS this run may send (e.g. {"POST", "PUT"}; DELETE only when named)."""
@@ -539,7 +741,9 @@ def run(base: str, tests: list[ApiTest], *, auth: dict | None = None, allow: set
             check_target(base)
     except UrlError as error:
         return [{"name": t.name, "case": t.case, "status": "Blocked", "reason": f"Blocked: {error}"} for t in tests]
-    secrets = [str(v) for a in (auth, limited_auth) for k, v in (a or {}).items() if k != "type" and v and len(str(v)) > 3]
+    role_auths = role_auths or {}
+    secrets = [str(v) for a in (auth, limited_auth, expired_auth, *role_auths.values()) for k, v in (a or {}).items()
+               if k != "type" and v and len(str(v)) > 3]
     if webhook_secret:
         secrets.append(webhook_secret)
     outcome: dict[str, str] = {}  # test name -> its status (for depends_on)
@@ -596,6 +800,20 @@ def run(base: str, tests: list[ApiTest], *, auth: dict | None = None, allow: set
                     results.append(res)
                     continue
                 sent = limited_auth
+            elif t.credential == "expired":
+                if not expired_auth:
+                    res.update(status="Blocked", reason="Blocked: it needs an expired token you supply "
+                                                        "(API_EXPIRED_TOKEN) - one is never made up")
+                    results.append(res)
+                    continue
+                sent = expired_auth
+            elif t.credential == "role":
+                if t.role not in role_auths:
+                    res.update(status="Blocked", reason=f"Blocked: no token was given for the role '{t.role}' "
+                                                        "(API_ROLE_TOKENS)")
+                    results.append(res)
+                    continue
+                sent = role_auths[t.role]
             elif t.credential == "invalid" and auth:  # (the run's kind of credential, with a value no API issued)
                 sent = {**auth, "token": "qa-invalid-credential-0000", "value": "qa-invalid-credential-0000",
                         "password": "qa-invalid-password-0000"}
@@ -650,6 +868,15 @@ def run(base: str, tests: list[ApiTest], *, auth: dict | None = None, allow: set
                 res["checks"].append({"check": "answer matches the documented schema", "ok": not problems,
                                       "found": "; ".join(problems[:5]) or "as documented"})
                 failed += problems[:3]
+            elif t.kind in ERROR_KINDS and op and r.status_code >= 400 and op["responses"].get(str(r.status_code)):
+                # (C10: an error answer is part of the contract - the error schema documented for that status)
+                schema = op["responses"][str(r.status_code)]
+                problems = schema_problems(data, schema) if data is not None else \
+                    [f"the {r.status_code} answer is not JSON (the document gives its error schema)"]
+                res["checks"].append({"check": f"the {r.status_code} error answer matches the documented error schema",
+                                      "ok": not problems, "found": "; ".join(problems[:5]) or "as documented",
+                                      "kind": "error_schema"})
+                failed += [f"error answer: {x}" for x in problems[:3]]
             for c in t.checks:
                 if c.header:
                     ok, found = run_header_check(r.headers, c)
@@ -699,10 +926,12 @@ def run(base: str, tests: list[ApiTest], *, auth: dict | None = None, allow: set
             # unless the documented schema check already found the API wrong; such a test needs review
             only_paths = failed and all("is missing" in f for f in failed if not f.startswith(("status ", "took ")))\
                 and not any(f.startswith(("status ", "took ", "$")) for f in failed)
-            accepted_bad = t.kind in ("negative", "boundary", "auth", "validation") and 200 <= r.status_code < 300
+            accepted_bad = t.kind in ERROR_KINDS and r.status_code not in t.expect_status and 200 <= r.status_code < 300
             outcome[t.name] = "Failed" if failed else "Passed"
             res.update(status="Failed" if failed else "Passed", reason="; ".join(failed)[:600],
                        category=("Test mistake" if only_paths else
+                                 "Authorization defect (access that must be refused was granted)"
+                                 if accepted_bad and t.kind in ("auth", "roles", "cross_account") else
                                  "Validation defect (invalid input accepted)" if accepted_bad else
                                  "API assertion failure") if failed else "")
             results.append(res)

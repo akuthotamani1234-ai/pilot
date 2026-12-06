@@ -684,13 +684,23 @@ def visual_html(vis: dict | None) -> str:
         return ""
     c = vis.get("counts") or {}
     head = "<h2>Visual check - the look compared with the approved look</h2>"
+    blocked = "".join(f"<li><b>{_e(x.get('configuration'))}</b>: {_e(x.get('reason'))}</li>"
+                      for x in vis.get("not_verified") or [])
+    blocked = (f"<p><b>Not verified</b> (this look was not compared - never counted as the same):</p><ul>{blocked}</ul>"
+               if blocked else "")
     if vis.get("first_run"):
         return (head + f"<p class='muted'>The look of {c.get('new', 0)} page(s), at desktop and phone width, was saved "
-                "as the approved look. The next run compares with it.</p>")
+                "as the approved look. The next run compares with it.</p>" + blocked)
     rows = ""
-    for p in [p for p in vis.get("pages", []) if p["status"] in ("changed", "approved")][:30]:
+    for p in [p for p in vis.get("pages", []) if p["status"] == "new_config"][:30]:
+        rows += (f"<tr><td><b>{_e(p.get('title') or p['url'])}</b><br><span class='url'>{_e(p['key'])}</span>"
+                 "<br><span class='pill warn'>new configuration</span></td><td>-</td><td>A new rendering configuration "
+                 f"of a page approved as {_e(', '.join(p.get('approved_in') or []))}: its look waits for a person's "
+                 "approval (it is not kept automatically).</td><td></td></tr>")
+    for p in [p for p in vis.get("pages", []) if p["status"] in ("changed", "approved", "config_changed")][:30]:
         for w, r in (p.get("widths") or {}).items():
-            if not r.get("changes"):
+            differ = (p.get("config_changed") or {}).get(w) or []
+            if not r.get("changes") and not differ:
                 continue
             pics = "".join(f'<div class="vpic">{_img(r.get(k), "vshot")}<span class="muted">{label}</span></div>'
                            for k, label in (("approved_shot", "approved"), ("shot", "now"), ("diff_shot", "changed (red)"))
@@ -699,13 +709,20 @@ def visual_html(vis: dict | None) -> str:
             share = (f"<span class='muted'>{r['percent']}% of the picture changed</span>"
                      if r.get("percent") is not None else "")
             approved = "<br><span class='pill ok'>approved</span>" if p["status"] == "approved" else ""
+            if differ:
+                what += ("<li><b>Rendered in a different configuration than the approved look</b> ("
+                         + _e("; ".join(differ)) + "): a person approves it - never compared as the same</li>")
             rows += (f"<tr><td><b>{_e(p.get('title') or p['url'])}</b><br><span class='url'>{_e(p['key'])}</span>"
                      f"{approved}</td><td>{_e(w)}</td><td><ul>{what}</ul>{share}</td>"
                      f"<td><div class='vpics'>{pics}</div></td></tr>")
     return (head + f"<div class='box'><p>{c.get('compared', 0)} page(s) compared · <b>{c.get('changed', 0)} changed</b> "
             f"(to review) · {c.get('same', 0)} the same · {c.get('new', 0)} new (their look was saved)"
-            + (f" · {c['approved']} approved" if c.get("approved") else "") + "</p>"
-            "<p class='muted'>A change is shown for a person to judge - a redesign is not a bug. Carousels, ads and "
+            + (f" · {c['approved']} approved" if c.get("approved") else "")
+            + (f" · <b>{c['config_changed']} in a different rendering configuration</b> (to review)"
+               if c.get("config_changed") else "")
+            + (f" · <b>{c['new_config']} new configuration(s)</b> (to approve)" if c.get("new_config") else "")
+            + "</p>" + blocked
+            + "<p class='muted'>A change is shown for a person to judge - a redesign is not a bug. Carousels, ads and "
             "cookie banners are left out, and numbers count as one value. Approve the new look in the app (the report "
             "of this run: 'Approve the new look') or with <code>main.py --approve-visual &lt;run&gt;</code>.</p>"
             + _table(["Page", "Width", "What changed", "Approved · now · changed"], rows, "No page changed its look.")

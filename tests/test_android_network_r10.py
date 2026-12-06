@@ -82,7 +82,8 @@ def test_cutting_and_restoring_the_network(tmp_path, app, finding, passed):
     c.run_network()
     found = [f["finding"] for f in session.findings]
     assert (found == []) if finding is None else (finding in found), found
-    assert [t["check"] for t in session.tried if t["outcome"] == "passed"] == passed
+    c11 = ["The network went away while the app was starting", "The session is kept after the network came back"]
+    assert [t["check"] for t in session.tried if t["outcome"] == "passed"] == c11 + passed
     assert phone.net == {"wifi": True, "data": True}  # (put back)
     assert {"svc wifi disable", "svc data disable", "svc wifi enable", "svc data enable"} <= set(phone.calls)
     if app == "crash":

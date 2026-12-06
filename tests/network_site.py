@@ -3,6 +3,8 @@
   /good  waits as long as it takes, shows "Could not load the items - try again" on an error, keeps its page
   /bad   planted defects: gives up after 500 ms and wipes the page (content lost on a slow network); no error handling
          (an uncaught error when the request fails); its 300 ms poll wipes the page when the network is gone
+  /aware /good that says 'You are offline' while offline and takes it away when the network is back (C11)
+  /stale planted: says 'You are offline' and still says it after the network came back (C11)
 """
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -29,13 +31,23 @@ fetch('/api/items', {signal: ctl.signal}).then(r => r.json()).then(items => {
 setInterval(() => { if (!navigator.onLine) document.body.innerHTML = ''; }, 300);  // wipes the page when offline
 </script></body></html>"""
 
+# C11: a page that says it is offline - /aware takes the message away when the network comes back, /stale never does
+OFFLINE_BANNER = """<script>
+window.addEventListener('offline', () => { document.getElementById('msg').textContent = 'You are offline'; });
+window.addEventListener('online', () => { if (!location.pathname.startsWith('/stale'))
+  document.getElementById('msg').textContent = ''; });
+</script></body>"""
+
 
 class _H(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path.startswith("/api/items"):
             body, kind = b'["Red mug", "Blue mug", "Green mug"]', "application/json"
         else:
-            body, kind = (BAD if self.path.startswith("/bad") else GOOD).encode(), "text/html; charset=utf-8"
+            page = BAD if self.path.startswith("/bad") else GOOD
+            if self.path.startswith(("/aware", "/stale")):
+                page = GOOD.replace("</body>", OFFLINE_BANNER)
+            body, kind = page.encode(), "text/html; charset=utf-8"
         self.send_response(200)
         self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(body)))

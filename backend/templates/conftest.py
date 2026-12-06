@@ -1081,6 +1081,26 @@ def _qa_own_order(order_id: str) -> None:
 pytest.qa_own_order = _qa_own_order
 
 
+def _qa_evidence_shot(page, label: str) -> None:
+    """C4: a screenshot a generated test keeps as the evidence of a step ('before' / 'after' a drag): saved in this
+    run's screenshot folder (never through a link), named after the test, and listed in its result ('[qa-evidence]')."""
+    try:
+        if _output_is_linked(SHOT_DIR):
+            return
+        SHOT_DIR.mkdir(parents=True, exist_ok=True)
+        test = (os.environ.get("PYTEST_CURRENT_TEST") or "test").split(" ")[0].split("::")[-1]
+        path = SHOT_DIR / (re.sub(r"[^\w.-]+", "_", test)[:80] + "_" + re.sub(r"\W+", "_", str(label))[:20] + ".png")
+        if path.is_symlink():
+            return
+        page.screenshot(path=str(path))
+        print(f"[qa-evidence] {label}: {path.name}")
+    except Exception as e:
+        print(f"[qa-note] the {label} screenshot could not be saved ({type(e).__name__})")
+
+
+pytest.qa_evidence_shot = _qa_evidence_shot
+
+
 def _qa_order_settings() -> dict:
     """What the order journey may do in this run (it reads no environment itself): the checkout mode, the declared
     sandbox's official test cards (only in demo / sandbox mode), the owner's test coupon and declared tax rule."""
@@ -1093,6 +1113,10 @@ def _qa_order_settings() -> dict:
         promo = json.loads(os.environ.get("QA_PROMO_RULES") or "{}")
     except ValueError:
         promo = {}
+    try:  # (C6-C9: the shop's declared rules - return restocking, maximum quantity, comparison limit, COD limits)
+        shop = json.loads(os.environ.get("QA_SHOP_RULES") or "{}")
+    except ValueError:
+        shop = {}
     user = os.environ.get("TEST_USERNAME") or ""
     return {"mode": CHECKOUT_FLOW, "cards": sorted(SANDBOX_CARDS) if paying else [], "card_kinds": kinds,
             "coupon": os.environ.get("QA_TEST_COUPON") or "", "tax_rate": os.environ.get("QA_TAX_RATE") or "",
@@ -1104,7 +1128,8 @@ def _qa_order_settings() -> dict:
             # (R4 / R5: a test order for the stock after an order / a cash-on-delivery order - only where allowed)
             "stock_order": paying and os.environ.get("QA_STOCK_ORDER") == "1",
             "cod_orders": paying and os.environ.get("QA_COD_ORDERS") == "1",
-            "promo_rules": promo if isinstance(promo, dict) else {}}
+            "promo_rules": promo if isinstance(promo, dict) else {},
+            "shop_rules": shop if isinstance(shop, dict) else {}}
 
 
 pytest.qa_order_settings = _qa_order_settings
@@ -3043,6 +3068,8 @@ def pytest_runtest_makereport(item, call):
         notes = said("note")
         if notes:
             entry["note"] = "; ".join(dict.fromkeys(notes))[:400]
+        if said("evidence"):  # screenshots a test kept as the evidence of a step ('before: test_x_before.png')
+            entry["evidence"] = said("evidence")[:12]
         if said("step"):  # the steps of a journey that were verified, in order (`_step_ok()`)
             verified = said("step")
             entry["steps"] = verified[:MAX_STEPS]

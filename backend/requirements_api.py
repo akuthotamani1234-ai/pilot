@@ -715,9 +715,27 @@ def _launch_api(t, tests: list[dict], case_ids: list[str], explore: bool = False
             limited = {"type": "bearer", "token": limited_token} if limited_token and auth else None
             if limited_token:
                 job["secrets"].append(limited_token)
+            # (C10: an expired token and per-role tokens the user supplied - secrets, never shown or written)
+            expired_token = os.environ.get("API_EXPIRED_TOKEN", "")
+            expired = {"type": "bearer", "token": expired_token} if expired_token and auth else None
+            roles, access, cross = {}, {}, []
+            try:
+                roles = api_testing.parse_role_tokens(os.environ.get("API_ROLE_TOKENS", "")) if auth else {}
+                access = api_testing.parse_role_access(_settings.api_role_access)
+                cross = api_testing.parse_cross_account(_settings.api_cross_account)
+            except ValueError as error:
+                say(f"[api] role / cross-account checks not planned: {str(error)[:200]}")
+            for secret_value in [expired_token] + [a["token"] for a in roles.values()]:
+                if secret_value:
+                    job["secrets"].append(secret_value)
+            if _settings.api_auth_matrix and auth and not expired_token:
+                say("[api] expired-credential check: requires configuration (API_EXPIRED_TOKEN, a token you supply)")
             if explore:
                 found = api_testing.explore_tests(ops, allow=set(t.api_allow), authed=bool(auth),
-                                                  auth_matrix=_settings.api_auth_matrix, limited=bool(limited))
+                                                  auth_matrix=_settings.api_auth_matrix, limited=bool(limited),
+                                                  expired=bool(expired),
+                                                  role_access=access if _settings.api_auth_matrix else {},
+                                                  cross_account=cross if _settings.api_auth_matrix else [])
                 planned = planned + found
                 kinds = {}
                 for x in found:
@@ -735,7 +753,7 @@ def _launch_api(t, tests: list[dict], case_ids: list[str], explore: bool = False
             with (WebhookReceiver() if local else nullcontext()) as hook:
                 results = api_testing.run(base, planned, auth=auth, allow=set(t.api_allow), ops=ops, webhook=hook,
                                           webhook_secret=secret, payloads=spec_webhooks(spec) if spec else {},
-                                          limited_auth=limited)
+                                          limited_auth=limited, expired_auth=expired, role_auths=roles)
             for r in results:
                 say(f"[api] {r['status']}: {r['name']} {(r.get('reason') or '')[:160]}")
             (run_dir / "api_results.json").write_text(json.dumps(results, indent=1, default=str), encoding="utf-8")
@@ -778,6 +796,12 @@ def _launch_ios(t, tests: list[dict], case_ids: list[str], strategy: str = "requ
     def work():
         status, driver = "done", None
         say = job["lines"].append
+        from .config import settings as _settings
+        if _settings.ios_network_check:  # (C11: what an iOS run can do about the network - said, never forced)
+            support = ios.network_support(cfg)
+            (run_dir / "ios_network.json").write_text(json.dumps(support, indent=1), encoding="utf-8")
+            say(f"[ios] network interruption checks: {support['status']} on {support['target']} - "
+                f"{support['reason']}")
         try:
             from appium import webdriver
             from appium.options.ios import XCUITestOptions

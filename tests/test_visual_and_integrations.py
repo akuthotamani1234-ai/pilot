@@ -115,7 +115,7 @@ def test_the_look_is_compared_with_the_approved_look_and_a_person_approves_a_new
     assert not any("Slide" in b["k"] for b in page["widths"]["desktop"]["boxes"])  # (a carousel changes by itself)
 
     _, same = _crawl_and_check(tmp_path, monkeypatch, "run2", V1)  # (only the carousel's slide changed)
-    assert same["counts"] == {"same": 1, "changed": 0, "new": 0, "approved": 0, "compared": 1}, same["pages"]
+    assert same["counts"] == {"same": 1, "changed": 0, "new": 0, "approved": 0, "config_changed": 0, "new_config": 0, "compared": 1}, same["pages"]
 
     run3, changed = _crawl_and_check(tmp_path, monkeypatch, "run3", V2)
     assert changed["counts"]["changed"] == 1

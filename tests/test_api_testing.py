@@ -245,7 +245,8 @@ def test_autonomous_api_tests_cover_schema_rules_negatives_boundaries_auth_and_v
     assert "item(s) have status" in by_kind["business_rule"][0]["reason"]
     for k in ("negative", "auth", "validation"):
         failed = [r for r in by_kind[k] if r["status"] == "Failed"]
-        assert failed and all(r["category"].startswith("Validation defect") for r in failed), k
+        want = "Authorization defect" if k == "auth" else "Validation defect"  # (C10: a granted refusal is named)
+        assert failed and all(r["category"].startswith(want) for r in failed), k
     assert "tkn-123456" not in json.dumps(bad)  # (the credential never reaches the evidence)
 
 

@@ -453,7 +453,8 @@ def control_cases(p: dict) -> list[dict]:
                     "selector": first["selector"], "group": g})
     in_list = {d.get("selector") for d in drags if d.get("group") in lists}
     src = next((d for d in drags if d.get("selector") and (d["selector"] not in in_list or drops)), None)
-    dst = next((d for d in drops if d.get("selector") and src and d["selector"] != src["selector"]
+    open_drops = [d for d in drops if not d.get("locked")]
+    dst = next((d for d in open_drops if d.get("selector") and src and d["selector"] != src["selector"]
                 and d["selector"] != src.get("group")), None) \
         or next((d for d in drags[1:] if d.get("selector") and src and d["selector"] != src["selector"]
                  and d["selector"] not in in_list), None)
@@ -464,7 +465,21 @@ def control_cases(p: dict) -> list[dict]:
                     "steps": [f"Open {page}", f"Drag '{label(src)}' onto '{label(dst)}'"],
                     "expected": ("The item lands in the drop area and is not lost" if dropzone
                                  else "The item moves (the page changes) and is not lost"),
-                    "selector": src["selector"], "target": dst["selector"], "dropzone": dropzone})
+                    "selector": src["selector"], "target": dst["selector"], "dropzone": dropzone,
+                    "group": src.get("group") or ""})
+        # (C4) invalid drops: onto a drop area that says it takes nothing, and outside every drop area - the item
+        # stays where it was, exactly once
+        if dropzone:
+            for bad in [d for d in drops if d.get("locked") and d.get("selector")][:1] + [None]:
+                where = f"onto '{label(bad)}' (it says it takes no drops)" if bad else "outside every drop area"
+                out.append({"id": key("drag_invalid", label(bad) if bad else "outside"), "kind": "drag_invalid",
+                            "type": "negative", "priority": "medium",
+                            "title": f"'{label(src)}' dropped {where} stays where it was", "test_data": "",
+                            "steps": [f"Open {page}", f"Drag '{label(src)}' {where}"],
+                            "expected": "The drop is refused: the item stays in its own list, exactly once"
+                                        + ("; the locked area does not receive it" if bad else ""),
+                            "selector": src["selector"], "target": bad["selector"] if bad else "",
+                            "group": src.get("group") or "", "where": where})
     for h in [h for h in p.get("hovers") or [] if h.get("selector")][:4]:
         name = (h.get("name") or label(h))[:40]  # (its steady words: the cart menu '2 ITEMS - $59.00' -> 'ITEMS')
         out.append({"id": key("hover", name), "kind": "hover", "type": "positive", "priority": "low",
@@ -953,7 +968,7 @@ CHECK_FEATURE = {"search_finds_item": "Search", "search_no_results": "Search", "
 KIND_FEATURE = {"dropdown": "Dropdown", "radio": "Choices (radio buttons)", "checkbox": "Checkbox", "tabs": "Tabs",
                 "opens": "Opens a list / panel", "modal": "Popup", "dialog": "Alert box", "sort": "Table sorting",
                 "next": "Pagination", "hover": "Menu", "drag": "Drag and drop", "drag_reorder": "Drag and drop",
-                "slider": "Slider",
+                "drag_invalid": "Drag and drop", "slider": "Slider",
                 "upload": "File upload", "upload_wrong_type": "File upload", "dialog_cancel": "Alert box",
                 "login_wrong": "Login", "login_ok": "Login"}
 
@@ -980,6 +995,8 @@ def _step_selectors(p: dict, s: dict) -> list[str]:
         form = next((x for x in p.get("forms", []) if str(x.get("index")) == m.group(1)), {})
         own = {x.get("selector") for x in form.get("fields", [])} | {(form.get("submit") or {}).get("selector")}
         return sorted(own - {None, ""}) or [form.get("selector") or sid]
+    if s.get("kind") == "drag_invalid":  # (one item, two invalid targets: the locked area, outside every area)
+        return [s.get("selector"), s.get("target") or "(outside)"]
     return [x for x in [s.get("selector"), s.get("user")] + list(s.get("radios") or []) + list(s.get("tabs") or []) if x]
 
 
@@ -1404,7 +1421,7 @@ def builtin_journeys(pages: list[dict], limit: int = LARGE) -> list[dict]:
         # 2e) R4-R8: the stock after a test order (opt-in), cash on delivery, a product comparison, an option's own
         # price, a visitor's cart kept at sign-in, the owner's declared promotion rules. Each from what the pages show
         # (or the owner declared); each cleans up what it added
-        from ..order_journey import promo_rules
+        from ..order_journey import PROMO_BASIC, PROMO_MATH, promo_rules, shop_rules
 
         def feature_page(kind):
             return next(((x, f) for x in sold for f in page_features(x) if f["kind"] == kind), (None, None))
@@ -1457,8 +1474,9 @@ def builtin_journeys(pages: list[dict], limit: int = LARGE) -> list[dict]:
                                ["In a new browser that never signed in, add a product", "Sign in as the test account "
                                 "in the same browser", "The cart still lists the product", "Remove the line again"],
                                "Signing in keeps what the visitor put in the cart", {}))
-        if promo_rules():
-            rules = promo_rules()
+        rules = promo_rules()
+        if any(k in rules for k in PROMO_BASIC):
+            rules = {k: v for k, v in rules.items() if k in PROMO_BASIC}
             later_shop.append((prod, "promo", "Promotion rules declared by the owner: "
                                + ", ".join(k.replace("_", " ") for k in rules),
                                ["In its own new browser, add a product and open the cart"]
@@ -1469,6 +1487,59 @@ def builtin_journeys(pages: list[dict], limit: int = LARGE) -> list[dict]:
                                + (["From the declared subtotal the cheapest delivery is free"]
                                   if "free_shipping_over" in rules else []),
                                "Each declared promotion rule holds; no rule is assumed that the owner did not declare",
+                               {"visitor": visitor_list}))
+        # C6-C9: stock statements and the shop rules the owner declared (TEST_SHOP_RULES / TEST_PROMO_RULES)
+        declared, rules = shop_rules(), promo_rules()
+        so_page, so = next(((x, f) for x in pages if not x.get("error") for f in page_features(x)
+                            if f["kind"] == "sold_out"), (None, None))
+        opt_page, opt = feature_page("sold_out_option")
+        plain = next((x for x in sold if x is not opt_page and not any(
+            f["kind"] in ("stock", "sold_out_option") for f in page_features(x))), None)
+        inv = {}
+        if so_page:
+            inv.update(sold_out_url=so_page.get("final_url") or so_page["url"], sold_out_add=so["add"])
+        if opt_page:
+            inv.update(option_url=opt_page.get("final_url") or opt_page["url"], box=opt["selector"],
+                       option_add=features(opt_page)["add"])
+        if stock_page:
+            inv["stock_url"] = stock_page.get("final_url") or stock_page["url"]
+        if declared.get("max_qty") and plain:
+            inv.update(max_qty=declared["max_qty"], plain_url=plain.get("final_url") or plain["url"],
+                       plain_add=features(plain)["add"])
+        said_sold_out = any(x.get("soldOut") or x.get("soldOutOptions") for x in pages if not x.get("error"))
+        if said_sold_out or inv.get("max_qty"):  # (the journey opens the listed products itself: discovery samples)
+            later_shop.append((opt_page or stock_page or prod, "inventory", "Inventory: what the pages say is out of "
+                               "stock never reaches the cart; each stated stock (per option, per declared maximum) "
+                               "caps the cart line; the product list states the same stock",
+                               (["Open a product that says it is out of stock: Add to cart is disabled or refused",
+                                 "An option that says it is out of stock cannot be chosen or is refused; another "
+                                 "option's own stated stock caps its line"] if said_sold_out else [])
+                               + ([f"Ask for {declared['max_qty'] + 1}: the cart keeps at most the declared "
+                                   f"{declared['max_qty']}"] if inv.get("max_qty") else [])
+                               + ["The product list states the same stock as the product page",
+                                  "Remove every line this test added; no order is placed"],
+                               "Stock is enforced as the pages state it and as the owner declared it", inv))
+        if cod_page and declared.get("cod"):
+            later_shop.append((cod_page, "cod_rules", "Cash on delivery limits declared by the owner: "
+                               + ", ".join(k.replace("_", " ") for k in declared["cod"]),
+                               ["In a new browser signed in as the test account, below the declared minimum / above "
+                                "the declared maximum: cash on delivery is not offered", "Inside the limits it is "
+                                "offered", "In a declared blocked region it is taken away (or the order is refused - "
+                                "tried only when cash-on-delivery test orders are allowed)"],
+                               "Cash on delivery is offered exactly where the owner declared it",
+                               {"cod_text": cod["text"]}))
+        if any(k in rules for k in PROMO_MATH):
+            math = [k for k in PROMO_MATH if k in rules]
+            later_shop.append((prod, "promo_math", "Coupon amounts and scopes declared by the owner: "
+                               + ", ".join(k.replace("_", " ") for k in math),
+                               ["In its own new browser, put products in the cart (their prices read from the pages)"]
+                               + (["Known-invalid codes give no discount"] if "invalid" in rules else [])
+                               + ["Each declared code gives exactly its declared amount of the cart's own values; the "
+                                  "total adds up; removing the code restores the total"]
+                               + (["A product- or category-only code gives nothing without an eligible product and "
+                                   "only the eligible lines' share with one"]
+                                  if {"product_only", "category_only"} & set(rules) else []),
+                               "Each declared coupon gives exactly what was declared; no code or rule is invented",
                                {"visitor": visitor_list}))
         later_shop = [(page_x, kind, title, steps, expected, extra, base, word, j["guest"])
                       for page_x, kind, title, steps, expected, extra in later_shop]

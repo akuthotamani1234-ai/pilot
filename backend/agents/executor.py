@@ -629,7 +629,7 @@ def _browser_env() -> dict:
 
 def _sandbox_env() -> dict:
     from ..actions import allowed
-    from ..order_journey import promo_rules
+    from ..order_journey import promo_rules, shop_rules
     from ..payment_sandbox import provider
     p = provider(settings.payment_sandbox) if allowed("pay") else None
     return {"QA_SANDBOX_HOSTS": ",".join(p["hosts"]) if p else "", "QA_SANDBOX_CARDS": ",".join(p["cards"]) if p else "",
@@ -641,7 +641,7 @@ def _sandbox_env() -> dict:
             "QA_DUPLICATE_SUBMIT": "1" if settings.duplicate_submit else "",
             "QA_AFTER_SALES": "1" if settings.after_sales else "",
             "QA_STOCK_ORDER": "1" if settings.stock_order else "", "QA_COD_ORDERS": "1" if settings.cod_orders else "",
-            "QA_PROMO_RULES": json.dumps(promo_rules())}
+            "QA_PROMO_RULES": json.dumps(promo_rules()), "QA_SHOP_RULES": json.dumps(shop_rules())}
 
 
 def _rerun_healed(state: QAState, run_dir: Path, test_dir: Path, shot_dir: Path) -> QAState:

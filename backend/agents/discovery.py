@@ -588,7 +588,10 @@ EXTRACT_JS = r"""
                  siblings: e.parentElement ? [...e.parentElement.children].filter(c => c.matches(DRAG) && visible(c)).length : 0 }));
   const droppables = [...document.querySelectorAll('[ondrop], [id*=drop i], [class*=drop i], [aria-dropeffect], [data-droppable]')]
     .filter(e => visible(e) && !e.matches('select, [class*=dropdown i], [id*=dropdown i]')).slice(0, 5)
-    .map(e => ({ text: nameOf(e), selector: sel(e) }));
+    .map(e => ({ text: nameOf(e), selector: sel(e),
+                 // (C4: a drop area that says it takes nothing - disabled / locked - is an INVALID target)
+                 locked: e.matches('[aria-disabled=true], [aria-dropeffect=none], [data-disabled], .disabled, .locked, '
+                                   + '[class*=locked i], [class*=readonly i]') }));
   // hover menus: a menu item whose sub-menu is hidden until you point at it
   const hovers = [...document.querySelectorAll('nav li, [class*=menu i] > li, .navbar li, [class*=dropdown i], [class*=hover i], .figure')]
     .filter(e => visible(e) && !e.closest('video, audio, .video-js, [role=region][aria-label*="video" i]')
@@ -764,6 +767,17 @@ EXTRACT_JS = r"""
             && /\b(cash|pay(ment)?) on delivery\b|\bcash on arrival\b/i.test(e.innerText || ''))
     .map(e => e.innerText.trim()).slice(0, 2);
 
+  // C6: a product page that says it is sold out, and options that say so ("L - out of stock") - they must not reach
+  // the cart (disabled options are kept here: whether they can be chosen is what is checked)
+  const soldOut = [...document.querySelectorAll('p, span, div, li, strong, b, small, output')]
+    .filter(e => visible(e) && e.children.length <= 2 && !inFrame(e) && (e.innerText || '').length < 60
+            && /\b(out of stock|sold out)\b/i.test(e.innerText || ''))
+    .map(e => e.innerText.trim()).slice(0, 2);
+  const soldOutOptions = [...document.querySelectorAll('select')].filter(s => visible(s) && !inFrame(s))
+    .map(s => ({ selector: sel(s), options: [...s.options].filter(o => o.value !== '')
+      .map(o => ({ value: o.value, text: o.text.trim().slice(0, 40), disabled: o.disabled })).slice(0, 15) }))
+    .filter(s => s.options.some(o => /\b(out of stock|sold out|unavailable)\b/i.test(o.text))).slice(0, 2);
+
   const images = [...document.querySelectorAll('img')];
   const brokenImages = images.filter(i => i.complete && i.naturalWidth === 0 && i.src)
                              .map(i => i.src).slice(0, 20);
@@ -816,7 +830,7 @@ EXTRACT_JS = r"""
   else if (qaLocaleSym) locale.currency = qaLocaleSym[0];
   return { component_snapshot, links, buttons, inputs, forms, headings, itemNames: [...new Set([...cardNames, ...itemNames])].slice(0, 20), draggables, droppables, hovers, iframes, itemLinks,
            productNames, imageCount: images.length, brokenImages, imageAlts, unsupported, shadowRoots: roots.length - 1, tables,
-           totals, stock, payNotes, skeleton, locale };
+           totals, stock, payNotes, soldOut, soldOutOptions, skeleton, locale };
 }
 """
 
@@ -1784,10 +1798,24 @@ def _network_checks(app_map: list[dict], issues: list[dict], run_dir: Path) -> N
             if e.get("url") and not e.get("error") and (e.get("status") or 200) < 400][:settings.network_max_pages]
     try:
         with sync_playwright() as pw:
+            device = " ".join(str(settings.network_device or "").split())[:60]
+            descriptor = None
+            if device:  # (C11: a Playwright phone profile - a simulation, labelled so in network.json)
+                known = {k.lower(): k for k in pw.devices}
+                if device.lower() not in known:
+                    print(f"  [discovery] network checks: '{device}' is not a device profile Playwright knows - "
+                          "not run (blocked)", flush=True)
+                    return
+                device = known[device.lower()]
+                descriptor = dict(pw.devices[device])
+                if descriptor.get("default_browser_type") != "chromium":
+                    print(f"  [discovery] network checks: '{device}' is not a Chromium profile (network emulation "
+                          "here is Chromium's) - not run (unsupported)", flush=True)
+                    return
             b = pw.chromium.launch(headless=True)
             try:
                 res = network_checks.run(b, urls, run_dir, environment=settings.environment,
-                                         slow_ms=settings.network_slow_ms)
+                                         slow_ms=settings.network_slow_ms, device=device, descriptor=descriptor)
             finally:
                 b.close()
     except Exception as e:

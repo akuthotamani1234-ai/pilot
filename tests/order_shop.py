@@ -79,6 +79,30 @@ More planted bugs for them:
   guest_cart_lost signing in empties the cart a visitor filled
   expired_ok     OLD10 still gives 10%                            min_ignored  BIG20 applies below $100.00
   stacking       a second coupon is added to the first            free_ship_ignored  delivery is charged above $150.00
+C6-C9 options (each off by default):
+OrderShop(inventory=True) Camping Lantern is "Out of stock" (its Add to cart is disabled; the cart refuses it); Rain
+                          Jacket has a stock per size (M: 2, L: out of stock - a disabled option, XL: 6; the page says
+                          the chosen size's stock); at most 5 of one line ("You can order at most 5 of this item.");
+                          the product list states each stated stock too
+OrderShop(restock_returns=True) a returned (Delivered) order puts its units back in stock
+OrderShop(cod_limits=True) cash on delivery only for a subtotal from $10.00 to $500.00 (else its choice is disabled)
+                          and not in Canada (choosing Canada disables it and says so; the server refuses it too)
+OrderShop(compare_more=True) product pages state "Weight: ..." and "Category: ..."; the comparison has a Weight
+                          column and the sizes; at most 3 products ("You can compare up to 3 products.")
+OrderShop(promo_more=True) FIVE: $5.00 off; HALF: 50% off at most $15.00; SOCKS15: 15% off Wool Hiking Socks only;
+                          CAMP10: 10% off the Camping category only; "Remove coupon" in the cart (+ weight / category)
+More planted bugs for them:
+  oos_add        the out-of-stock product can be added            oos_variant  the out-of-stock size can be chosen and added
+  variant_stock_ignored  the cart takes more of a size than its stock     max_qty_ignored  no maximum quantity
+  listing_stock  the product list states one more than the product page
+  return_not_restocked  a return does not put the units back (restock_returns=True)
+  cod_min_ignored  cash on delivery is offered below $10.00 / above $500.00   cod_region_ignored  ... and in Canada
+  cod_history_paid  the order details say "Payment status: Paid" for a cash-on-delivery order
+  compare_spec   the comparison shows another weight             compare_variant  it lists a size the product lacks
+  compare_limit_ignored  more than 3 products are compared       compare_count  the menu keeps a count when empty
+  invalid_ok     an unknown code gives 10%                       fixed_wrong  FIVE takes 5% instead of $5.00
+  cap_ignored    HALF is not capped at $15.00                    product_scope_ignored  SOCKS15 applies to every line
+  category_scope_ignored  CAMP10 applies to every line           coupon_not_removed  "Remove coupon" keeps the discount
 Every request is recorded (shop.requests) so tests can check what was really sent.
 
 Start by hand:  python tests/order_shop.py 8768 [deliver] [bug=cart_total,...]
@@ -102,6 +126,15 @@ PROMO_MIN, FREE_SHIP_FROM, COD_FEE = Decimal("100.00"), Decimal("150.00"), Decim
 VARIANT_EXTRA = {103: {"L": Decimal("1.50")}}  # (variant_prices=True)
 SHIPPING = {"standard": ("Standard delivery", Decimal("5.00")), "express": ("Express delivery", Decimal("15.00"))}
 CARDS = {"4242424242424242": "ok", "4000000000000002": "declined"}
+MAX_QTY = 5  # (inventory=True: at most 5 of one line)
+VARIANT_STOCK = {(105, "M"): 2, (105, "L"): 0, (105, "XL"): 6}  # (inventory=True)
+COD_MIN, COD_MAX, COD_BLOCKED = Decimal("10.00"), Decimal("500.00"), "Canada"  # (cod_limits=True)
+COMPARE_LIMIT = 3  # (compare_more=True)
+WEIGHT = {101: "1.1 kg", 102: "0.3 kg", 103: "0.1 kg", 104: "0.6 kg", 105: "0.7 kg", 106: "3.4 kg"}
+CATEGORY = {101: "Bags", 102: "Hydration", 103: "Clothing", 104: "Camping", 105: "Clothing", 106: "Camping"}
+FIXED = {"FIVE": Decimal("5.00")}  # (promo_more=True)
+CAPPED = {"HALF": (Decimal("0.50"), Decimal("15.00"))}
+SCOPED = {"SOCKS15": (Decimal("0.15"), {103}), "CAMP10": (Decimal("0.10"), "Camping")}
 PRODUCTS = [
     {"id": 101, "name": "Canvas Backpack", "price": Decimal("49.90"), "sizes": ["S", "M", "L"]},
     {"id": 102, "name": "Trail Water Bottle", "price": Decimal("12.50"), "sizes": []},
@@ -137,11 +170,18 @@ main{{padding:16px}} .card{{display:inline-block;border:1px solid #ccc;margin:6p
 class OrderShop:
     def __init__(self, deliver: bool = False, bugs: set | list | tuple = (), steps: bool = False, stock: bool = False,
                  custom: bool = False, ajax: bool = False, after_sales: bool = False, cod: bool = False,
-                 compare: bool = False, variant_prices: bool = False, promos: bool = False):
+                 compare: bool = False, variant_prices: bool = False, promos: bool = False, inventory: bool = False,
+                 restock_returns: bool = False, cod_limits: bool = False, compare_more: bool = False,
+                 promo_more: bool = False):
         self.deliver, self.bugs, self.steps = deliver, set(bugs), steps
+        self.inventory, self.restock_returns, self.cod_limits = inventory, restock_returns, cod_limits
+        self.compare_more, self.promo_more = compare_more, promo_more
         self.cod, self.compare, self.variant_prices, self.promos = cod, compare, variant_prices, promos
         self.ajax, self.after_sales, self.custom = ajax, after_sales, custom
         self.stock = {102: 3} if stock else {}  # product id -> units left
+        if inventory:
+            self.stock[104] = 0
+        self.vstock = dict(VARIANT_STOCK) if inventory else {}  # (product id, size) -> units left
         self.wishes: dict[str, list] = {}  # a signed-in account's wishlist (planted 'wish_lost': kept per browser)
         self.sessions: dict[str, dict] = {}
         self.orders: list[dict] = []
@@ -163,8 +203,8 @@ class OrderShop:
         sub = sum((l["price"] * l["qty"] for l in lines), Decimal("0"))
         if "cart_total" in self.bugs:
             sub = sum((l["price"] for l in lines), Decimal("0"))
-        rate = sum((self.rate(c) for c in (coupon or "").split("+") if c), Decimal("0"))
-        disc = (sub * rate).quantize(CENT, ROUND_HALF_UP)
+        disc = sum((self.discount_of(lines, sub, c) for c in (coupon or "").split("+") if c),
+                   Decimal("0")).quantize(CENT, ROUND_HALF_UP)
         ship = self.ship_charge(shipping_key, sub) if shipping_key else Decimal("0")
         taxed = sub if "tax" in self.bugs else sub - disc
         tax = (taxed * TAX_RATE).quantize(CENT, ROUND_HALF_UP)
@@ -175,6 +215,34 @@ class OrderShop:
             out["total"] = total + (Decimal("0") if "cod_fee" in self.bugs else COD_FEE)
         return out
 
+    def in_scope(self, pid, scope):
+        return pid in scope if isinstance(scope, set) else CATEGORY.get(pid) == scope
+
+    def scope_bug(self, code):
+        return (code == "SOCKS15" and "product_scope_ignored" in self.bugs) or (
+            code == "CAMP10" and "category_scope_ignored" in self.bugs)
+
+    def discount_of(self, lines, sub, code):
+        """One coupon's discount (promo_more=True: a fixed amount, a capped percentage, a product / category scope)."""
+        if self.promo_more:
+            if code in FIXED:
+                return sub * Decimal("0.05") if "fixed_wrong" in self.bugs else min(FIXED[code], sub)
+            if code in CAPPED:
+                rate, top = CAPPED[code]
+                return sub * rate if "cap_ignored" in self.bugs else min(sub * rate, top)
+            if code in SCOPED:
+                rate, scope = SCOPED[code]
+                if self.scope_bug(code):
+                    return sub * rate
+                return sum((l["price"] * l["qty"] for l in lines if self.in_scope(l["id"], scope)), Decimal("0")) * rate
+            if code not in COUPONS and code not in PROMOS and "invalid_ok" in self.bugs:
+                return sub * Decimal("0.10")
+        return sub * self.rate(code)
+
+    def known_code(self, code):
+        return code in COUPONS or (self.promos and code in PROMOS) or (self.promo_more and (
+            code in FIXED or code in CAPPED or code in SCOPED or "invalid_ok" in self.bugs))
+
     def coupon_post(self, s, code):
         """Apply a coupon code (promos=True: an expired code, a minimum subtotal, one coupon per order)."""
         sub = sum((l["price"] * l["qty"] for l in s["cart"]), Decimal("0"))
@@ -182,8 +250,11 @@ class OrderShop:
             s["msg"] = "This coupon has expired."
         elif self.promos and code == "BIG20" and sub < PROMO_MIN and "min_ignored" not in self.bugs:
             s["msg"] = f"BIG20 needs a subtotal of at least {money(PROMO_MIN)}."
-        elif code in COUPONS or (self.promos and code in PROMOS):
-            if s["coupon"] and code not in s["coupon"].split("+") and self.promos:
+        elif self.promo_more and code in SCOPED and not self.scope_bug(code) and not any(
+                self.in_scope(l["id"], SCOPED[code][1]) for l in s["cart"]):
+            s["msg"] = f"{code} does not apply to the products in your cart."
+        elif self.known_code(code):
+            if s["coupon"] and code not in s["coupon"].split("+") and (self.promos or self.promo_more):
                 if "stacking" in self.bugs:
                     s["coupon"] = s["coupon"] + "+" + code  # (planted: the second coupon is added to the first)
                 else:
@@ -206,13 +277,36 @@ class OrderShop:
         shown = line["custom"] if "custom_html" in self.bugs else html.escape(line["custom"])
         return f' <span class="print">Print: {shown}</span>'
 
-    def cap(self, line) -> bool:
-        """At most the units left in stock (planted 'oversell': no limit). True when the quantity was lowered."""
+    def cap(self, line):
+        """At most the units left in stock (of its size, when sizes have their own) and at most MAX_QTY (inventory=True);
+        planted 'oversell': no limit. The message when the quantity was lowered, else None."""
         left = self.stock.get(line["id"])
-        if left is None or "oversell" in self.bugs or line["qty"] <= left:
-            return False
-        line["qty"] = max(left, 0)
-        return True
+        key = (line["id"], line.get("size"))
+        if key in self.vstock:
+            left = None if "variant_stock_ignored" in self.bugs else self.vstock[key]
+        most = MAX_QTY if self.inventory and "max_qty_ignored" not in self.bugs else None
+        limit = min(x for x in (left, most) if x is not None) if (left is not None or most is not None) else None
+        if limit is None or "oversell" in self.bugs or line["qty"] <= limit:
+            return None
+        line["qty"] = max(limit, 0)
+        if left is not None and left <= limit:
+            return f"Only {left} left in stock."
+        return f"You can order at most {most} of this item."
+
+    def restock(self, lines, sign):
+        """Take a placed order's units off the stock (sign -1) or put them back (+1)."""
+        for line in lines:
+            key = (line["id"], line.get("size"))
+            if key in self.vstock:
+                self.vstock[key] = max(0, self.vstock[key] + sign * line["qty"])
+            elif line["id"] in self.stock:
+                self.stock[line["id"]] = max(0, self.stock[line["id"]] + sign * line["qty"])
+
+    def cod_total_ok(self, sub):
+        return not self.cod_limits or "cod_min_ignored" in self.bugs or COD_MIN <= sub <= COD_MAX
+
+    def stock_text(self, left):
+        return "Out of stock" if left == 0 else f"Only {left} left in stock" if left <= 5 else f"{left} in stock"
 
     def refund_of(self, order, line, qty) -> Decimal:
         """A partial return's refund: that quantity's share of what was paid (its price less its coupon share, plus
@@ -325,7 +419,7 @@ class OrderShop:
                 nav = ('<a href="/">Home</a><a href="/shop">Shop</a>'
                        f'<a href="/cart" id="cart-link">Cart (<span class="cart-count">{n}</span>)</a>'
                        f'<a href="/wishlist" id="wish-link">Wishlist (<span class="wish-count">{len(s["wish"])}</span>)</a>'
-                       + (f'<a href="/compare" id="compare-link">Compare ({len(s.get("compare", []))})</a>'
+                       + (f'<a href="/compare" id="compare-link">Compare ({len(s.get("compare", [])) or s.get("cmp_stale", 0)})</a>'
                           if shop.compare else "")
                        + ('<a href="/orders">My orders</a><a href="/logout">Log out</a>' if s["user"]
                           else '<a href="/signin">Sign in</a>'))
@@ -376,6 +470,14 @@ class OrderShop:
                                         "status": "Delivered" if shop.deliver else "Processing", "refund": None})
                     return {"go": f"/order/complete/{quote(oid)}", "ok": True}
                 cod = shop.cod and f.get("payment") == "cod"
+                if cod and shop.cod_limits:
+                    sub = sum((l["price"] * l["qty"] for l in s["cart"]), Decimal("0"))
+                    why = ("" if shop.cod_total_ok(sub) else "Cash on delivery is not available for this order total.")
+                    if f.get("country") == COD_BLOCKED and "cod_region_ignored" not in shop.bugs:
+                        why = f"Cash on delivery is not available in {COD_BLOCKED}."
+                    if why:
+                        s["msg"] = why
+                        return {"go": "/checkout?payment=cod", "message": why}
                 card_boxes = () if cod and "cod_card" not in shop.bugs else ("card", "expiry", "cvc")
                 missing = [k for k in ("fullname", "email", "address", "city", "postal", "country") + card_boxes
                            if not (f.get(k) or "").strip()]
@@ -405,9 +507,8 @@ class OrderShop:
                                     "status": "Delivered" if shop.deliver else "Processing", "refund": None})
                 if f.get("token"):
                     shop.tokens[f["token"]] = oid
-                for line in s["cart"]:  # (a placed order takes its quantity off the stock)
-                    if line["id"] in shop.stock and "stock_not_taken" not in shop.bugs:
-                        shop.stock[line["id"]] = max(0, shop.stock[line["id"]] - line["qty"])
+                if "stock_not_taken" not in shop.bugs:  # (a placed order takes its quantity off the stock)
+                    shop.restock(s["cart"], -1)
                 s["cart"], s["coupon"] = [], ""
                 return {"go": f"/order/complete/{quote(oid)}", "ok": True}
 
@@ -431,8 +532,13 @@ class OrderShop:
                     items = [x for x in PRODUCTS if q.get("q", "").lower() in x["name"].lower()]
                     if q.get("sort") == "price":
                         items.sort(key=lambda x: x["price"])
+                    def listed_stock(x):
+                        left = shop.stock.get(x["id"]) if shop.inventory else None
+                        if left is None:
+                            return ""
+                        return f'<p class="stock">{shop.stock_text(left + (1 if "listing_stock" in shop.bugs else 0))}</p>'
                     cards = "".join(f'<div class="card product"><a class="name" href="/product/{x["id"]}">'
-                                    f'{x["name"]}</a>{price_html(x, shop.bugs)}</div>' for x in items)
+                                    f'{x["name"]}</a>{price_html(x, shop.bugs)}{listed_stock(x)}</div>' for x in items)
                     return self._page("Shop", '<form action="/shop" role="search"><label for="q">Search products'
                                       f'</label> <input id="q" name="q" type="search" value="{html.escape(q.get("q", ""))}">'
                                       '<button type="submit">Search</button></form>'
@@ -442,18 +548,40 @@ class OrderShop:
                     if not x:
                         return self._page("Not found", "<p>No such product.</p>", s, 404)
                     extra = VARIANT_EXTRA.get(x["id"], {}) if shop.variant_prices else {}
+                    def opt(z):
+                        n = shop.vstock.get((x["id"], z))
+                        gone = n == 0
+                        off = " disabled" if gone and "oos_variant" not in shop.bugs else ""
+                        return (f'<option value="{z}" data-extra="{extra.get(z, 0)}"'
+                                + (f' data-stock="{n}"' if n is not None else "") + f"{off}>{z}"
+                                + (f" (+{money(extra[z])})" if z in extra else "") + (" - out of stock" if gone else "")
+                                + "</option>")
                     size = ('<label for="size">Size</label> <select id="size" name="size" required>'
                             '<option value="">Choose a size</option>'
-                            + "".join(f'<option value="{z}" data-extra="{extra.get(z, 0)}">{z}'
-                                      + (f" (+{money(extra[z])})" if z in extra else "") + "</option>"
-                                      for z in x["sizes"]) + "</select>") if x["sizes"] else ""
+                            + "".join(opt(z) for z in x["sizes"]) + "</select>") if x["sizes"] else ""
                     left = shop.stock.get(x["id"])
                     stock = ("" if left is None else f'<p class="stock">Only {left} left in stock</p>' if left else
                              '<p class="stock">Out of stock</p>')
+                    per_size = any(k[0] == x["id"] for k in shop.vstock)
+                    if per_size:
+                        stock = '<p class="stock" id="vstock">Choose a size to see its stock</p>'
+                    sold_out = shop.inventory and left == 0 and "oos_add" not in shop.bugs
                     if shop.custom and x["id"] == 101:
                         size += (' <label for="custom">Name to print (optional)</label> <input id="custom" name="custom"'
                                  ' maxlength="20">')
-                    more = ('<p class="delivery">Cash on delivery available</p>' if shop.cod else "")
+                    more = ('<p class="delivery">Cash on delivery available'
+                            + (f' (orders from {money(COD_MIN)} to {money(COD_MAX)}; not available in {COD_BLOCKED})'
+                               if shop.cod_limits else "") + '</p>' if shop.cod else "")
+                    if per_size:
+                        more += ("<script>document.getElementById('size').addEventListener('change', e => {"
+                                 "const n = e.target.selectedOptions[0].dataset.stock; const t = "
+                                 "document.getElementById('vstock'); if (n === undefined) { t.textContent = "
+                                 "'Choose a size to see its stock'; return; } const k = Number(n); t.textContent = "
+                                 "k === 0 ? 'Out of stock' : k <= 5 ? 'Only ' + k + ' left in stock' : k + ' in stock';"
+                                 " });</script>")
+                    if shop.compare_more or shop.promo_more:
+                        more += (f'<p class="spec">Weight: {WEIGHT[x["id"]]}</p>'
+                                 f'<p class="category">Category: {CATEGORY[x["id"]]}</p>')
                     if extra and "variant_display" not in shop.bugs:  # (the shown price follows the chosen size)
                         more += ("<script>document.getElementById('size').addEventListener('change', e => {"
                                  "const o = e.target.selectedOptions[0]; const v = " + str(x["price"]) + " + "
@@ -465,7 +593,8 @@ class OrderShop:
                     return self._page(x["name"], f'{price_html(x, shop.bugs)}{stock}<p>SKU: OS-{x["id"]}</p>'
                                       f'<form method="post" action="/cart/add"><input type="hidden" name="id" value="{x["id"]}">'
                                       f'{size} <label for="qty">Quantity</label> <input id="qty" name="qty" type="number" '
-                                      'value="1" min="1"> <button type="submit" id="add">Add to cart</button> '
+                                      f'value="1" min="1"> <button type="submit" id="add"{" disabled" if sold_out else ""}>'
+                                      'Add to cart</button> '
                                       '<button type="submit" formaction="/wishlist/add" id="wish">Add to wishlist</button>'
                                       '</form>' + more, s)
                 if p == "/wishlist":
@@ -484,14 +613,25 @@ class OrderShop:
                     items = s.get("compare", [])
                     if not items:
                         return self._page("Compare products", "<p>No products to compare yet.</p>", s)
+                    def sizes_of(c):
+                        if not shop.compare_more:
+                            return "Sizes " + ", ".join(c["sizes"]) if c["sizes"] else "One size"
+                        listed = c["sizes"] + (["XXL"] if "compare_variant" in shop.bugs and c["sizes"] else [])
+                        return ", ".join(listed) if listed else "-"
+
+                    def weight_of(c):
+                        if not shop.compare_more:
+                            return ""
+                        return f'<td>{"9.9 kg" if "compare_spec" in shop.bugs else WEIGHT[c["id"]]}</td>'
                     rows = "".join(
                         f'<tr class="compare-item"><td class="name">{c["name"]}</td><td class="price">'
                         f'{money(c["price"] + (Decimal("1") if "compare_price" in shop.bugs else 0))}</td>'
-                        f'<td>{"Sizes " + ", ".join(c["sizes"]) if c["sizes"] else "One size"}</td><td><form '
+                        f'<td>{sizes_of(c)}</td>{weight_of(c)}<td><form '
                         f'method="post" action="/compare/remove"><input type="hidden" name="n" value="{n}">'
                         '<button type="submit">Remove</button></form></td></tr>' for n, c in enumerate(items))
                     return self._page("Compare products", '<table class="compare"><tr><th>Product</th><th>Price</th>'
-                                      f'<th>Sizes</th><th></th></tr>{rows}</table>', s)
+                                      f'<th>Sizes</th>{"<th>Weight</th>" if shop.compare_more else ""}<th></th></tr>'
+                                      f'{rows}</table>', s)
                 if p == "/signin":
                     return self._page("Sign in", '<form method="post" action="/signin"><label for="email">Email</label>'
                                       '<input id="email" name="email" type="email"><label for="password">Password</label>'
@@ -514,7 +654,9 @@ class OrderShop:
                         '</button></form></td></tr>' for n, l in enumerate(s["cart"]))
                     coupon = ('<form method="post" action="/cart/coupon"><label for="coupon">Coupon code</label> '
                               '<input id="coupon" name="coupon"> <button type="submit">Apply coupon</button></form>'
-                              + (f'<p class="coupon">Coupon {s["coupon"]} applied</p>' if s["coupon"] else ""))
+                              + (f'<p class="coupon">Coupon {s["coupon"]} applied</p>' if s["coupon"] else "")
+                              + ('<form method="post" action="/cart/coupon/remove"><button type="submit">Remove coupon'
+                                 '</button></form>' if s["coupon"] and shop.promo_more else ""))
                     return self._page("Your cart", '<table class="cart"><tr><th>Product</th><th>Quantity</th>'
                                       f'<th>Price</th><th>Line total</th><th></th></tr>{rows}</table>{coupon}'
                                       + shop.summary_html(t, with_shipping=False)
@@ -532,9 +674,10 @@ class OrderShop:
                                             "totals": shop.totals(s["cart"], s["coupon"], "standard"),
                                             "status": "Pending payment", "refund": None})
                     ship = q.get("shipping") if q.get("shipping") in SHIPPING else "standard"
-                    cod = shop.cod and q.get("payment") == "cod"
-                    t = shop.totals(s["cart"], s["coupon"], ship, cod)
                     sub = sum((l["price"] * l["qty"] for l in s["cart"]), Decimal("0"))
+                    cod_ok = shop.cod_total_ok(sub)
+                    cod = shop.cod and q.get("payment") == "cod" and cod_ok
+                    t = shop.totals(s["cart"], s["coupon"], ship, cod)
                     keep = "const u = new URLSearchParams(location.search); u.set('{k}', '{v}'); location.search = u;"
                     radios = "".join(
                         f'<label><input type="radio" name="shipping" value="{k}" {"checked" if k == ship else ""} '
@@ -543,12 +686,21 @@ class OrderShop:
                     pay = ""
                     if shop.cod:
                         pay = ('<fieldset class="payment-method"><legend>Payment method</legend>'
-                               + "".join(f'<label><input type="radio" name="payment" value="{k}" '
-                                         f'{"checked" if (k == "cod") == cod else ""} '
+                               + "".join(f'<label><input type="radio" name="payment" value="{k}" id="pay-{k}" '
+                                         f'{"checked" if (k == "cod") == cod else ""}'
+                                         f'{" disabled" if k == "cod" and not cod_ok else ""} '
                                          f'onchange="{keep.format(k="payment", v=k)}"> {name}</label><br>'
                                          for k, name in (("card", "Card"),
-                                                         ("cod", f"Cash on delivery (+{money(COD_FEE)} fee)")))
-                               + "</fieldset>")
+                                                         ("cod", f"Cash on delivery (+{money(COD_FEE)} fee)"
+                                                          + ("" if cod_ok else " - not available for this order total"))))
+                               + '<p id="cod-msg" role="alert"></p></fieldset>')
+                        if shop.cod_limits and "cod_region_ignored" not in shop.bugs:
+                            pay += ("<script>document.addEventListener('DOMContentLoaded', () => {"
+                                    "const c = document.getElementById('country'), r = document.getElementById('pay-cod'),"
+                                    " m = document.getElementById('cod-msg'); c.addEventListener('change', () => {"
+                                    f" const no = c.value === '{COD_BLOCKED}'; if (no) {{ r.checked = false; }}"
+                                    " r.disabled = no; m.textContent = no ? 'Cash on delivery is not available in "
+                                    f"{COD_BLOCKED}.' : ''; }}); }});</script>")
                     items = "".join(f'<tr class="summary-item"><td>{l["name"]}</td><td>{l["qty"]}</td>'
                                     f'<td>{money(l["price"] * l["qty"])}</td></tr>' for l in s["cart"])
                     optional = {"card", "expiry", "cvc"} if cod and "cod_card" not in shop.bugs else set()
@@ -664,7 +816,7 @@ class OrderShop:
                     refund = (f'<p class="refund">Refund: {money(o["refund"])} (Refunded)</p>'
                               if o.get("refund") is not None else "")
                     return self._page(f"Order {o['id']}", f'<p>Order status: <span class="status">{status}</span></p>'
-                                      f'<p>Payment status: {o.get("payment", "Paid")}</p><table class="items"><tr><th>Item</th><th>Qty</th>'
+                                      f'<p>Payment status: {"Paid" if "cod_history_paid" in shop.bugs else o.get("payment", "Paid")}</p><table class="items"><tr><th>Item</th><th>Qty</th>'
                                       f'<th>Price</th><th>Amount</th></tr>{lines}</table>' + shop.summary_html(o["totals"])
                                       + refund + f'<p><a href="/orders/{o["id"]}/tracking">Track this order</a> '
                                       f'<a href="/orders/{o["id"]}/invoice">View invoice</a></p>' + actions, s)
@@ -693,6 +845,12 @@ class OrderShop:
                     if "add_ignored" in shop.bugs:  # (planted: the add is accepted, nothing is added)
                         return self._go(f"/product/{x['id']}")
                     size = f.get("size", "")
+                    if shop.inventory and shop.stock.get(x["id"]) == 0 and "oos_add" not in shop.bugs:
+                        s["msg"] = "This product is out of stock."
+                        return self._go(f"/product/{x['id']}")
+                    if shop.vstock.get((x["id"], size)) == 0 and "oos_variant" not in shop.bugs:
+                        s["msg"] = "This size is out of stock."
+                        return self._go(f"/product/{x['id']}")
                     if "variant" in shop.bugs and x["sizes"] and size != x["sizes"][-1]:
                         size = x["sizes"][-1]  # (planted: the cart keeps another size than the one chosen)
                     qty = max(1, int(f.get("qty") or 1))
@@ -709,16 +867,13 @@ class OrderShop:
                         if custom:
                             line["custom"] = custom
                         s["cart"].append(line)
-                    s["msg"] = ""
-                    if shop.cap(line):
-                        s["msg"] = f"Only {shop.stock[x['id']]} left in stock."
+                    s["msg"] = shop.cap(line) or ""
                     return self._go("/cart")
                 if p == "/cart/update":
                     n = int(f.get("n") or -1)
                     if 0 <= n < len(s["cart"]):
                         s["cart"][n]["qty"] = max(1, int(f.get("qty") or 1))
-                        if shop.cap(s["cart"][n]):
-                            s["msg"] = f"Only {shop.stock[s['cart'][n]['id']]} left in stock."
+                        s["msg"] = shop.cap(s["cart"][n]) or ""
                     return self._go("/cart")
                 if p == "/cart/remove":
                     n = int(f.get("n") or -1)
@@ -754,6 +909,11 @@ class OrderShop:
                                                   "size": w["size"], "qty": 1})
                             s["msg"] = "Moved to your cart."
                     return self._go("/wishlist")
+                if p == "/cart/coupon/remove":
+                    if "coupon_not_removed" not in shop.bugs:
+                        s["coupon"] = ""
+                    s["msg"] = "Coupon removed."
+                    return self._go("/cart")
                 if p == "/cart/coupon":
                     shop.coupon_post(s, (f.get("coupon") or "").strip().upper())
                     return self._go("/cart")
@@ -763,12 +923,17 @@ class OrderShop:
                         x = next((x for x in PRODUCTS if str(x["id"]) == f.get("id")), None)
                         if x and any(c["id"] == x["id"] for c in items) and "compare_dup" not in shop.bugs:
                             s["msg"] = "This product is already in your comparison."
+                        elif x and shop.compare_more and len(items) >= COMPARE_LIMIT \
+                                and "compare_limit_ignored" not in shop.bugs:
+                            s["msg"] = f"You can compare up to {COMPARE_LIMIT} products."
                         elif x:
                             items.append({"id": x["id"], "name": x["name"], "price": x["price"], "sizes": x["sizes"]})
                     else:
                         n = int(f.get("n") or -1)
                         if 0 <= n < len(items) and "compare_remove" not in shop.bugs:
                             items.pop(n)
+                            if "compare_count" in shop.bugs:
+                                s["cmp_stale"] = len(items) + 1  # (planted: the menu keeps the last count)
                     return self._go("/compare")
                 if p == "/checkout/address" and shop.steps:
                     s["address"] = {k: f.get(k, "") for k in ("fullname", "email", "address", "city", "postal",
@@ -795,9 +960,8 @@ class OrderShop:
                     parts = p.split("/")
                     o = self._order(s, parts[2])
                     if o and parts[-1] == "cancel" and o["status"] == "Processing":
-                        for line in o["lines"]:  # (a cancelled order's units are back in stock)
-                            if line["id"] in shop.stock and "stock_not_restored" not in shop.bugs:
-                                shop.stock[line["id"]] += line["qty"]
+                        if "stock_not_restored" not in shop.bugs:  # (a cancelled order's units are back in stock)
+                            shop.restock(o["lines"], +1)
                         o["status"] = "Cancelled"
                         o["refund"] = o["totals"]["total"] - (Decimal("1") if "refund" in shop.bugs else 0)
                     elif o and parts[-1] == "cancel" and o["status"] == "Cancelled" and "recancel" in shop.bugs:
@@ -806,6 +970,8 @@ class OrderShop:
                         shop.after_sales_post(o, parts[-1], f)
                     elif o and parts[-1] == "return" and o["status"] == "Delivered" and f.get("reason"):
                         o["status"] = "Return requested"
+                        if shop.restock_returns and "return_not_restocked" not in shop.bugs:
+                            shop.restock(o["lines"], +1)  # (this shop's rule: a return puts the units back)
                         o["refund"] = o["totals"]["total"] - (Decimal("1") if "refund" in shop.bugs else 0)
                     return self._go(f"/orders/{parts[2]}")
                 return self._go("/")

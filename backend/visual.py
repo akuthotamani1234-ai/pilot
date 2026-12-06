@@ -75,7 +75,10 @@ VISUAL_JS = r"""(mask) => {
   const d = document.documentElement;
   const masked = masks.map((m) => m.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0)
     .slice(0, 50).map((r) => [Math.round(r.left + sx), Math.round(r.top + sy), Math.round(r.width), Math.round(r.height)]);
-  return {size: [d.scrollWidth, d.scrollHeight], boxes: out.map((o) => ({k: o.k, b: o.b})), overlaps, masked};
+  // (C5) how this look was rendered: the window, its pixel ratio and the browser's own user agent
+  const render = {viewport: [window.innerWidth, window.innerHeight], dpr: window.devicePixelRatio || 1,
+                  ua: navigator.userAgent};
+  return {size: [d.scrollWidth, d.scrollHeight], boxes: out.map((o) => ({k: o.k, b: o.b})), overlaps, masked, render};
 }"""
 
 # two pictures -> the share of pixels that changed, where, and a diff picture (changes red over the faded new picture)
@@ -112,7 +115,10 @@ DIFF_JS = r"""async ([a, b, tol, maxH, masks]) => {
 
 PIXEL_TOLERANCE = 60   # summed RGB difference of one pixel that still counts as the same (smoothed text edges)
 MAX_HEIGHT = 8000      # px of a whole-page picture compared (very long pages: the top part)
-WIDTHS = ("desktop", "phone")
+WIDTHS = ("desktop", "phone", "device")  # (C5) "device": the look in a device profile (VISUAL_DEVICES)
+# (C5) a look that waits for a person: it changed, it was taken in another rendering configuration than its approved
+# look, or it is a new configuration of a page that already has an approved look in another one
+NEEDS_APPROVAL = ("changed", "config_changed", "new_config")
 INDEX = "index.json"
 
 
@@ -124,7 +130,8 @@ def capture_file(run_dir: Path, slug: str) -> Path:
     return run_dir / "visual" / f"{slug}.json"
 
 
-def save_capture(run_dir: Path, slug: str, url: str, desktop: dict | None, phone: dict | None) -> str:
+def save_capture(run_dir: Path, slug: str, url: str, desktop: dict | None, phone: dict | None,
+                 device: dict | None = None) -> str:
     """The crawler's layout of one page (its screenshots are named in it) -> runs/<run>/visual/<slug>.json."""
     from .finalization import folder_is_linked, write_text_unless_linked
     folder = Path(run_dir)
@@ -133,7 +140,10 @@ def save_capture(run_dir: Path, slug: str, url: str, desktop: dict | None, phone
         return ""
     visual_dir.mkdir(exist_ok=True)
     name = f"{slug}.json"
-    text = json.dumps({"url": url, "desktop": desktop, "phone": phone})
+    data = {"url": url, "desktop": desktop, "phone": phone}
+    if device:
+        data["device"] = device
+    text = json.dumps(data)
     if not write_text_unless_linked(visual_dir, name, text):
         return ""
     return f"visual/{name}"
@@ -219,10 +229,52 @@ def _bkey(key: str) -> str:
 
 
 def _vkey(p: dict) -> str:
-    """The page, as a visitor or logged in (the same address can look different); another engine's look has its own
-    approved look: 'page [firefox]' (R3). The crawl's Chromium look keeps the plain key."""
+    """The page, as a visitor or logged in (the same address can look different); another browser configuration's look
+    has its own approved look: 'page [firefox]', 'page [webkit]', 'page [chrome]', 'page [msedge]',
+    'page [device: Pixel 7]' (R3, C5). The crawl's Chromium look keeps the plain key (older baselines still match)."""
     return page_key(p["url"]) + (" (logged in)" if p.get("auth") else "") + \
         (f" [{p['engine']}]" if p.get("engine") and p["engine"] != "chromium" else "")
+
+
+def _page_of(key: str) -> str:
+    """The page part of a key: 'cart (logged in) [firefox]' -> 'cart (logged in)'."""
+    return re.sub(r" \[[^\]]*\]$", "", key)
+
+
+UA_VERSION = re.compile(r"\d+(?:[._]\d+)*")
+
+
+def render_differences(then: dict | None, now: dict | None) -> tuple[list[str], list[str]]:
+    """(C5) How the configuration of the approved look and this one differ. Returns (differences that make the
+    comparison a different configuration - a person approves it, never automatic; notes). A difference is: the engine,
+    the branded channel, the device profile, the window width or height, the pixel ratio or the user agent apart from
+    its version numbers. A browser update (only version numbers changed) is a note. An approved look saved before the
+    configuration was recorded is compared as before, with a note."""
+    if not isinstance(now, dict):
+        return [], []
+    if not isinstance(then, dict):
+        return [], ["the approved look was saved before its rendering configuration was recorded"]
+    out, notes = [], []
+    for field, label in (("engine", "browser engine"), ("channel", "browser channel"), ("device", "device profile")):
+        a, b = str(then.get(field) or ""), str(now.get(field) or "")
+        if a != b:
+            out.append(f"{label} {a or 'none'} -> {b or 'none'}")
+    va, vb = then.get("viewport") or [], now.get("viewport") or []
+    if len(va) == 2 and len(vb) == 2:
+        if va[0] != vb[0]:
+            out.append(f"window width {va[0]} -> {vb[0]} px")
+        if va[1] != vb[1]:
+            out.append(f"window height {va[1]} -> {vb[1]} px")
+    da, db = then.get("dpr"), now.get("dpr")
+    if isinstance(da, (int, float)) and isinstance(db, (int, float)) and abs(da - db) > 0.01:
+        out.append(f"device pixel ratio {da:g} -> {db:g}")
+    ua, ub = str(then.get("ua") or ""), str(now.get("ua") or "")
+    if ua and ub and ua != ub:
+        if UA_VERSION.sub("#", ua) == UA_VERSION.sub("#", ub):
+            notes.append("the browser's version changed (same browser and settings)")
+        else:
+            out.append("user agent changed")
+    return out, notes
 
 
 def load_index(site_key: str) -> dict:
@@ -300,13 +352,23 @@ def visual_check_agent(state: QAState) -> QAState:
                     report["pages"].append(_check_page(tab, p, run_dir, site, index))
             finally:
                 browser.close()
-    engines = extra_engines()
-    if engines and pages:  # (R3) the same pages in each other engine, compared with that engine's own approved look
+    configs = extra_configs()
+    if configs and pages:  # (R3, C5) the same pages in each other browser configuration, compared with that
+        # configuration's own approved look; one that cannot run here is reported as not verified, never as the same
         report["browsers"] = {"chromium": "the crawl's look"}
-        for engine in engines:
-            looks, note = _engine_looks(engine, pages, run_dir)
+        for cfg in configs:
+            engine = cfg["id"]
+            if cfg.get("blocked"):
+                looks, note = [], cfg["blocked"]
+            else:
+                looks, note = _engine_looks(cfg, pages, run_dir)
             report["browsers"][engine] = note
+            report.setdefault("configurations", []).append({
+                "id": engine, "label": cfg["label"], "engine": cfg["engine"], "channel": cfg.get("channel") or "",
+                "device": cfg.get("device") or "", "pages": len(looks),
+                "verification": "compared" if looks else "blocked - not verified", "note": note})
             if not looks:
+                report.setdefault("not_verified", []).append({"configuration": cfg["label"], "reason": note})
                 continue
             from playwright.sync_api import sync_playwright
             with sync_playwright() as pw:
@@ -322,8 +384,10 @@ def visual_check_agent(state: QAState) -> QAState:
         report["auto_approve_ignored"] = True
         log = log + ["Visual check: VISUAL_AUTO_APPROVE is deprecated and ignored - every changed look waits for a "
                      "person's approval."]
-    counts = {s: sum(1 for r in report["pages"] if r["status"] == s) for s in ("same", "changed", "new", "approved")}
-    report["counts"] = dict(counts, compared=counts["same"] + counts["changed"] + counts["approved"])
+    counts = {s: sum(1 for r in report["pages"] if r["status"] == s)
+              for s in ("same", "changed", "new", "approved", "config_changed", "new_config")}
+    report["counts"] = dict(counts, compared=counts["same"] + counts["changed"] + counts["approved"]
+                            + counts["config_changed"])
     from .finalization import write_text_unless_linked
     if not run_dir.is_symlink():
         write_text_unless_linked(run_dir, "visual.json", json.dumps(report, indent=1))
@@ -333,37 +397,58 @@ def visual_check_agent(state: QAState) -> QAState:
     else:
         msg = (f"Visual check: {report['counts']['compared']} page(s) compared with the approved look - "
                f"{counts['changed']} changed (to review), {counts['same']} the same, {counts['new']} new.")
+        if counts["config_changed"] or counts["new_config"]:
+            msg += (f" {counts['config_changed'] + counts['new_config']} look(s) in a new or different rendering "
+                    "configuration wait for a person's approval.")
+    if report.get("not_verified"):
+        msg += " Not verified: " + "; ".join(f"{x['configuration']} ({x['reason']})" for x in report["not_verified"]) + "."
     print(f"  [visual] {msg[len('Visual check: '):]}", flush=True)
     return {"visual": report["counts"], "log": log + [msg]}
 
 
-def _engine_looks(engine: str, pages: list[dict], run_dir: Path) -> tuple[list[dict], str]:
-    """(R3) Each page opened again in another engine as a visitor (GET only, the address the crawl opened): its look at
-    desktop width (whole page) and phone width, saved like the crawl's (visual/<slug>__<engine>.json). Pages behind the
-    login are left out (this browser has no session) and said. Returns the pseudo-pages for _check_page and a note."""
+def _engine_looks(cfg: dict | str, pages: list[dict], run_dir: Path) -> tuple[list[dict], str]:
+    """(R3, C5) Each page opened again in another browser configuration as a visitor (GET only, the address the crawl
+    opened), saved like the crawl's (visual/<slug>__<id>.json): an engine or branded channel at desktop width (1366x900,
+    whole page) and phone width (390x844), or a device profile at its own screen, pixel ratio and user agent. Pages
+    behind the login are left out (this browser has no session) and said. Returns the pseudo-pages for _check_page and
+    a note."""
     from urllib.parse import urlparse
 
     from .finalization import path_unless_linked
     from .safety import is_metadata_host
+    if isinstance(cfg, str):  # (older callers: an engine name)
+        cfg = {"id": cfg, "engine": cfg, "channel": "", "device": "", "label": cfg}
+    cid, engine, label = cfg["id"], cfg["engine"], cfg["label"]
     public = [p for p in pages if not p.get("auth")]
     behind = len(pages) - len(public)
     out: list[dict] = []
     failed = 0
     mask = mask_selectors()
+    tag = re.sub(r"[^A-Za-z0-9]+", "-", cid).strip("-").lower()
     try:
         from playwright.sync_api import sync_playwright
         with sync_playwright() as pw:
             from .browsers import launch_proxy
-            browser = getattr(pw, engine).launch(**launch_proxy())
+            launch = dict(launch_proxy())
+            if cfg.get("channel"):
+                launch["channel"] = cfg["channel"]
+            if cfg.get("device"):
+                descriptor = dict(pw.devices[cfg["device"]])
+                engine = descriptor.pop("default_browser_type", engine)
+                sizes = [("device", descriptor, False)]
+            else:
+                sizes = [("desktop", {"viewport": {"width": 1366, "height": 900}}, True),
+                         ("phone", {"viewport": {"width": 390, "height": 844}}, False)]
+            browser = getattr(pw, engine).launch(**launch)
+            version = browser.version
             try:
                 for p in public:
                     if urlparse(p["url"]).scheme not in ("http", "https") or is_metadata_host(urlparse(p["url"]).hostname):
                         continue  # (only the web pages the crawl opened; never a cloud metadata address)
-                    slug = f"{p['slug']}__{engine}"
+                    slug = f"{p['slug']}__{tag}"
                     looks = {}
-                    for width, size, full in (("desktop", (1366, 900), True), ("phone", (390, 844), False)):
-                        ctx = browser.new_context(viewport={"width": size[0], "height": size[1]},
-                                                  ignore_https_errors=True)
+                    for width, options, full in sizes:
+                        ctx = browser.new_context(**options, ignore_https_errors=True)
                         try:
                             tab = ctx.new_page()
                             tab.goto(p["url"], wait_until="load", timeout=30000)
@@ -374,25 +459,33 @@ def _engine_looks(engine: str, pages: list[dict], run_dir: Path) -> tuple[list[d
                                 continue
                             dest.parent.mkdir(parents=True, exist_ok=True)
                             tab.screenshot(path=str(dest), full_page=full)
-                            looks[width] = dict(tab.evaluate(VISUAL_JS, mask), shot=f"visual/{name}")
+                            look = dict(tab.evaluate(VISUAL_JS, mask), shot=f"visual/{name}")
+                            look["render"] = dict(look.get("render") or {}, engine=engine,
+                                                  channel=cfg.get("channel") or "", device=cfg.get("device") or "",
+                                                  version=version)
+                            looks[width] = look
                         except Exception as e:
-                            print(f"  [visual] {engine}: {p['url']} ({width}) could not be opened: "
+                            print(f"  [visual] {label}: {p['url']} ({width}) could not be opened: "
                                   f"{str(e).splitlines()[0][:100]}")
                         finally:
                             ctx.close()
                     if looks:
-                        rel = save_capture(run_dir, slug, p["url"], looks.get("desktop"), looks.get("phone"))
+                        rel = save_capture(run_dir, slug, p["url"], looks.get("desktop"), looks.get("phone"),
+                                           looks.get("device"))
                         if rel:
-                            out.append(dict(p, slug=slug, visual=rel, engine=engine))
+                            out.append(dict(p, slug=slug, visual=rel, engine=cid,
+                                            config={"label": label, "engine": engine, "version": version,
+                                                    "channel": cfg.get("channel") or "",
+                                                    "device": cfg.get("device") or ""}))
                     else:
                         failed += 1
             finally:
                 browser.close()
     except Exception as e:
-        return [], f"not compared: {engine} could not start ({str(e).splitlines()[0][:120]})"
-    note = f"{len(out)} page(s) compared with the {engine} approved look"
+        return [], f"blocked - not verified: {label} could not start here ({str(e).splitlines()[0][:120]})"
+    note = f"{len(out)} page(s) compared with the {label} approved look"
     if failed:
-        note += f"; {failed} page(s) could not be opened in {engine} (not compared - never counted as the same)"
+        note += f"; {failed} page(s) could not be opened in {label} (not compared - never counted as the same)"
     if behind:
         note += f"; {behind} page(s) behind the login left out (this browser is not signed in)"
     return out, note
@@ -422,9 +515,15 @@ def _check_page(tab, p: dict, run_dir: Path, site: str, index: dict) -> dict:
     if cap is None:
         r["status"] = "unreadable"
         return r
+    if p.get("config"):
+        r["config"] = p["config"]
     old = index["pages"].get(key)
-    if not old:  # nothing to compare with: this look becomes its baseline when the run finishes
-        r["status"] = "new"
+    if not old:  # nothing to compare with: this look becomes its baseline when the run finishes - unless the page
+        # already has an approved look in another configuration: then this new configuration waits for a person (C5)
+        others = sorted(k for k in index["pages"] if k != key and _page_of(k) == _page_of(key))
+        r["status"] = "new_config" if others else "new"
+        if others:
+            r["approved_in"] = others[:5]
         return r
     from .my_tests import baseline_is_linked
     vdir = baseline_path(site) / "visual"
@@ -435,6 +534,11 @@ def _check_page(tab, p: dict, run_dir: Path, site: str, index: dict) -> dict:
         masks = [m for m in (now.get("masked") or []) + (then.get("masked") or []) if isinstance(m, list) and len(m) == 4]
         then = _without_masked(then, masks)  # (an approved look taken before the mask: its masked elements left out)
         changes = compare_layout(then, now, settings.visual_move_px)
+        differ, notes = render_differences(then.get("render"), now.get("render"))
+        if differ:
+            r.setdefault("config_changed", {})[w] = differ
+        if notes:
+            r.setdefault("config_notes", {})[w] = notes
         if masks:
             r.setdefault("masked", {})[w] = len(masks)
         res = {"changes": changes, "shot": now.get("shot")}
@@ -462,6 +566,8 @@ def _check_page(tab, p: dict, run_dir: Path, site: str, index: dict) -> dict:
                 res["picture_error"] = str(e).splitlines()[0][:150]
         r["widths"][w] = res
     r["status"] = "changed" if any(res["changes"] for res in r["widths"].values()) else "same"
+    if r.get("config_changed"):  # (C5) another rendering configuration: never 'the same', a person approves it
+        r["status"] = "config_changed"
     return r
 
 
@@ -482,7 +588,9 @@ def mask_selectors() -> str:
 
 
 def extra_engines() -> list[str]:
-    """VISUAL_BROWSERS: the engines (besides the crawl's Chromium) whose look is compared with their own approved look."""
+    """VISUAL_BROWSERS: the browsers (besides the crawl's Chromium) whose look is compared with their own approved
+    look - Playwright's firefox and webkit, and the installed branded channels chrome (Google Chrome) and msedge
+    (Microsoft Edge), each with its own approved look (C5: a channel is no longer folded into Chromium)."""
     from .browsers import normalize_browser
     out = []
     for part in str(settings.visual_browsers or "").split(","):
@@ -492,9 +600,52 @@ def extra_engines() -> list[str]:
             name = normalize_browser(part)
         except ValueError:
             continue
-        engine = {"chrome": "chromium", "msedge": "chromium"}.get(name, name)
-        if engine in ("firefox", "webkit") and engine not in out:
-            out.append(engine)
+        if name in ("firefox", "webkit", "chrome", "msedge") and name not in out:
+            out.append(name)
+    return out
+
+
+def device_profiles() -> list[str]:
+    """VISUAL_DEVICES: Playwright device profile names ('Pixel 7, iPhone 13'), each compared with its own approved look
+    (its screen size, pixel ratio, user agent, touch and mobile emulation). At most 10, each at most 60 characters."""
+    out = []
+    for part in str(getattr(settings, "visual_devices", "") or "").replace("\n", ",").split(","):
+        name = " ".join(part.split())[:60]
+        if name and name not in out:
+            out.append(name)
+    return out[:10]
+
+
+def extra_configs() -> list[dict]:
+    """(C5) Every other rendering configuration of this run: {id, label, engine, channel, device, blocked}. A branded
+    channel that is not installed, or a device profile Playwright does not know, is 'blocked' with the reason (reported
+    as not verified, never compared). WebKit is Playwright's WebKit build - never called Safari."""
+    from .browsers import ENGINES, LABELS, _channel_installed
+    out = []
+    for name in extra_engines():
+        engine, channel = ENGINES[name]
+        cfg = {"id": name, "label": LABELS.get(name, name), "engine": engine, "channel": channel or "", "device": ""}
+        if channel and not _channel_installed(channel):
+            cfg["blocked"] = f"blocked - not verified: {cfg['label']} is not installed on this machine"
+        out.append(cfg)
+    known: dict = {}
+    if device_profiles():
+        try:
+            from playwright.sync_api import sync_playwright
+            with sync_playwright() as pw:
+                known = {k: v.get("default_browser_type", "chromium") for k, v in pw.devices.items()}
+        except Exception:  # (Playwright unavailable: each profile is reported as not verified below)
+            known = {}
+    lower = {k.lower(): k for k in known}
+    for name in device_profiles():
+        real = lower.get(name.lower())
+        engine = known.get(real or "", "chromium")
+        shown = "WebKit (Playwright build, not Safari)" if engine == "webkit" else LABELS.get(engine, engine)
+        cfg = {"id": f"device: {real or name}", "label": f"{real or name} profile in {shown}", "engine": engine,
+               "channel": "", "device": real or ""}
+        if not real:
+            cfg["blocked"] = f"blocked - not verified: '{name}' is not a device profile Playwright knows"
+        out.append(cfg)
     return out
 
 
@@ -553,7 +704,8 @@ def _keep_history(site_key: str, old: dict | None, run_id: str) -> dict:
 
 
 def approve(run_dir: Path, keys: list[str] | None = None, *, approver: str = "", reason: str = "") -> int:
-    """A person approved the new look of these pages of this run (None = every changed page): it becomes the baseline
+    """A person approved the new look of these pages of this run (None = every page waiting for approval: changed, in
+    a different rendering configuration, or a new configuration of a known page - NEEDS_APPROVAL): it becomes the baseline
     the next runs compare with. Needs the approver's name AND a reason, given at the moment of approval (a configured
     name is never an approval). Each approval is recorded (visual/approvals.jsonl and the page's 'approval'): who,
     when, why, which run, the previous and the proposed pictures (SHA-256) and the difference evidence; the previous
@@ -572,7 +724,7 @@ def approve(run_dir: Path, keys: list[str] | None = None, *, approver: str = "",
     site = json.loads((run_dir / "run_args.json").read_text(encoding="utf-8"))["site_key"]
     index, n, records = load_index(site), 0, []
     for r in report["pages"]:
-        if r["status"] == "changed" and (keys is None or r["key"] in keys):
+        if r["status"] in NEEDS_APPROVAL and (keys is None or r["key"] in keys):
             cap = _capture(run_dir, r)
             if not cap:
                 continue
@@ -585,16 +737,20 @@ def approve(run_dir: Path, keys: list[str] | None = None, *, approver: str = "",
             _store(site, index, r["key"], cap, run_dir, r["title"], run_dir.name)
             record = {"page": r["key"], "url": r.get("url"), "approver": approver, "reason": reason,
                       "at": datetime.now().isoformat(timespec="seconds"), "run_id": run_dir.name,
-                      "previous": previous, "proposed": proposed, "difference": diff}
+                      "previous": previous, "proposed": proposed, "difference": diff,
+                      "configuration": r.get("config") or {}, "configuration_changed": r.get("config_changed") or {}}
             if r["key"] in index["pages"]:
                 index["pages"][r["key"]]["approval"] = record
             records.append(record)
+            was = r["status"]
+            record["was"] = was
+            if was in report.get("counts", {}):
+                report["counts"][was] -= 1
             r["status"], r["approval"], n = "approved", {"approver": approver, "reason": reason,
                                                           "at": record["at"]}, n + 1
     if n:
         _save_index(site, index)
         _append_approvals(site, records)
-        report["counts"]["changed"] -= n
         report["counts"]["approved"] = report["counts"].get("approved", 0) + n
         from .finalization import write_text_unless_linked
         write_text_unless_linked(run_dir, "visual.json", json.dumps(report, indent=1))

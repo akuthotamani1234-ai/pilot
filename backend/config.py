@@ -201,13 +201,31 @@ class Settings:
     # R8: the promotion rules the owner declares (JSON), never guessed: {"expired": "OLD10", "min_purchase": {"code":
     # "BIG20", "min": 100}, "one_coupon": ["SAVE10", "BIG20"], "free_shipping_over": 150} - each key optional
     promo_rules: str = os.getenv("TEST_PROMO_RULES", "")
+    # C6-C9: the shop's own rules the owner declares (JSON), never guessed: {"return_restocks": true, "max_qty": 5,
+    # "compare_limit": 4, "cod": {"min": 10, "max": 500, "regions_blocked": ["Canada"], "regions_allowed": ["United
+    # States"]}} - each key optional; a rule that is not declared is reported as needing configuration, not assumed
+    shop_rules: str = os.getenv("TEST_SHOP_RULES", "")
     # R9: every secured API operation that documents 401 / 403 is also sent without a credential and with an invalid
     # one (writes only for the methods the run allows); a second LOWER-role token (API_LIMITED_TOKEN, a secret: from
     # the environment only, never shown) checks the documented 403s. Off unless asked
     api_auth_matrix: bool = os.getenv("API_AUTH_MATRIX", "0").lower() in ("1", "true", "yes")
+    # C10 (with API_AUTH_MATRIX): which declared role may use which operation - JSON {"viewer": {"allow": ["GET /items"],
+    # "deny": ["POST /items"]}}; each role's token is a SECRET in API_ROLE_TOKENS (environment only, JSON {"viewer":
+    # "<token>"}, never shown). An expired token you supply is API_EXPIRED_TOKEN (a secret too)
+    api_role_access: str = os.getenv("API_ROLE_ACCESS", "")
+    # C10: resources the run's account owns that ANOTHER account must not read - JSON [{"operation": "GET /orders/{id}",
+    # "path_params": {"id": 17}, "other": "limited" | "<role>"}]
+    api_cross_account: str = os.getenv("API_CROSS_ACCOUNT", "")
     # R10: on an Android phone / emulator, switch Wi-Fi and mobile data off with the app open and back on (the app must
     # not crash and must recover). The phone's network is always put back. Off unless asked
     android_network_check: bool = os.getenv("ANDROID_NETWORK_CHECK", "0").lower() in ("1", "true", "yes")
+    # C11: a SAFE action of the app to tap without a network (JSON {"tap": "Add to cart", "result": "Added to cart"}): what
+    # happens to it when the network comes back - done once, twice (duplicate), or lost. Never a protected action
+    # (payment, delete, a write this run does not allow)
+    android_network_action: str = os.getenv("ANDROID_NETWORK_ACTION", "")
+    # C11: report what an iOS run can do about network interruption (ios_network.json): today UNSUPPORTED (the
+    # Simulator shares the Mac's network; XCUITest has no network switch) - nothing on the host is changed
+    ios_network_check: bool = os.getenv("IOS_NETWORK_CHECK", "0").lower() in ("1", "true", "yes")
     # staging on a host that does not look like a test copy: data is only changed after this second confirmation
     confirm_writes: bool = os.getenv("CONFIRM_WRITES", "0").lower() in ("1", "true", "yes")
     # Human review between test design and the scripts: auto = on staging, on = always, off = never
@@ -235,6 +253,9 @@ class Settings:
     network_checks: bool = os.getenv("NETWORK_CHECKS", "false").lower() == "true"
     network_max_pages: int = int(os.getenv("NETWORK_MAX_PAGES", "5"))
     network_slow_ms: int = int(os.getenv("NETWORK_SLOW_MS", "1500"))
+    # C11: a Playwright device profile for the network checks ("Pixel 7"): Android Chrome SIMULATED in Chromium (its
+    # screen, pixel ratio, user agent, touch) - labelled a simulation, never a real phone
+    network_device: str = os.getenv("NETWORK_DEVICE", "")
     # authentication checks (backend/auth_checks.py) after the crawler signed in: logout, a dropped session, a second
     # tab / a new browser, 'remember me', two accounts (TEST_ACCOUNTS) and - with a CONTROLLED test mailbox only -
     # the password-reset link. Each in its own fresh browser; never on production. Off by default.
@@ -255,6 +276,10 @@ class Settings:
     # (R3) CSS selectors of areas a person chose to leave out of the comparison ("#clock, .user-avatar"): their pixels
     # and the elements inside them are not compared. The run's own screenshots are never painted over.
     visual_mask: str = os.getenv("VISUAL_MASK", "")
+    # (C5) Playwright device profiles whose look is compared with ITS OWN approved look ("Pixel 7, iPhone 13"): the
+    # profile's screen size, pixel ratio, user agent, touch and mobile emulation, in its own engine (an iPhone or iPad
+    # profile runs in Playwright's WebKit build - an emulation, never Safari or a real device)
+    visual_devices: str = os.getenv("VISUAL_DEVICES", "")
     # DEPRECATED and ignored (visual.py): read only to warn that a changed look still needs a person's approval
     visual_auto_approve: bool = os.getenv("VISUAL_AUTO_APPROVE", "false").lower() == "true"
 

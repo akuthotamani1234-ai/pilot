@@ -10,6 +10,11 @@ with the same page on a normal network:
   interrupted    the page's first own data request (fetch / XHR) is aborted: the page must not go blank or throw;
                  a reload without the fault must show the page again (recovery)
 
+C11: back online, the page is first looked at WITHOUT a reload - a page still saying it is offline after the network
+came back is a finding (it does not notice the network returned). NETWORK_DEVICE (a Playwright device profile, e.g.
+'Pixel 7') runs every check with that phone's screen, pixel ratio, user agent and touch: a SIMULATION of Android
+Chrome in Playwright's Chromium, labelled so - never a real Android Chrome or a real device.
+
 Only GET page loads and the page's own scripts run - nothing is clicked, typed or submitted. Delays and aborts are
 made inside the test browser (Playwright routing), so the website itself is never loaded harder. Never on production
 (the run's environment decides), only when NETWORK_CHECKS=true.
@@ -17,8 +22,20 @@ made inside the test browser (Playwright routing), so the website itself is neve
 from __future__ import annotations
 
 import json
+import re
 import time
 from pathlib import Path
+
+OFFLINE_SAID = re.compile(r"\b(you are offline|you're offline|no (internet|network) connection|connection lost|"
+                          r"not connected to the internet|check your (internet|connection|network))\b", re.I)
+
+
+def verification(device: str = "") -> str:
+    """How this run's network results were obtained - a simulation in Playwright's browser, never a device."""
+    if device:
+        return (f"simulated: Playwright Chromium with the '{device}' device profile (screen, pixel ratio, user agent, "
+                "touch) - not a real Android Chrome or device")
+    return "simulated: Playwright Chromium on this computer (desktop)"
 
 _STATE_JS = """() => ({text: (document.body && document.body.innerText || '').trim().slice(0, 4000),
                      title: document.title})"""
@@ -45,16 +62,20 @@ def _open(context, url: str, timeout_ms: int, errors: list[str]):
     return page
 
 
-def check_page(browser, url: str, *, slow_ms: int = 1500, timeout_ms: int = 30000) -> dict:
-    """The three checks of one page. {"url", "baseline", "checks": [...], "findings": [...]} - never raises."""
+def check_page(browser, url: str, *, slow_ms: int = 1500, timeout_ms: int = 30000,
+               device: dict | None = None) -> dict:
+    """The three checks of one page. {"url", "baseline", "checks": [...], "findings": [...]} - never raises.
+    device: Playwright device descriptor options for every context (C11, NETWORK_DEVICE)."""
     out: dict = {"url": url, "checks": [], "findings": []}
+    options = dict(device or {})
+    options.pop("default_browser_type", None)
 
     def finding(check: str, rule: str, detail: str, evidence: dict) -> None:
         out["findings"].append({"check": check, "rule": rule, "url": url, "detail": detail, "evidence": evidence})
 
     # the page on a normal network: what the others are compared with
     try:
-        ctx = browser.new_context()
+        ctx = browser.new_context(**options)
         base_errors: list[str] = []
         page = _open(ctx, url, timeout_ms, base_errors)
         base = _state(page)
@@ -65,7 +86,7 @@ def check_page(browser, url: str, *, slow_ms: int = 1500, timeout_ms: int = 3000
 
     # offline for a moment, then back online + reload
     errors: list[str] = []
-    ctx = browser.new_context()
+    ctx = browser.new_context(**options)
     try:
         page = _open(ctx, url, timeout_ms, errors)
         before_errors = len(errors)
@@ -74,11 +95,19 @@ def check_page(browser, url: str, *, slow_ms: int = 1500, timeout_ms: int = 3000
         offline = _state(page)
         new_errors = errors[before_errors:]
         ctx.set_offline(False)
+        page.wait_for_timeout(2500)  # (C11: back online, WITHOUT a reload - does the page notice by itself?)
+        in_place = _state(page)
         page.reload(wait_until="load", timeout=timeout_ms)
         page.wait_for_timeout(400)
         recovered = _state(page)
+        stale = OFFLINE_SAID.search(in_place.get("text") or "")
         out["checks"].append({"check": "offline", "text_chars_offline": len(offline["text"]),
-                              "uncaught_errors_offline": len(new_errors), "recovered": not _lost(base, recovered)})
+                              "uncaught_errors_offline": len(new_errors), "recovered": not _lost(base, recovered),
+                              "said_offline": bool(OFFLINE_SAID.search(offline.get("text") or "")),
+                              "recovered_without_reload": not stale and not _lost(base, in_place)})
+        if stale:
+            finding("offline", "stale-offline-message", "back online, the page still said it was offline (it did not "
+                    "notice the network came back without a reload)", {"says": stale.group(0)})
         if _lost(base, offline):
             finding("offline", "content-lost-offline", "the page went blank (or lost most of its content) when the "
                     "network went away", {"before_chars": len(base["text"]), "offline_chars": len(offline["text"])})
@@ -95,7 +124,7 @@ def check_page(browser, url: str, *, slow_ms: int = 1500, timeout_ms: int = 3000
 
     # slow network: every response of this page delayed
     errors = []
-    ctx = browser.new_context()
+    ctx = browser.new_context(**options)
     try:
         def delay(route):
             # the page itself and its data requests (pictures and fonts stay fast: the handler runs one at a time)
@@ -127,7 +156,7 @@ def check_page(browser, url: str, *, slow_ms: int = 1500, timeout_ms: int = 3000
 
     # the page's first own data request (fetch / XHR) aborted, then a reload without the fault
     errors = []
-    ctx = browser.new_context()
+    ctx = browser.new_context(**options)
     aborted: list[str] = []
     try:
         def abort_first(route):
@@ -173,15 +202,18 @@ def allowed(environment: str) -> tuple[bool, str]:
     return True, ""
 
 
-def run(browser, urls: list[str], run_dir: str | Path, *, environment: str, slow_ms: int = 1500) -> dict:
+def run(browser, urls: list[str], run_dir: str | Path, *, environment: str, slow_ms: int = 1500,
+        device: str = "", descriptor: dict | None = None) -> dict:
     """The checks of the given pages; network.json. Refused (and said so) on production."""
     ok, why = allowed(environment)
-    result: dict = {"pages": [], "findings": [], "environment": environment}
+    result: dict = {"pages": [], "findings": [], "environment": environment, "verification": verification(device)}
+    if device:
+        result["device"] = device
     if not ok:
         result["skipped"] = why
     else:
         for url in urls:
-            page = check_page(browser, url, slow_ms=slow_ms)
+            page = check_page(browser, url, slow_ms=slow_ms, device=descriptor)
             result["pages"].append(page)
             result["findings"] += page["findings"]
     from .finalization import write_text_unless_linked

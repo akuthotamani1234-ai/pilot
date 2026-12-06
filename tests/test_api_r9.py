@@ -92,7 +92,7 @@ def test_an_api_that_breaks_its_promises_fails_with_the_reason(bug, failing, why
     r = got[failing]
     assert r["status"] == "Failed" and why in r["reason"], r
     if bug in ("open", "role"):
-        assert r["category"].startswith("Validation defect")  # (a refused request answered 2xx)
+        assert r["category"].startswith("Authorization defect")  # (a request that must be refused answered 2xx)
     assert GOOD not in json.dumps(got) and LIMITED not in json.dumps(got)
 
 

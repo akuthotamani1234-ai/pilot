@@ -111,6 +111,34 @@ def environment_problems(c: IosConfig, run=subprocess.run, http_get=None) -> lis
     return problems
 
 
+def network_support(c: IosConfig) -> dict:
+    """C11: which network interruption checks an iOS run can do - established, not forced. Each item is
+    'unsupported' or 'blocked' with the reason; nothing here changes a network.
+
+      simulator  an iOS Simulator uses the Mac's own network: there is no per-simulator network switch (simctl has
+                 none), and cutting the Mac's network would cut the Studio, Appium and everything else on the host -
+                 never done without the owner's explicit authorization, so: unsupported here
+      device     Appium's XCUITest driver has no network on/off command for iOS (Android's setNetworkConnection does
+                 not exist there); Wi-Fi can only be switched by a person (Control Center) or with Xcode's
+                 'Network Link Conditioner' / Devices window conditions set by a person - so: unsupported automated,
+                 a person can run the same scenario by hand
+      web pages  a hybrid app's WebView or Safari pages: the same offline / slow / interrupted checks run on the web
+                 pages in Playwright's WebKit build (NETWORK_CHECKS) - a simulation, not Safari or the device"""
+    where = "a real device" if c.real_device else "the iOS Simulator"
+    reason = ("Appium's XCUITest driver has no command to switch an iOS device's network; Wi-Fi is switched by a "
+              "person (Control Center) or Xcode's Network Link Conditioner" if c.real_device else
+              "the iOS Simulator shares the Mac's network (no per-simulator switch); cutting the Mac's network would "
+              "change the host and is never done without the owner's explicit authorization")
+    scenarios = ("interruption", "reconnection", "interrupted requests", "offline", "recovery", "session recovery",
+                 "data consistency", "duplicate submission", "pending operations", "network restoration")
+    return {"target": where, "automated": False, "status": "unsupported", "reason": reason,
+            "scenarios": dict.fromkeys(scenarios, "unsupported"),
+            "alternatives": ["run the same scenarios by hand on the device (Control Center / Network Link Conditioner) "
+                             "and record the result", "web pages of a hybrid app: NETWORK_CHECKS in Playwright's WebKit "
+                             "build (simulated - not Safari, not the device)"],
+            "verification": "unsupported - not verified"}
+
+
 # ---------------------------------------------------------------- the screen
 
 def screen(page_source: str, limit: int = 120) -> list[dict]:

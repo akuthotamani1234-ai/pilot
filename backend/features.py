@@ -195,6 +195,15 @@ def page_features(p: dict) -> list[dict]:
             break
     if f["add"] and p.get("stock"):  # (W8: a stated stock on a product page)
         out.append({"kind": "stock", "text": p["stock"][0][:80]})
+    if p.get("soldOut"):  # (C6: a product page that says it is sold out - its Add to cart may be disabled)
+        from .agents.test_design import ADD_TO_CART
+        add = next((b for b in p.get("buttons", []) if b.get("selector") and (b.get("count") or 1) == 1
+                    and ADD_TO_CART.search((b.get("text") or "").strip())), None)
+        if add:
+            out.append({"kind": "sold_out", "text": p["soldOut"][0][:60], "add": add["selector"]})
+    if f["add"] and p.get("soldOutOptions"):  # (C6: an option that says it is out of stock)
+        box = p["soldOutOptions"][0]
+        out.append({"kind": "sold_out_option", "selector": box["selector"], "options": box["options"]})
     if f["add"] and p.get("payNotes"):  # (R5: the website states cash on delivery)
         out.append({"kind": "cod", "text": p["payNotes"][0][:80]})
     if f["add"]:  # (R6: a product comparison)

@@ -447,12 +447,16 @@ def _hover_test(cid, title, c):
 
 
 def _drag_test(cid, title, c):
-    """R2: the page must change, the dragged item must still be on the page, and a drop area must receive it."""
+    """R2 + C4: the page must change, the dragged item must still be on the page, and a drop area must receive it -
+    once (not duplicated); before / after screenshots are kept as evidence."""
     lines = _changes_test(cid, title, c, [
         f"    target = page.locator({c['target']!r}).first",
         "    name = _qa_item_name(el)",
         "    target_before = target.inner_text()",
-        "    _qa_drag(page, el, target, lambda: page.locator('body').inner_text() != before)"],
+        "    count_before = before.count(name) if name else 0",
+        "    _qa_evidence_shot(page, 'before')",
+        "    _qa_drag(page, el, target, lambda: page.locator('body').inner_text() != before)",
+        "    _qa_evidence_shot(page, 'after')"],
         "Dragging it changed nothing on the page")
     check = ["    now = page.locator('body').inner_text()",
              "    if name:",
@@ -460,9 +464,54 @@ def _drag_test(cid, title, c):
     if c.get("dropzone"):
         check += ["    landed = target.evaluate('(t, n) => (t.innerText || \"\").includes(n)', name) if name else False",
                   "    assert landed or target.inner_text() != target_before, \\",
-                  "        f'The item {name!r} was dragged onto the drop area, but the drop area did not receive it'"]
+                  "        f'The item {name!r} was dragged onto the drop area, but the drop area did not receive it'",
+                  "    if name and landed:",
+                  "        got = target.inner_text().count(name) - target_before.count(name)",
+                  "        assert got == 1, f'The drop area received {name!r} {got} times (dragged once)'",
+                  "        assert now.count(name) <= count_before + 1, \\",
+                  "            f'After the drop {name!r} is on the page {now.count(name)} times (before: {count_before})'",
+                  "        _step_ok(f'{name!r} moved into the drop area, once (on the page {count_before} -> '",
+                  "                 f'{now.count(name)} time(s))')"]
     at = next(i for i, ln in enumerate(lines) if ln.startswith("    assert page.locator('body').inner_text() != before"))
     return lines[:at + 1] + check + lines[at + 1:]
+
+
+def _drag_invalid_test(cid, title, c):
+    """C4: an item dropped onto a drop area that says it takes nothing, or outside every drop area, stays in its own
+    list exactly once (not lost, not duplicated) and the locked area does not receive it; screenshots as evidence."""
+    where = c.get("where") or "outside every drop area"
+    target = (f"page.locator({c['target']!r}).first" if c.get("target") else
+              "page.locator('h1, h2').filter(has_not=page.locator('[draggable=true]')).first")
+    group = (f"page.locator({c['group']!r}).first" if c.get("group") else "None")
+    return _head(cid, title, "console_errors") + [
+        "    errors_before = len(console_errors)",
+        f"    where = {where!r}",
+        f"    el = page.locator({c['selector']!r}).first",
+        "    expect(el, 'it should be visible').to_be_visible()",
+        "    name = _qa_item_name(el)",
+        f"    target = {target}",
+        "    if not target.count():",
+        "        pytest.skip('No place outside the drop areas (a heading) to drop the item on')",
+        f"    group = {group}",
+        "    listed = (lambda: group.evaluate(QA_LIST_ITEMS_JS)) if group is not None else (lambda: [])",
+        "    in_list, body = listed(), page.locator('body').inner_text()",
+        "    count_before, target_before = body.count(name), target.inner_text()",
+        "    _qa_evidence_shot(page, 'before')",
+        "    _qa_drag(page, el, target, lambda: listed() != in_list or page.locator('body').inner_text() != body)",
+        "    page.wait_for_timeout(600)",
+        "    _qa_evidence_shot(page, 'after')",
+        "    now = page.locator('body').inner_text()",
+    ] + ([
+        "    assert name not in target.inner_text() or name in target_before, \\",
+        "        f'Dropped {where}, {name!r} was received there'",
+    ] if c.get("target") else []) + [
+        "    assert now.count(name) == count_before, \\",
+        "        f'After dropping {name!r} {where} it is on the page {now.count(name)} time(s); before: {count_before}'",
+        "    assert listed() == in_list, f'Dropping {name!r} {where} took it out of its list: before {in_list}, '\\",
+        "        f'after {listed()}'",
+    ] + [
+        "    _step_ok(f'{name!r} dropped {where} stayed in its list, exactly once: {in_list}')",
+    ] + _no_new_errors("It")
 
 
 def _drag_reorder_test(cid, title, c):
@@ -477,11 +526,18 @@ def _drag_reorder_test(cid, title, c):
         "    kids = box.locator(':scope > *')",
         "    first = kids.filter(has_text=before[0]).first",
         "    last = kids.filter(has_text=before[-1]).last",
+        "    _qa_evidence_shot(page, 'before')",
         "    _qa_drag(page, first, last, lambda: items() != before)",
+        "    _qa_evidence_shot(page, 'after')",
         "    after = items()",
         "    assert sorted(after) == sorted(before), \\",
         "        f'Reordering lost or duplicated items: before {before}, after {after}'",
         "    assert after != before, 'Dragging the first item onto the last did not change the order'",
+        "    others = lambda xs: [x for x in xs if x != before[0]]",
+        "    assert others(after) == others(before), \\",
+        "        f'Moving {before[0]!r} changed the order of the other items: before {before}, after {after}'",
+        "    assert after.index(before[0]) > 0, f'{before[0]!r} did not move: before {before}, after {after}'",
+        "    _step_ok(f'the order went {before} -> {after}: every item once, the others in their order')",
     ] + _no_new_errors("It")
 
 
@@ -676,6 +732,7 @@ CONTROL_TESTS = {"dropdown": _dropdown_test, "radio": _radio_test, "checkbox": _
                  "textbox": _textbox_test, "opens": _opens_test,
                  "tabs": _tabs_test, "modal": _modal_test, "dialog": _dialog_test, "sort": _sort_test,
                  "next": _next_test, "hover": _hover_test, "drag": _drag_test, "drag_reorder": _drag_reorder_test,
+                 "drag_invalid": _drag_invalid_test,
                  "slider": _slider_test,
                  "upload": _upload_test, "upload_wrong_type": _upload_wrong_type_test,
                  "dialog_cancel": _dialog_cancel_test, "login_wrong": _login_wrong_test, "login_ok": _login_ok_test,
@@ -1872,6 +1929,13 @@ def _qa_item_name(el):
         return (el.inner_text() or "").strip().splitlines()[0][:60]
     except Exception:
         return ""
+
+
+def _qa_evidence_shot(page, label):
+    """A screenshot kept as the evidence of a step (before / after an action): saved by the conftest next to the
+    run's screenshots, listed in the test's result. Never a reason to fail."""
+    if hasattr(pytest, 'qa_evidence_shot'):
+        pytest.qa_evidence_shot(page, label)
 
 
 def _qa_drag(page, src, dst, moved):

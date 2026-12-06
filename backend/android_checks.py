@@ -8,6 +8,14 @@
                  must not close or crash (an offline message is noted when it shows one); then switched back on - the
                  app must recover: still open, no crash, no "offline" message left. The phone's network is ALWAYS put
                  back as it was, also when a step fails
+                 C11: the network is also cut while the app is STARTING (an interrupted load); a signed-in user must
+                 still be signed in after the network came back (session recovery); and with a declared safe action
+                 (ANDROID_NETWORK_ACTION = {"tap": "Add to cart", "result": "Added to cart"}) tapped WITHOUT a network, what
+                 the app did with it once the network is back: done once (passed), done twice or more (duplicate
+                 submission), not done and never said (lost silently), or refused offline and said so. Each result says
+                 how it was verified: on an emulator, or on a physical device as adb reports it. A protected action
+                 (payment, delete, ...) is never tapped. Hybrid apps (WebView) are checked the same way - the phone's
+                 network is cut for the whole app
 
 Every phone setting changed here (dark mode, font size, the app's language) is put back afterwards, also when a
 check fails. Results go to the session's findings / tries (they reach the report) and to android_checks.json.
@@ -126,6 +134,35 @@ def offline_message(screen: dict) -> str:
 def crash_lines(crash_log: str, package: str) -> int:
     """How many lines of the phone's crash log name the app (a new one = the app crashed)."""
     return sum(1 for line in (crash_log or "").splitlines() if package and package in line)
+
+
+SIGN_IN_WORDS = re.compile(r"\b(sign ?in|log ?in|login)\b", re.I)
+
+
+def login_screen(screen: dict) -> bool:
+    """A sign-in screen: a password field, or an input next to a 'Sign in' / 'Log in' text."""
+    elements = (screen or {}).get("elements") or []
+    if any(e.get("password") for e in elements):
+        return True
+    return any(e.get("type") == "input" or e.get("input_capable") for e in elements) and \
+        bool(SIGN_IN_WORDS.search(screen_text(screen)))
+
+
+def parse_network_action(text: str) -> dict | None:
+    """ANDROID_NETWORK_ACTION -> {"tap", "result"}; None when not declared; ValueError when it is not that shape."""
+    if not str(text or "").strip():
+        return None
+    data = json.loads(text)
+    if not isinstance(data, dict) or not isinstance(data.get("tap"), str) or not isinstance(data.get("result"), str) \
+            or not data["tap"].strip() or not data["result"].strip():
+        raise ValueError('ANDROID_NETWORK_ACTION must be {"tap": "<visible text>", "result": "<text it shows once>"}')
+    return {"tap": data["tap"].strip()[:80], "result": data["result"].strip()[:80]}
+
+
+def count_text(screen: dict, text: str) -> int:
+    """How many elements of the screen show this text (a submitted item listed once, twice ...)."""
+    want = text.casefold()
+    return sum(1 for e in (screen or {}).get("elements") or [] if want in str(e.get("text") or "").casefold())
 
 
 def is_emulator(device_id: str, qemu: str = "") -> bool:
@@ -307,13 +344,26 @@ class Checks:
             self.note("Network interruption", "not testable here", "the app was not in front before the network was cut")
             return
         result = {"cut": False, "alive_offline": None, "offline_message": "", "restored": False,
-                  "reconnected": False, "alive_after": None, "still_offline": "", "crashed": False}
+                  "reconnected": False, "alive_after": None, "still_offline": "", "crashed": False,
+                  "verification": self._verification(), "interrupted_load": None, "signed_in_before": None,
+                  "session_kept": None}
         self.results["network"] = result
         try:
+            before = self.inspect()
+            result["signed_in_before"] = not login_screen(before)
+        except Exception:
+            before = None
+        try:
+            try:  # (C11: the network goes away while the app is starting - its first requests are interrupted)
+                self.driver.terminate_app(self.package)
+            except Exception:
+                pass
+            self.driver.activate_app(self.package)
             self.shell("svc", "wifi", "disable")
             self.shell("svc", "data", "disable")
             result["cut"] = True
             self.sleep(3)
+            result["interrupted_load"] = self.in_front()
             self.relaunch()  # (opened again without a network: what a user sees on a train)
             result["alive_offline"] = self.in_front()
             if result["alive_offline"]:
@@ -333,10 +383,26 @@ class Checks:
         self.sleep(2)
         self.relaunch()
         result["alive_after"] = self.in_front()
+        after = None
         if result["alive_after"]:
-            result["still_offline"] = offline_message(self.inspect()) if result["reconnected"] else ""
+            after = self.inspect()
+            result["still_offline"] = offline_message(after) if result["reconnected"] else ""
+            if result["signed_in_before"] and result["reconnected"]:
+                result["session_kept"] = not login_screen(after)
         result["crashed"] = self._crashes() > crashes
         where = "network interruption"
+        if result["interrupted_load"] is False:
+            self.finding(where, "The app closed when the network went away while it was starting")
+        elif result["interrupted_load"]:
+            self.note("The network went away while the app was starting", "passed", "the app stayed open")
+        if result["session_kept"] is False:
+            self.finding(where, "The user was signed out after the network came back (the session was not recovered)",
+                         "signed in before the network was cut; a sign-in screen after it came back")
+        elif result["session_kept"]:
+            self.note("The session is kept after the network came back", "passed")
+        elif result["signed_in_before"] is False:
+            self.note("Session recovery", "not testable here", "the app was on a sign-in screen before the network "
+                                                               "was cut (no signed-in session to keep)")
         if result["crashed"]:
             self.finding(where, "The app crashed when the network was cut or came back",
                          "a new entry of the app in the phone's crash log")
@@ -356,6 +422,92 @@ class Checks:
             self.finding(where, f"After the network came back the app still says '{result['still_offline']}'")
         elif not result["crashed"]:
             self.note("The app recovers after the network came back", "passed")
+        self._offline_action(result)
+
+    def _verification(self) -> str:
+        """How this run's network results are verified: on an emulator, or on a physical device as adb reports it."""
+        try:
+            qemu = self.shell("getprop", "ro.kernel.qemu")
+        except Exception:
+            qemu = ""
+        if is_emulator(self.device, qemu):
+            return "emulator verified"
+        return "real-device verified (adb reports a physical device)" if self.device else "not verified"
+
+    def tap_text(self, text: str) -> bool:
+        """Tap the element showing exactly this text (tests replace it)."""
+        try:
+            self.driver.find_element("-android uiautomator", f'new UiSelector().text("{text}")').click()
+            return True
+        except Exception:
+            return False
+
+    def _offline_action(self, result: dict) -> None:
+        """C11: a declared safe action tapped WITHOUT a network - pending, done once, duplicated or lost?"""
+        from .actions import action_risk
+        from .config import settings
+        where = "network interruption"
+        try:
+            action = parse_network_action(self.config.get("network_action") or settings.android_network_action)
+        except ValueError as error:
+            self.note("An action made without a network", "requires configuration", str(error))
+            return
+        if not action:
+            self.note("An action made without a network (pending, duplicate or lost)", "requires configuration",
+                      "declare a safe action: ANDROID_NETWORK_ACTION = {\"tap\": \"...\", \"result\": \"...\"}")
+            return
+        if action_risk(action["tap"], "") == "protected":  # (the run's own action policy: safe, a test-account
+            # action or a write this run allows; payment, delete ... are never tapped)
+            self.note("An action made without a network", "blocked",
+                      f"'{action['tap']}' is a protected action in this run (payment, delete, an unallowed write ...): "
+                      "it is never tapped")
+            return
+        out = {"action": action["tap"], "tapped": False, "offline_said": "", "count": None}
+        result["offline_action"] = out
+        was = {}
+        for key in ("wifi_on", "mobile_data"):
+            try:
+                was[key] = self.shell("settings", "get", "global", key).strip()
+            except Exception:
+                was[key] = ""
+        self.relaunch()
+        before = count_text(self.inspect(), action["result"])
+        try:
+            self.shell("svc", "wifi", "disable")
+            self.shell("svc", "data", "disable")
+            self.sleep(2)
+            out["tapped"] = self.tap_text(action["tap"])
+            self.sleep(2)
+            out["offline_said"] = offline_message(self.inspect()) if out["tapped"] else ""
+        finally:
+            for key, svc in (("wifi_on", "wifi"), ("mobile_data", "data")):  # (always as it was)
+                try:
+                    self.shell("svc", svc, "disable" if was.get(key) == "0" else "enable")
+                except Exception:
+                    pass
+        if not out["tapped"]:
+            self.note("An action made without a network", "not testable here",
+                      f"'{action['tap']}' was not on the screen the app opens on")
+            return
+        for _ in range(15):
+            if self._online():
+                break
+            self.sleep(2)
+        self.sleep(5)  # (time for a queued request to be sent)
+        out["count"] = count_text(self.inspect(), action["result"]) - before
+        n = out["count"]
+        if n > 1:
+            self.finding(where, f"Duplicate submission: '{action['tap']}' made once without a network was done {n} "
+                                "times after the network came back", f"'{action['result']}' appears {n} more time(s)")
+        elif n == 1:
+            self.note(f"'{action['tap']}' made without a network was done once after the network came back",
+                      "passed", "pending operation completed, no duplicate")
+        elif out["offline_said"]:
+            self.note(f"'{action['tap']}' without a network was refused and the app said so", "passed",
+                      f"it showed '{out['offline_said']}' and did not do it later")
+        else:
+            self.finding(where, f"'{action['tap']}' made without a network was lost silently",
+                         "it was not done after the network came back, and the app never said it failed")
 
     def run_all(self, screens: list[dict]) -> dict:
         from .config import settings

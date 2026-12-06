@@ -2277,13 +2277,15 @@
         </table></div>` : ""}` : "";
     // the look of the pages vs. the approved look (visual check): a change is for a person to judge, not a bug by itself
     const V = d.visual, VC = (V && V.counts) || {};
-    const vChanged = V ? (V.pages || []).filter((p) => p.status === "changed") : [];
+    const vChanged = V ? (V.pages || []).filter((p) => ["changed", "config_changed", "new_config"].includes(p.status)) : [];
+    const vBlocked = V ? (V.not_verified || []) : [];
+    const vBlockedHtml = vBlocked.length ? `<p class="small"><b>Not verified</b> (not compared, never counted as the same): ${vBlocked.map((x) => `${esc(x.configuration)} – ${esc(x.reason)}`).join("; ")}</p>` : "";
     const visualHtml = !V ? "" : V.first_run
-      ? `<h4>🖼 Visual check</h4><p class="small muted">The look of ${esc(VC.new || 0)} page(s) was saved as the approved look - the next run compares with it.</p>`
+      ? `<h4>🖼 Visual check</h4><p class="small muted">The look of ${esc(VC.new || 0)} page(s) was saved as the approved look - the next run compares with it.</p>${vBlockedHtml}`
       : `<h4>🖼 Visual check <span class="muted small">– compared with the approved look; a change is for you to judge, not a bug by itself</span></h4>
-        <p class="small">${esc(VC.compared || 0)} page(s) compared · <b>${esc(VC.changed || 0)} changed</b> · ${esc(VC.same || 0)} the same · ${esc(VC.new || 0)} new${VC.approved ? ` · ${esc(VC.approved)} approved` : ""}</p>
+        <p class="small">${esc(VC.compared || 0)} page(s) compared · <b>${esc(VC.changed || 0)} changed</b> · ${esc(VC.same || 0)} the same · ${esc(VC.new || 0)} new${VC.approved ? ` · ${esc(VC.approved)} approved` : ""}${VC.config_changed ? ` · <b>${esc(VC.config_changed)} in a different rendering configuration</b>` : ""}${VC.new_config ? ` · <b>${esc(VC.new_config)} new configuration(s) to approve</b>` : ""}</p>${vBlockedHtml}
         ${vChanged.slice(0, 10).map((p) => `<div class="small"><b>${esc(p.title || p.url)}</b> <span class="muted">${esc(p.key)}</span>
-          <ul>${Object.entries(p.widths || {}).flatMap(([w, r]) => (r.changes || []).map((c) => `<li>${esc(w)}: ${esc(c.detail)}</li>`)).join("")}</ul>
+          <ul>${p.status === "new_config" ? `<li>a new rendering configuration of a page with an approved look – waits for your approval</li>` : ""}${Object.entries(p.config_changed || {}).map(([w, d]) => `<li>${esc(w)}: rendered in a different configuration (${esc(d.join("; "))})</li>`).join("")}${Object.entries(p.widths || {}).flatMap(([w, r]) => (r.changes || []).map((c) => `<li>${esc(w)}: ${esc(c.detail)}</li>`)).join("")}</ul>
           ${Object.entries(p.widths || {}).filter(([, r]) => r.diff_shot).map(([w, r]) => `<a href="/runs/${encodeURIComponent(run)}/${esc(r.diff_shot)}" target="_blank">${esc(w)}: what changed (red)</a>`).join(" · ")}</div>`).join("")}
         ${vChanged.length ? `<div class="actions"><button type="button" class="secondary approve-visual" data-run="${esc(run)}">✓ Approve the new look (${vChanged.length} page${vChanged.length > 1 ? "s" : ""})</button></div>` : ""}`;
     // the bugs and open questions a test found: after a fix, re-check one - only its test runs again
