@@ -173,7 +173,7 @@ body[data-workflow=mcp] #mcpSharedSettings #m-ai{display:block!important;margin:
 .ro-list { border: 0; padding: 0; margin: 6px 0; min-width: 0; }
 .ro-list > legend { font-weight: 500; padding: 0; }
 .ro-list .tick { display: inline-flex; gap: 6px; margin-right: 12px; }
-.ro-help { display: block; opacity: .85; line-height: 1.35; }
+.ro-help { display: block; opacity: .85; line-height: 1.35; margin-top: 6px; }
 .ro-cap { display: block; font-size: .85em; opacity: .8; }
 .ro-partial, .ro-unsupported { color: #b45309; }
 .ro-effective { margin-top: 10px; }

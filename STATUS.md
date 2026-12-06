@@ -1,5 +1,45 @@
 # Qpilot — Project Status
 
+## Completion items C1–C12 • 6 December 2026
+
+**Where it ran.** The same Linux cloud checkout of `dev/scalable-execution`, 4 CPUs, local fixtures, no AI (rules only or
+a deterministic stub). **macOS, Windows, Safari, Microsoft Edge, real phones, paid AI, live Jira and live sites were not
+used or verified.** No payment, merge into `final` or deploy was made; `final` is unchanged at `1912223`. Per item:
+[docs/FEATURE_GAP_AUDIT.md](docs/FEATURE_GAP_AUDIT.md) §8 (*Completion items C1–C12*); live plans:
+[docs/LIVE_VALIDATION_PLANS.md](docs/LIVE_VALIDATION_PLANS.md) §15.
+
+| Item | Commit | What changed | Verification level |
+|---|---|---|---|
+| C1 | `ae615fd` | Interaction latency waits for the browser's report of the last interaction; missing = *not collected* | real Chromium |
+| C2 | `ebe5d6f` | Studio controls for every opt-in check (web, API, Android, iOS) with validation, capability, effective configuration; tokens as password fields | Studio in real Chromium, 1440 / 390 px |
+| C3 | `d015409` | Report: every test case expected / observed, limitations, evidence; safety enforcement apart from functional verification; same in JSON and Excel | unit tests + a Studio run |
+| C4 | `890e45a` | Drag onto invalid targets refused; before / after screenshots | real Chromium, planted defects |
+| C5 | `890e45a` | Visual baselines per engine / channel / device / width × height / DPR | Chromium + installed Chrome; **Edge blocked (not installed)**; iPhone = WebKit profile |
+| C6–C9 | `890e45a` | Inventory, COD limits, comparison limit, promotion math from declared rules (`TEST_SHOP_RULES`) | OrderShop fixture |
+| C10 | `890e45a` | API: required headers, 406 / 415, expired token, roles, cross-account, error schema | mock API |
+| C11 | `890e45a` | Android network: start-up cut, session recovery, offline action; Android Chrome profile; iOS unsupported (stated) | **simulated** (mocked adb); iOS **unsupported** |
+| C12 | `6beddae` | Opt-in checks under each strategy: requirement-only adds nothing unapproved | stub AI |
+
+**Fixed on the way.** C2 had made two launch paths read `options` from target objects that older callers build without
+it (an Android and an API launch); they now treat it as optional (`d015409`). The Studio check showed an option's help
+text touching its field; spaced (in the documentation commit of this pass).
+
+**Studio end to end (C15).** On the OrderShop fixture through the real chat page (rules only): the options panel at
+1440 and 390 px (no overlap, no horizontal scroll), order checks disabled until Staging + test copy + test mode, a wrong
+JSON value blocks the start, the effective configuration shows the chosen values; the run (Configure → Explore →
+Design → Execute → Analyze → Report) finished in 291 s and used them (network checks on 5 pages, the performance
+budget); its report lists 37 cases: 34 functional verified, 2 not verified (nothing to check / no test), 1 safety
+enforcement. The Jira execution center shows the API, Android and iOS options; a planted role token is never shown
+back (*set* only). No console error, no failed request.
+
+**Security.** Bandit: the same 29 reviewed medium / high findings, no new one. Secret scan of the new commits: only a
+test fixture token. **Accepted risk, now documented** (README §8, SECURITY.md, ORCHESTRATION_DESIGN.md): a GitHub or
+folder source runs the project's own install / start commands unsandboxed. Tokens typed in the Studio are sent to the
+local server for validation and with the run, never stored in the browser or written unredacted.
+
+**Not done / deferred.** P2 streaming, hosted SSO, cloud device farms, a container sandbox. Not verified: Edge,
+Safari, real Android / iOS devices, live APIs and shops.
+
 ## Remaining functional gaps R1–R10 • 6 December 2026
 
 **Where it ran.** The same Linux cloud checkout of `dev/scalable-execution`, 4 CPUs, local fixtures, no AI. **macOS,
@@ -38,8 +78,8 @@ had failed) ran on `32732f1`, and the 11 files that run parts of the generated c
 again on `32732f1` (**160 passed, 0 failed**). A shard cut off by the runner's time limit was re-run from the start. These are mocked and
 local-fixture tests: none is live, paid-AI, real-device or real-payment evidence.
 
-**Not done / deferred.** P2 streaming, hosted SSO, cloud device farms, a container sandbox redesign. The run report
-page lists no per-case notes (they are in `test_cases.json` / `.xlsx`), as before.
+**Not done / deferred.** P2 streaming, hosted SSO, cloud device farms, a container sandbox redesign. (Per-case notes
+in the run report page: added later by C3.)
 
 ## Feature-gap programme: Wave 0, Wave 1 (W1–W13), Wave 2 (P4, P1, P3) • 5 December 2026
 

@@ -75,6 +75,11 @@ queue (`atlassian/writeback.py`), sent only after a named person approves and wr
 - Safety gates: protected actions, payment-page guards and the per-mode checkout rules.
 - Budget coordination: per credential, per run, and now per key in total.
 - Cancellation (`runctl.py`) and the live events and agent registry.
+- One test-design engine for every strategy (6 December, C12): the opt-in checks a run switches on in the Studio
+  (`backend/run_options.py`) only add autonomous journeys; a requirement-only run still designs only the approved
+  cases, and hybrid keeps them first and unchanged (`tests/test_strategies_c12.py`).
+- Repository execution is **not sandboxed**: a GitHub or folder source runs the project's own install / start
+  commands in a shell with the user's rights (see SECURITY.md). A container sandbox stays deferred.
 
 ## Measurements for P2 (streaming)
 

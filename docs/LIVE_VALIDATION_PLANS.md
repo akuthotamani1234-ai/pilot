@@ -220,3 +220,22 @@ says so, no AI). Not run on any external website, real phone, Safari, macOS or W
 | R10 Network | `ANDROID_NETWORK_CHECK=1` on a test phone: Wi-Fi and mobile data are switched off and restored to their previous state, also when a step fails. Never on a phone in daily use during a call or upload. |
 | Estimated AI | $0 (rules only). |
 | Acceptance | Each check Passed, Failed with evidence, or Skipped with a stated reason; results reported separately from the local-fixture results. |
+
+## 15. Completion items C1–C12 (Studio controls, per-case report, drag, visual, shop rules, API, mobile network)
+
+Verified so far **only locally** (Linux container, OrderShop and the mock REST API with planted bugs, a mocked adb
+phone, real Chromium and the installed Google Chrome; no AI). Not run on a live site, Microsoft Edge, Safari, a real
+phone, macOS or Windows.
+
+| Item | Plan |
+|---|---|
+| Target | A staging shop you own, its staging REST API with OpenAPI, an Android emulator (then a test phone) with a debuggable build. |
+| C2 Studio | On macOS and Windows: open *Advanced settings › Optional checks*; confirm the order checks stay disabled until Staging + *test copy* + *test mode*, a wrong JSON value blocks the start, tokens are password fields and the effective configuration shows them as *set*, and `.env` values appear as the default. Check at 390 px: no horizontal scroll. |
+| C3 Report | After any run: the *Test cases - expected and observed* section lists every case; a protected step appears under *Safety enforcement*, never as a functional pass; `test_cases.xlsx` columns *Verification* / *Safety Enforcement* match the page; `report.pdf` shows the same section. |
+| C4–C5 | A page with drag and drop: invalid targets refused, before / after screenshots in the run. Visual: `VISUAL_BROWSERS=chrome,msedge` on a machine with Edge installed, `VISUAL_DEVICES=Pixel 7`; first run creates baselines per configuration that need approval; a changed window height reads *config changed*. |
+| C6–C9 | `TEST_SHOP_RULES` with only rules the shop really has (return restock, max quantity, comparison limit, COD min / max / regions); sandbox orders only (`TEST_STOCK_ORDER`, `TEST_COD_ORDERS`), each cancelled. An undeclared rule must read *needs configuration*. |
+| C10 API | `API_AUTH_MATRIX=1`, `API_EXPIRED_TOKEN` (a really expired staging token), `API_ROLE_TOKENS` / `API_ROLE_ACCESS` for low-privilege staging roles, `API_CROSS_ACCOUNT` naming a second test account's own resource. GET-only; tokens entered in the Studio, never in files. |
+| C11 Mobile | `ANDROID_NETWORK_CHECK=1` on an emulator, then a test phone (not in daily use); `ANDROID_NETWORK_ACTION` only a harmless action (e.g. *Save note*); the report must say *emulator verified* / *real-device verified*. Android Chrome: a real phone's Chrome, compared with the simulated profile. iOS: no network control (stated unsupported). |
+| C12 | One Jira requirement run with every opt-in check on: only the approved cases appear. |
+| Estimated AI | $0 (rules only). |
+| Acceptance | Each check Passed, Failed with evidence, or Blocked / Not verified with a stated reason; reported apart from the local results. |

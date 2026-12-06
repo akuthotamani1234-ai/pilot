@@ -250,6 +250,17 @@ button. Verified so far on the local test shop `tests/order_shop.py` only ([audi
   `ALLOW_ACTIONS` names them. On a host without staging / test / qa / dev / uat / preview / sandbox in its name, it
   also needs `--confirm-writes` (a second confirmation in the UI).
 
+### Optional checks in the Studio (C2)
+*Advanced settings › Optional checks for this run* lists every opt-in check of this page with its description, its
+default (or the value in `.env`) and what this computer supports: shop checks (`TEST_STOCK_ORDER`,
+`TEST_COD_ORDERS`, `TEST_DUPLICATE_SUBMIT`, `TEST_AFTER_SALES`, `TEST_PROMO_RULES`, `TEST_SHOP_RULES`), visual
+browsers / devices / masks, performance budgets, network checks; the Jira execution center adds the API
+(`API_AUTH_MATRIX`, limited / expired / role tokens, roles, cross-account) and Android / iOS network checks. A value
+chosen here applies to this run only and overrides `.env`; nothing is changed in `.env`. Checks that place orders stay
+disabled until *Staging*, *This really is a test copy* and *test mode* are set. Tokens are password fields: sent with
+the run, never stored in the browser, shown only as *set / not set*, redacted from the run folder. The *effective
+configuration* table shows what the run will use; a wrong value blocks the start.
+
 ### A run always ends with a report
 If an agent crashes, you press Ctrl+C (once: it stops at the next safe point; twice: at once), you press **■ Stop**
 in the web UI, or the run hits `RUN_TIME_LIMIT_MIN` (90 min), the report is written with everything done so far:
@@ -343,6 +354,11 @@ svc`), the app is opened again - it must not close or crash (an offline message 
 switched back on and the app must recover: open, no new crash in the phone's crash log, no "offline" message left.
 The phone's network is always put back as it was, also when a step fails. Verified only with a mocked adb and driver:
 not on a real phone or emulator.
+C11 adds: the network cut while the app starts, the signed-in session kept after reconnection, and (with
+`ANDROID_NETWORK_ACTION`, never a protected action) an action done offline: done once, or refused with a message -
+lost silently or done twice is a finding. Each result says *emulator verified*, *real-device verified* or *not
+verified*. On the web, `NETWORK_DEVICE=Pixel 7` repeats the network checks in a Chromium phone profile (Android Chrome
+simulated, not a phone). iOS has no network control here: `IOS_NETWORK_CHECK` writes what is unsupported and why.
 
 ### Upload and confirmation-dialog checks
 A file box that says which types it takes (`accept=".png,image/*"`) gets a file of an allowed type, and - when text
@@ -449,7 +465,7 @@ Every run writes a folder `runs/<site>_<time>/`:
 
 | File | What |
 |---|---|
-| `report.html` | **Open this.** Verdict, what to fix, changes, healed scripts, failures and screenshots |
+| `report.html` | **Open this.** Verdict, what to fix, changes, healed scripts, failures and screenshots; every test case with its expected and observed result, notes, limitations (not executed, partial, unsupported, missing evidence...) and evidence - **safety enforcement** (a protected action Qpilot refused) listed apart from functional verification |
 | `summary.json`, `metrics.json` | the verdict and its reasons; every number of the report, counted once (the UI reads these) |
 | `test_cases.xlsx` | Test cases (steps, expected result, automation + execution status, AI cost per case), results, cost summary |
 | `screenshots/` | Every page visited |
@@ -612,7 +628,11 @@ Every AI call is logged with its tokens (`runs/<run>/llm_usage.jsonl`); `cost.js
 - Passwords and keys are never shown: they are removed from logs, results, traces and AI requests.
 - The web UI only answers on this PC (127.0.0.1 / localhost), and every change needs a header that other websites
   can't send, so another website can't start, stop or delete tests.
-- Testing GitHub code runs that code on your PC, so only use repos you trust.
+- Testing GitHub code (or a project folder) runs that code on your PC, **without a sandbox**: the project's own
+  install and start commands (`npm install`, `START_CMD`, its package scripts) run in a shell with your user's rights
+  (only Qpilot's API keys and the test password are removed from their environment),
+  your files and your network. Only use repositories you trust, ideally in a throw-away VM or user account. The
+  repository address itself is checked (no shell syntax reaches `git clone`); a container sandbox is not built yet.
 - Test orders: only with a payment sandbox you control (its official test cards; any other card-like number is
   refused). A test may cancel or return only the order it placed itself. `TEST_DUPLICATE_SUBMIT=1` re-sends an order
   form on purpose: use it on your own test shop only.

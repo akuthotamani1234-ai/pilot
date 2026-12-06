@@ -23,7 +23,11 @@ In short:
 - **The web UI is local only.** It answers on 127.0.0.1 / localhost, and every change needs a header that other
   websites can't send. It has **no login**, so never expose it on a network or a server (see
   [DEPLOYMENT.md](DEPLOYMENT.md#not-supported-yet-a-shared-server-or-docker)).
-- **Testing GitHub code runs that code on your PC.** Only test repositories you trust.
+- **Testing GitHub code runs that code on your PC, unsandboxed.** The project's own install and start commands
+  (`npm install`, `START_CMD`, its package scripts) run in a shell with your user's rights, files and network
+  (`backend/agents/setup_agent.py`; only Qpilot's API keys and the test password are removed from their environment).
+  Only the repository address is validated (no shell syntax reaches `git clone`).
+  Only test repositories you trust, ideally in a throw-away VM or user account; a container sandbox is not built.
 - **Jira and Confluence text is data, never instructions to Qpilot.** Imported requirements are shown as text (never
   as HTML), quoted as evidence, and turned into tests only after a person accepts each idea. A requirement test is
   designed like your own instruction: the AI's code passes the same allow-list and sandbox, the browser stays on the

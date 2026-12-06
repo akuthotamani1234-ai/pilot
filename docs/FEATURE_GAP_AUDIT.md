@@ -475,6 +475,23 @@ here was verified on a live site, a real phone, Safari, macOS or Windows.
 | R9 | **Done** - response headers per spec, 401 / 403 matrix (`API_AUTH_MATRIX`, `API_LIMITED_TOKEN`), page ↔ own API consistency during discovery, OpenAPI version diff (`api_spec_diff.json`) | `8c87bce` | `tests/test_api_r9.py`: a mock API, and real Chromium for the page ↔ API check |
 | R10 | **Done, not verified on a device** - Android network interruption (`ANDROID_NETWORK_CHECK`): Wi-Fi / data off and back, crash / closed / still offline are findings, the network always restored as it was | `8c87bce` | `tests/test_android_network_r10.py`: a mocked adb and driver only |
 
+### Completion items C1–C12 (6 December 2026)
+
+Same verification scope as R1–R10: Linux container, local fixtures, no AI or a deterministic stub AI. **Nothing here
+was verified on a live site, a real phone, Safari, Microsoft Edge, macOS or Windows.**
+
+| # | Status | Commit | Verification level |
+|---|---|---|---|
+| C1 | **Done** - interaction latency waits (bounded) for the browser's report of the last interaction; a missing report is *not collected*, never *fast* | `ae615fd` | real Chromium, repeated runs |
+| C2 | **Done** - Studio controls for every opt-in check (shop, visual, performance, network, API, Android, iOS): description, default, validation, capability, effective configuration; tokens are password fields sent with the run only and shown as *set / not set*; order checks stay disabled until staging + test copy + test payment | `ebe5d6f` | `tests/test_run_options_c2.py`; Studio in real Chromium at 1440 px and 390 px |
+| C3 | **Done** - the HTML report lists every test case: expected, actual, observed notes, limitations (blocked action, authorization restriction, unsupported, not executed, partial verification, missing evidence), evidence; **safety enforcement is a separate table** from functional verification; the same reading in `test_cases.json` and `.xlsx` (4 new columns); the PDF prints the same page | `d015409` | `tests/test_report_c3.py` (planted partial pass, escaping, HTML = Excel = JSON) |
+| C4 | **Done** - drag onto an invalid target (locked area, outside every area) must be refused; before / after screenshots kept as evidence | `890e45a` | real Chromium, planted defects |
+| C5 | **Done** - visual baselines keyed by engine, channel, device, window width **and height**, DPR; a changed configuration is *config changed*, never compared as a pixel change; Chrome channel and device profiles (`VISUAL_DEVICES`) | `890e45a` | real Chromium and the installed Google Chrome; **Edge: blocked (not installed)**; iPhone = WebKit profile, not Safari |
+| C6–C9 | **Done** - inventory (return restock, max quantity per declared rule), COD limits per declared rule, comparison limit, promotion math; undeclared rules are reported as *needs configuration*, never assumed (`TEST_SHOP_RULES`) | `890e45a` | OrderShop fixture with planted bugs |
+| C10 | **Done** - required request headers sent, `Accept` → 406 and wrong `Content-Type` → 415, expired token, per-role access (`API_ROLE_ACCESS`, `API_ROLE_TOKENS`), cross-account access (`API_CROSS_ACCOUNT`), error answers against the documented error schema; tokens redacted | `890e45a` | mock REST API only |
+| C11 | **Done, simulated** - Android: network cut during app start, session kept after reconnection, an offline action (declared, never a protected one) done once / refused and said / lost silently / duplicated; each run says *emulator verified*, *real-device verified* or *not verified*; web: stale offline message, Android Chrome via a Chromium device profile; iOS: **unsupported** (reasons and alternatives in `ios_network.json`) | `890e45a` | mocked adb / driver only; Android Chrome simulated in Chromium |
+| C12 | **Verified** - with every opt-in check switched on, a requirement-only run designs only the approved cases; hybrid keeps them first and unchanged; autonomous adds the opted-in journey only when it is switched on. One test-design engine for every strategy | `6beddae` | `tests/test_strategies_c12.py` (stub AI) |
+
 ## 9. Final feature matrix (after Wave 0, Wave 1, Wave 2 and the remaining gaps R1–R10)
 
 Every capability of the original request that §2 listed as MISSING, PARTIAL or in conflict, with its state now.
@@ -485,21 +502,22 @@ Chromium / Firefox / WebKit builds where stated, local fixtures, no AI or a mock
 | Area | Capability | State | Evidence / what is missing |
 |---|---|---|---|
 | Orchestration | Parallel independent agent stages | Implemented (opt-in) | P1, `tests/test_stages_p1.py` |
+| | Strategies with opt-in checks (requirement-only adds nothing unapproved) | Verified (stub AI) | C12 |
 | | Streaming design → script → execution | **Deferred** (your decision, 5 Dec) | P2 measurements in `docs/ORCHESTRATION_DESIGN.md` |
 | | Account-isolated parallel workflows | Implemented (opt-in) | P3; no Studio field yet (`.env` only); cleanup uses the main account |
 | | Test dependency graph, every strategy | Implemented | P4 + W13 view |
 | | Memory and CPU per run | Partial | Measured (P2); no per-run limit |
 | Web | Firefox, WebKit for generated tests; browser choice in the Studio | Implemented | W1 (Playwright builds; **real Safari not verified**) |
-| | Chrome / Edge channels | Partial | Selectable; Chrome present here, Edge not installed: **Edge not verified** |
+| | Chrome / Edge channels | Partial | Selectable; visual baselines per channel (C5). Chrome verified here; Edge not installed: **Edge blocked / not verified** |
 | | Tablet, laptop, landscape, custom sizes | Implemented | W2 (simulated viewports, not devices) |
 | | Keyboard, focus, traps, contrast, headings, ARIA (axe-core) | Implemented | W3; passing is not WCAG conformance |
 | | Navigation Timing, LCP, CLS, thresholds | Implemented | D1, W4 (lab numbers) |
 | | Interaction latency (INP-style, lab) | Implemented | R1: Event Timing of the tests' own clicks, `inp_ms` budget; Chromium and Firefox measured, WebKit says *not measured* |
 | | Offline, slow network, interrupted request, recovery | Implemented (opt-in) | W5 |
 | | Upload journey, confirm dialog Cancel | Implemented | W6 |
-| | Drag and drop | Implemented | R2: drop area (lands, not lost) and sortable lists (order changes, none lost or duplicated) |
+| | Drag and drop | Implemented | R2 + C4: drop area, sortable lists, invalid targets refused, before / after screenshots |
 | | Hover, date-picker widgets, infinite scroll assertions | Partial | discovered / handled, no dedicated assertions |
-| | Visual: per-browser baselines, user masking | Implemented (opt-in) | R3: `VISUAL_BROWSERS` (Firefox / WebKit builds, approved per browser), `VISUAL_MASK` |
+| | Visual: per-browser baselines, user masking | Implemented (opt-in) | R3 + C5: per engine / channel / device / width × height / DPR, `VISUAL_DEVICES`, `VISUAL_MASK`; a new configuration needs approval |
 | Auth | Logout + protected page, dropped session, remember me, two accounts, reset via a test mailbox | Implemented (opt-in) | W7 (session expiry is *simulated*) |
 | | Lockout policy | Partial | local fixture only by policy; no repeated attempts on real sites |
 | | E-mail / SMS OTP | Partial | a person types it; TOTP implemented |
@@ -510,8 +528,8 @@ Chromium / Firefox / WebKit builds where stated, local fixtures, no AI or a mock
 | | Cash on delivery, product comparison, variant-specific price, guest → login cart persistence | Implemented | R5–R7 (a COD test order only with `TEST_COD_ORDERS`); OrderShop fixture only |
 | | Expired coupon, minimum purchase, multiple promotions, free shipping | Implemented (declared rules) | R8: `TEST_PROMO_RULES`; nothing is guessed. Coupon removal not checked |
 | REST API | Idempotency, request dependencies, dynamic values, webhooks | Implemented | W9 |
-| | Header assertions, systematic 401 / 403, UI ↔ API consistency, spec diff | Implemented | R9: documented headers + JSON content type; `API_AUTH_MATRIX` / `API_LIMITED_TOKEN` (opt-in); `api_spec_diff.json`; `ui_api_mismatch` crawl issues (price / stated stock). Mock APIs and a local page only |
-| Mobile | Network interruption on a device | Implemented (opt-in), **not verified on a device** | R10: `ANDROID_NETWORK_CHECK`; verified with a mocked adb / driver only |
+| | Header assertions, systematic 401 / 403, UI ↔ API consistency, spec diff, 406 / 415, expired token, roles, cross-account, error schema | Implemented | R9 + C10: documented headers + JSON content type; `API_AUTH_MATRIX` / `API_LIMITED_TOKEN` (opt-in); `api_spec_diff.json`; `ui_api_mismatch` crawl issues (price / stated stock). Mock APIs and a local page only |
+| Mobile | Network interruption on a device | Implemented (opt-in), **not verified on a device** | R10 + C11: start-up cut, session recovery, offline action outcome; mocked adb / driver only. iOS: unsupported (stated) |
 | | Real Android device, iOS (macOS) | **Blocked** here | no device / no macOS |
 | Requirements | Run-time Jira issue creation | Fixed (D2) | propose-only, human approval |
 | | Similarity search across existing bugs | Partial | marker search only |
@@ -521,6 +539,8 @@ Chromium / Firefox / WebKit builds where stated, local fixtures, no AI or a mock
 | CI / reports | PDF, Teams, e-mail, GitLab CI, Jenkins | Implemented (templates / mock servers) | W12; nothing sent externally; pipelines not run |
 | | Selection by changed files | Partial | |
 | Studio | Browser selection, dependency graph view, budget estimate and remaining | Implemented | W1, W13, W11 |
+| | Controls for the opt-in checks, effective configuration | Implemented | C2 (web, API, Android, iOS) |
+| Reports | Per-case expected / observed, limitations, safety apart from functional | Implemented | C3 (HTML, PDF, Excel, JSON) |
 | | Multi-user web Studio, hosted SSO | **Deferred** | needs approval / infrastructure |
 | Security | Setup agent | Fixed defect + accepted risk | §2.13 (GitHub-source injection fixed; project install commands still run in a shell) |
 | | Container sandbox for the setup agent; cloud device farms | **Deferred** | needs approval / infrastructure |
