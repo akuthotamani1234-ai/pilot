@@ -23,6 +23,12 @@ used or verified.** No payment, merge into `final` or deploy was made; `final` i
 **Fixed on the way.** C2 had made two launch paths read `options` from target objects that older callers build without
 it (an Android and an API launch); they now treat it as optional (`d015409`). The Studio check showed an option's help
 text touching its field; spaced (in the documentation commit of this pass).
+**Defect found by the full regression.** The first full run (on `606cd76`: 3324 passed, **4 failed**, 48 skipped)
+failed 4 of the new C6 inventory tests: the inventory journey met a product another journey had left in the test
+account's cart, skipped that check with a note and read a planted out-of-stock defect as Passed. Fixed in
+`6691776`: where visitors may shop, the journey runs in a new visitor browser with its own empty cart
+(`tests/test_shop_c6c9.py`: 21 passed after the fix). No test was changed. The full regression was then run again
+on the final commit.
 
 **Studio end to end (C15).** On the OrderShop fixture through the real chat page (rules only): the options panel at
 1440 and 390 px (no overlap, no horizontal scroll), order checks disabled until Staging + test copy + test mode, a wrong
