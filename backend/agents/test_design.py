@@ -1507,6 +1507,7 @@ def builtin_journeys(pages: list[dict], limit: int = LARGE) -> list[dict]:
             inv.update(max_qty=declared["max_qty"], plain_url=plain.get("final_url") or plain["url"],
                        plain_add=features(plain)["add"])
         said_sold_out = any(x.get("soldOut") or x.get("soldOutOptions") for x in pages if not x.get("error"))
+        inv["visitor"] = visitor_list  # (its own cart in a new visitor browser: no other journey's line in it)
         if said_sold_out or inv.get("max_qty"):  # (the journey opens the listed products itself: discovery samples)
             later_shop.append((opt_page or stock_page or prod, "inventory", "Inventory: what the pages say is out of "
                                "stock never reaches the cart; each stated stock (per option, per declared maximum) "

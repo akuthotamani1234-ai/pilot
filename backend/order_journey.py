@@ -2078,8 +2078,21 @@ def _inventory_journey(page, console_errors, J):
     """The stock the pages state, never assumed: an out-of-stock product and an out-of-stock option cannot reach the
     cart; an option's own stated stock caps its cart line; the owner's DECLARED maximum quantity (TEST_SHOP_RULES
     max_qty) caps a line; the product list and the product page state the same stock. No order is placed; every cart
-    line this test added is removed again."""
+    line this test added is removed again. Where visitors may shop: in a new visitor browser, its own empty cart (the
+    test account's cart may hold another journey's line, and a product already there cannot be checked)."""
     errors_before = len(console_errors)
+    if J.get('visitor') and hasattr(pytest, 'qa_fresh_visitor'):
+        tab = pytest.qa_fresh_visitor(page)
+        try:
+            _inventory_steps(tab, dict(J, guest=True))
+        finally:
+            tab.context.close()
+    else:
+        _inventory_steps(page, J)
+    _no_new_errors(console_errors, errors_before, 'The inventory journey')
+
+
+def _inventory_steps(page, J):
     J = _scan_inventory(page, J)
     _open_cart(page, J)
     in_cart = _text(page).lower()
@@ -2105,7 +2118,6 @@ def _inventory_journey(page, console_errors, J):
                 pass
     if not checked:
         _inconclusive('none of the stock statements found during discovery could be checked any more')
-    _no_new_errors(console_errors, errors_before, 'The inventory journey')
 
 
 BOX_SELECTOR_JS = """s => s.id ? '#' + CSS.escape(s.id) : (s.name ? 'select[name="' + s.name.replace(/"/g, '') + '"]' : '')"""
