@@ -1,5 +1,46 @@
 # Qpilot — Project Status
 
+## Remaining functional gaps R1–R10 • 6 December 2026
+
+**Where it ran.** The same Linux cloud checkout of `dev/scalable-execution`, 4 CPUs, local fixtures, no AI. **macOS,
+Windows, Safari, real phones, paid AI, live Jira and live sites were not used or verified.** No payment, merge into
+`final` or deploy was made; `final` is unchanged at `1912223`. Details per item: [docs/FEATURE_GAP_AUDIT.md](docs/FEATURE_GAP_AUDIT.md)
+§8 (*Remaining gaps R1–R10*) and §9; live plans: [docs/LIVE_VALIDATION_PLANS.md](docs/LIVE_VALIDATION_PLANS.md) §14.
+
+| Item | Commit | What changed |
+|---|---|---|
+| R1 | `8d0cddb` | Interaction latency (INP-style lab number from the tests' own clicks, Event Timing); `inp_ms` budget. Not real-user INP |
+| R2 | `7630200` | Drag and drop: the item lands in the drop area and does not vanish; a sortable list reorders with every item exactly once |
+| R3 | `cb846b3` | Visual baselines per browser (`VISUAL_BROWSERS`) and areas a person masks (`VISUAL_MASK`); a baseline change still needs approval |
+| R4 | `8c87bce` | Opt-in (`TEST_STOCK_ORDER`, sandbox orders only): an order lowers the stated stock by its quantity; cancelling restores it |
+| R5 | `8c87bce` | Cash on delivery: exactly its stated fee, no card needed; with `TEST_COD_ORDERS` the order must not read Paid and is cancelled |
+| R6 | `8c87bce` | Product comparison: name and price match the product page, listed once, removed on Remove |
+| R7 | `8c87bce` | A priced option changes the shown price and the cart line; a visitor's cart is kept after signing in |
+| R8 | `8c87bce`, `32732f1` | Only declared promotion rules (`TEST_PROMO_RULES`): expired code, minimum purchase, one coupon, free shipping from |
+| R9 | `8c87bce` | API: documented headers, 401 / 403 matrix (`API_AUTH_MATRIX`, `API_LIMITED_TOKEN` redacted), page vs its own JSON API, OpenAPI version diff |
+| R10 | `8c87bce` | Android (`ANDROID_NETWORK_CHECK`): Wi-Fi / data off and back, crash / closed / still offline are findings, network always restored. **Mocked adb only, not verified on a device** |
+
+**Defect found by the regression.** The first full run (on `8c87bce`) failed one existing test: the generated conftest's
+`_qa_order_settings` called a new helper that is not there when the function runs on its own. Fixed in `32732f1`
+(the parsing moved inside the function, same result); no test was changed.
+
+**Security.** Bandit: no new medium or high findings (the same 29 as the reviewed set). The secret scan of the new
+commits is clean (only placeholders and test fixture values). `.env` is not tracked or changed; `docs/evidence` and
+`runs/.requirements.sqlite` (SHA-256 `40f2e957…59897`) are unchanged.
+
+**Studio UI (local Chromium, isolated data).** No UI code changed. The Studio home, dashboard and Jira Overview,
+Dependencies and Reports views load at 1440 px and 390 px with HTTP 200, no console errors, no failed requests and no
+horizontal scroll. A generated run report with the new journeys opens without errors.
+
+**Regression.** 586 test files in 10 shards (`pytest -n 4`): **3233 passed, 0 failed, 48 skipped** (baseline 3180 / 48;
+the 48 skips are the same tests for the same reasons). Shards 0–6 ran on `8c87bce`; shards 7–9 (with the test that
+had failed) ran on `32732f1`, and the 11 files that run parts of the generated conftest plus the shop suites were run
+again on `32732f1` (**160 passed, 0 failed**). A shard cut off by the runner's time limit was re-run from the start. These are mocked and
+local-fixture tests: none is live, paid-AI, real-device or real-payment evidence.
+
+**Not done / deferred.** P2 streaming, hosted SSO, cloud device farms, a container sandbox redesign. The run report
+page lists no per-case notes (they are in `test_cases.json` / `.xlsx`), as before.
+
 ## Feature-gap programme: Wave 0, Wave 1 (W1–W13), Wave 2 (P4, P1, P3) • 5 December 2026
 
 **Where it ran.** A Linux cloud checkout of `dev/scalable-execution`, 4 CPUs. **macOS, Windows, Safari, real devices,
