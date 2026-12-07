@@ -106,6 +106,11 @@ def build(results: list[dict], cases: list[dict], registry: dict | None = None, 
                 "by_category": dict(Counter(f.get("category") for f in failures if f.get("source") == "test")),
                 "seen_while_crawling": sum(crawler.values()), "crawling_by_type": dict(crawler),
                 "bug_reports": sum(1 for f in failures if f.get("bug"))}
+    categories = findings["by_category"]
+    findings["environment_failures"] = categories.get("infrastructure", 0)
+    findings["unattributed_timeouts"] = categories.get("timeout", 0)
+    findings["script_problems"] = (findings["test_problems"] - findings["environment_failures"]
+                                   - findings["unattributed_timeouts"])
 
     reg = registry or {}
     rc = reg.get("counts") or {}
@@ -305,8 +310,11 @@ def summary_lines(m: dict) -> list[str]:
         f"Single tests: {st['total']} ran ({st['passed']} passed, {st['failed']} failed, {st['skipped']} skipped, "
         f"{st['inconclusive']} inconclusive) - " + ", ".join(f"{x['total']} {k.replace('_', ' ')}" for k, x in g.items())
         + f"; {m['assertions']['executed']} assertions executed.",
-        f"Findings: {f['application_defects']} application defect(s), {f['test_problems']} test-script / locator / "
-        f"environment problem(s), {f['to_review']} expectation(s) to review, {f['auth_or_data']} login / test-data "
+        f"Findings: {f['application_defects']} application defect(s), " + (
+            f"{f['script_problems']} script / locator problem(s), {f['environment_failures']} environment failure(s), "
+            f"{f['unattributed_timeouts']} unattributed timeout(s), " if "script_problems" in f else
+            f"{f['test_problems']} script / locator / environment problem(s), ") +
+        f"{f['to_review']} expectation(s) to review, {f['auth_or_data']} login / test-data "
         f"problem(s), {f['inconclusive']} inconclusive; {f['seen_while_crawling']} issue(s) seen while crawling.",
     ]
     if m["workflows"]["list"]:

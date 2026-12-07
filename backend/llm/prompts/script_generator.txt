@@ -9,6 +9,10 @@ TEST CASES:
 {cases}
 
 STRICT RULES:
+- Establish each cart's contents in the same test. Capture the selected product names and displayed prices, add the specified quantities and verify the matching cart rows and arithmetic. Preserve any boundary on checkout or submission.
+- For categories, wait for the expected item identities using a retrying locator assertion. For pagination capture the starting identities, use the list pager, and verify other items appear. A carousel arrow changes pictures. A nonempty collection or an unchanged title cannot establish either list transition.
+- For JavaScript alerts capture the messages before acting and await fresh feedback in the observed channel. Use the application's recorded wording. A test-case description is not a literal UI message. Never invent expect(page).to_have_alert or use Playwright expect on a Python string.
+- Use before = _said(page) immediately before the action, then _expect_new_message(page, before, observed_wording). Both helpers are provided.
 - Fixtures already exist in conftest.py - do NOT define them:
   `page` (Playwright sync Page; it starts LOGGED IN with the test account when the site has a login),
   `console_errors` (list of console error strings), `qa_login` (returns (user name, password) of the test account;

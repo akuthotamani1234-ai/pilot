@@ -213,13 +213,10 @@ def _passive_mixed_only(err: str) -> bool:
 def _rule_classify(r: dict) -> tuple[str, str, str]:
     """(category, why, confidence) for one failed / inconclusive test result - from the fixed rules only."""
     err, etype = (r.get("error") or ""), (r.get("error_type") or "")
+    if "strict mode violation:" in err.lower():
+        return "locator", "A single-element operation matched multiple elements.", "high"
     if re.search(r"Automation (?:target|form|cannot supply)|recorded opener must|login opener must", err, re.I):
         return "test_defect", "The automation could not establish a unique, reachable target or grounded value.", "high"
-    if r.get("contract_id"):
-        if r.get("outcome") == "failed" and etype == "AssertionError":
-            return "product_defect", "An explicit QA contract expectation failed: " + err[:300], "high"
-        if r.get("outcome") == "error":
-            return "infrastructure", "The approved QA contract could not execute: " + err[:300], "high"
     if SESSION_EXPIRED.search(err):
         # Protected reauth (conftest) already tried; report session expiry separately from auth_problem.
         return "inconclusive", (
@@ -283,6 +280,11 @@ def _rule_classify(r: dict) -> tuple[str, str, str]:
         return "locator", ("The element the test uses was not found on the page (renamed, moved or removed) - not "
                            "proof of a website bug: self-healing tries to repair the script; if no replacement is "
                            "found, the feature may be gone."), "medium"
+    if r.get("contract_id"):
+        if r.get("outcome") == "failed" and etype == "AssertionError":
+            return "product_defect", "An explicit QA contract expectation failed: " + err[:300], "high"
+        if r.get("outcome") == "error":
+            return "infrastructure", "The approved QA contract could not execute: " + err[:300], "medium"
     if r.get("file") == "test_learned.py" and asserted and not website_said:
         return "assertion_failure", ("The control did not do what it did while exploring - an exploratory "
                                      "expectation, not a written rule: the website may have changed."), "low"
@@ -340,7 +342,7 @@ def _short_error(err: str | None) -> str:
         return ""
     lines = [l for l in err.splitlines() if l.strip()]
     key = [l for l in lines if l.lstrip().startswith("E ")]
-    return "\n".join((key or lines)[-6:])[:600]
+    return "\n".join(key[:6] if key else lines[-6:])[:600]
 
 
 def _severity(cat: str, r: dict, err: str) -> tuple[str, str | None]:

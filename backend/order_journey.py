@@ -178,10 +178,34 @@ def _shipping_choice(page, form):
     return label.split('(')[0].strip()[:60], abs(parse_money(label))
 
 
+def _checkout_entry(page):
+    go = _control(page, CHECKOUT_CTL)
+    if go is not None:
+        return go
+    # A transaction-labelled modal opener can also have application click handlers.
+    # Identify its destination without clicking it or exempting it from the action guard.
+    candidate = _control(page, PLACE_CTL)
+    if candidate is not None:
+        target = candidate.get_attribute('data-bs-target') or candidate.get_attribute('data-target')
+        if not target and candidate.get_attribute('aria-controls'):
+            target = '#' + candidate.get_attribute('aria-controls')
+        if target and _re.fullmatch(r'#[A-Za-z][\w-]*', target):
+            panel = page.locator(target)
+            if panel.count() == 1 and panel.locator('input, select, textarea').count():
+                pytest.skip('Blocked: checkout form found behind a protected order control')
+    return None
+
+
 def _checkout_form(page):
-    place = _control(page, PLACE_CTL)
+    dialogs = page.locator('[role=dialog]:visible, dialog:visible, .modal:visible')
+    if dialogs.count() > 1:
+        pytest.skip('Inconclusive: multiple visible checkout dialogs')
+    panel = dialogs.first if dialogs.count() else None
+    place = _control(page, PLACE_CTL, panel)
+    if place is None and panel is not None:
+        place = _control(page, _re.compile(r'^\s*purchase\s*$', _re.I), panel)
     form = place.locator('xpath=ancestor::form[1]') if place is not None else None
-    return place, (form if form is not None and form.count() else page.locator('body'))
+    return place, (panel or (form if form is not None and form.count() else page.locator('body')))
 
 
 def _rows_with(page, text):
@@ -276,7 +300,7 @@ PAY_CANCEL_CTL = _re.compile(r'^\s*(cancel (the |my )?payment|cancel and return(
 def _back_to_checkout(page, J):
     """The cart, then its checkout control again (after leaving the checkout on purpose)."""
     _open_cart(page, J)
-    go = _control(page, CHECKOUT_CTL)
+    go = _checkout_entry(page)
     assert go is not None, 'Back in the cart, the checkout control is gone'
     _leaving(page)
     go.click(timeout=10000)
@@ -353,18 +377,30 @@ def _order_journey(page, console_errors, J):
     row = _cart_row(page, shown[:40])
     assert row is not None, f"The cart does not list '{shown}' after adding it"
     unit = _line_unit(row)
+    if unit is None or ctx.get('unit_price') is None:
+        _inconclusive('Product and cart unit prices could not both be read for comparison')
+        return ctx
     ok, msg = ctx.compare('unit_price', unit, 'the cart line')
     assert _ctx_step(ok, msg), msg
     if chosen:  # the variant it was added with: a cart line showing ANOTHER value of that option is wrong
         same, why = _variant_shown(row.inner_text(), chosen)
         assert _ctx_step(same, why or f"the cart line keeps {', '.join(chosen)}"), why
-    if _one_more(row):
+    prior_qty = _line_qty(row)
+    increased = _one_more(row)
+    if increased:
         page.wait_for_timeout(800)
         _settle(page)
         row = _cart_row(page, shown[:40])
     qty = _line_qty(row) if row is not None else None
-    assert qty is not None, f"The quantity of '{shown}' in the cart cannot be read"
-    ctx.capture('quantity', _D(str(int(qty))), 'the cart')
+    if qty is None:
+        _inconclusive(f"The cart exposes no readable quantity for '{shown}'")
+        return ctx
+    if increased:
+        if prior_qty is None:
+            _inconclusive('Starting quantity unavailable for the increment comparison')
+            return ctx
+        assert qty == prior_qty + 1, f"Expected quantity {prior_qty + 1} after increment, got {qty}"
+    ctx.capture('quantity', _D(str(qty)), 'the cart')
     line_total = _line_total(row)
     if line_total is not None:
         want = ctx.get('unit_price') * ctx.get('quantity')
@@ -398,9 +434,9 @@ def _order_journey(page, console_errors, J):
     elif box.count():
         _note('the cart has a coupon box, but no test coupon was given for this run (TEST_COUPON): not tested')
     # 4) the checkout: shipping method, address, order summary arithmetic
-    go = _control(page, CHECKOUT_CTL)
+    go = _checkout_entry(page)
     if go is None:
-        _note('the cart offers no checkout control: the checkout was not tested')
+        _inconclusive('No checkout entry was identified')
         _no_new_errors(console_errors, errors_before, 'The order journey')
         return ctx
     _leaving(page)
@@ -872,7 +908,7 @@ def _empty_cart_steps(page, J):
     assert n in (None, 0), f"The cart badge still shows {n} for an empty cart"
     if n is not None:
         _step_ok('the cart badge shows 0')
-    go = _control(page, CHECKOUT_CTL)
+    go = _checkout_entry(page)
     if go is not None and go.is_enabled():
         _leaving(page)
         go.click(timeout=10000)
@@ -899,9 +935,10 @@ def _abandon_journey(page, console_errors, J):
     row = _cart_row(page, shown[:40])
     assert row is not None, f"The cart does not list '{shown}' after adding it"
     qty = _line_qty(row)
-    go = _control(page, CHECKOUT_CTL)
+    go = _checkout_entry(page)
     if go is None:
-        pytest.skip('not applicable: the cart offers no checkout control')
+        _inconclusive('No checkout entry was identified for abandonment')
+        return
     _leaving(page)
     go.click(timeout=10000)
     _arrived(page)
@@ -909,8 +946,11 @@ def _abandon_journey(page, console_errors, J):
     if _logged_out(page):
         pytest.skip('not testable as this user: the checkout asks to sign in')
     place, form = _checkout_form(page)
-    _fill_checkout(page, form if place is not None else page.locator('body'), None)  # (typed, never sent)
-    _step_ok('the checkout was opened and its boxes were filled (not sent)')
+    if place is None:
+        _inconclusive('The entry was used but a checkout form with a final order control was not identified')
+        return
+    filled = _fill_checkout(page, form, None)
+    _step_ok('the checkout was opened' + (f' and {len(filled)} field(s) filled' if filled else ''))
     page.goto(J['url'])  # leave it like a person who changed their mind
     _settle(page)
     _open_cart(page, J)
@@ -924,7 +964,7 @@ def _abandon_journey(page, console_errors, J):
         assert not new, f"Leaving the checkout created order(s) {new} although no order was placed"
         _step_ok('no order was created by leaving the checkout (the order history is unchanged)')
     else:
-        _note('no order history is reachable for this user: that leaving created no order was not checked')
+        _inconclusive('Cart persistence was checked, but there is no order history to verify absence of a new order')
     if shown.lower()[:40] not in in_cart:
         _open_cart(page, J)
         _remove_line(page, J, shown)  # (the cart as it was)
@@ -1123,7 +1163,7 @@ def _discount_journey(page, console_errors, J):
     assert row is not None, f"The cart does not list '{shown}' after adding it"
     ok, msg = ctx.compare('unit_price', _line_unit(row), 'the cart line')
     assert _ctx_step(ok, msg), msg
-    go = _control(page, CHECKOUT_CTL)
+    go = _checkout_entry(page)
     if go is not None:
         _leaving(page)
         go.click(timeout=10000)
@@ -1154,9 +1194,10 @@ def _guest_journey(page, console_errors, J):
     _add_current(gp, {**J, 'guest': True}, shown)
     _open_cart(gp, J)
     assert _cart_row(gp, shown[:40]) is not None, f"A visitor's cart does not list '{shown}' after adding it"
-    go = _control(gp, CHECKOUT_CTL)
+    go = _checkout_entry(gp)
     if go is None:
-        pytest.skip('not applicable: the cart offers no checkout control')
+        _inconclusive('No checkout entry was identified for guest checkout')
+        return
     _leaving(gp)
     go.click(timeout=10000)
     _arrived(gp)
@@ -1396,7 +1437,7 @@ def _after_sales_steps(page, J):
         _one_more(row)
         page.wait_for_timeout(800)
         _settle(page)
-    go = _control(page, CHECKOUT_CTL)
+    go = _checkout_entry(page)
     assert go is not None, 'The cart offers no checkout control'
     _leaving(page)
     go.click(timeout=10000)
@@ -1495,7 +1536,7 @@ def _signed_in_tab(page, what):
 
 
 def _to_checkout(page, J):
-    go = _control(page, CHECKOUT_CTL)
+    go = _checkout_entry(page)
     assert go is not None, 'The cart offers no checkout control'
     _leaving(page)
     go.click(timeout=10000)

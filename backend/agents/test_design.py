@@ -415,10 +415,14 @@ def control_cases(p: dict) -> list[dict]:
     from ..items import pager_next
     nxt = pager_next(controls, label)
     if nxt:
+        previous = next((b["selector"] for b in controls if b.get("kind") == "next" and b.get("selector")
+                         and re.fullmatch(r"prev(?:ious)?(?: page)?|‹|«|<", label(b).strip(), re.I)), None)
         out.append({"id": key("next_page", label(nxt)), "kind": "next", "type": "positive", "priority": "medium",
                     "title": f"'{label(nxt)}' shows the next page of results", "test_data": "",
                     "steps": [f"Open {page}", f"Click '{label(nxt)}'"],
                     "expected": "Other items / rows are shown", "selector": nxt["selector"],
+                    "items": (p.get("itemLinks") or {}).get("selector"),
+                    "previous": previous,
                     "seen": seen(nxt["selector"])})
 
     for i in [i for i in inputs if kind_of(i) == "range"][:3]:
@@ -1747,7 +1751,7 @@ def small_checks(pages: list[dict], data: list[dict]) -> list[dict]:
          "expected": "Valid values are accepted, invalid ones rejected, length limits kept, no script runs, nothing breaks "
                      "(interaction/input check only — not business-verified Save/persistence)",
          "files": data_files, "tests": ["test_data_*"], "checks": data},
-    ]]
+    ] if c["id"] != "site_input_values" or data]
 
 
 def _observed(p: dict) -> list[dict]:
@@ -2718,6 +2722,8 @@ def learned_cases(pages: list[dict]) -> list[dict]:
                          "value": b.get("value"), "effect": eff, "message": b.get("message") or "", "tone": tone,
                          "to": to, "revealed": b.get("revealed") or [], "opener": opener,
                          "openers": openers, "guest": not p.get("auth"),
+                         "item_selector": (p.get("itemLinks") or {}).get("selector") if eff == "list" else None,
+                         "pager": b.get("kind") == "next",
                          # what it showed while exploring ('Total users: 23') - not a clock / a date, which change
                          "added": [a for a in (b.get("added") or []) if a and len(a) < 120
                                    and not re.search(r"\d{1,2}:\d{2}|\b(19|20)\d\d\b|\bloaded\s*:|\d+(?:\.\d+)?\s*%|video player is loading", a, re.I)][:3]

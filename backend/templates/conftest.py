@@ -3093,7 +3093,8 @@ def pytest_runtest_makereport(item, call):
             entry["live_steps"] = live
         if rep.skipped and isinstance(rep.longrepr, tuple):  # why it was skipped (e.g. "Blocked: ...")
             entry["error"] = str(rep.longrepr[2]).removeprefix("Skipped: ")[:500]
-        if rep.skipped and getattr(item, "_qa_logged_out", False):  # (could not sign in again: no answer, no skip)
+        if rep.skipped and (getattr(item, "_qa_logged_out", False) or
+                            str(entry.get("error") or "").startswith("Inconclusive:")):
             entry["outcome"] = "inconclusive"
         if rep.failed:  # the start (which check, "element(s) not found") AND the end (call log, page snapshot)
             text = str(rep.longreprtext)

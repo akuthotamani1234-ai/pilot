@@ -2351,8 +2351,13 @@
           ${s.pages_not_visited != null ? stat(s.pages_not_visited, "pages not visited", s.pages_not_visited ? "bad" : "") : ""}
           ${TC ? stat(`${TC.passed} / ${TC.planned}`, `test cases passed (${TC.failed} failed, ${TC.blocked} blocked, ${TC.inconclusive + TC.skipped} inconclusive / skipped)`, TC.failed ? "bad" : "good") : stat(s.test_cases, "test cases")}
           ${ST ? stat(`${ST.groups.links.passed} / ${ST.groups.links.total}`, "link checks passed (counted on their own)") : stat(s.passed, "tests passed", "good")}
+          ${TC ? stat(TC.executed, "test cases executed") : ""}
+          ${ST ? stat(ST.total, "individual tests") : ""}
+          ${M.assertions ? stat(M.assertions.executed, "executed assertions") : ""}
           ${FD ? stat(FD.application_defects, "application defects", FD.application_defects ? "bad" : "good") : stat(s.bugs ?? 0, "suspected website bugs", s.bugs ? "bad" : "good")}
-          ${FD ? stat(FD.test_problems, "test-script / locator problems (not website bugs)") : ""}
+          ${FD?.script_problems != null ? stat(FD.script_problems, "script / locator problems")
+              + stat(FD.environment_failures, "environment failures") + stat(FD.unattributed_timeouts, "unattributed timeouts")
+              : FD ? stat(FD.test_problems, "script / locator / environment problems") : ""}
           ${stat((s.healed || 0) + (s.repaired_real_failure || 0), "scripts repaired (checked by running them again)")}</div>
         ${M.consistency ? `<p class="small">${M.consistent ? "✓ All totals add up" : "✗ Some totals do NOT add up"} (${M.consistency.filter((c) => c.ok).length} of ${M.consistency.length} consistency checks passed) ·
           ${(M.rates || []).map((r) => `${esc(r.name)}: ${esc(r.passed)}/${esc(r.of)}`).join(" · ")}</p>` : ""}

@@ -1363,6 +1363,7 @@ def reporter_agent(state: QAState) -> QAState:
   · {tcm['flaky']} flaky · {tcm['inconclusive']} inconclusive · {tcm['skipped']} skipped · {tcm['blocked']} blocked
   (protected) · {tcm['not_run'] + tcm['pending']} not run</p>
 <h4>Single tests (what pytest ran) and the assertions they executed</h4>
+<p>{st['total']} individual tests · {m['assertions']['executed']} executed assertions</p>
 {_table(["Group", "Ran", "Passed", "Failed", "Skipped", "Inconclusive", "Assertions"], group_rows, "No tests ran.")}
 <h4>End-to-end workflows</h4>
 {f'<ul>{wf_rows}</ul>' if wf_rows else '<p class="muted">No end-to-end workflow was found to test.</p>'}
@@ -1635,7 +1636,7 @@ This report never claims the entire site was tested.</p>
   <div class="n"><b>{len(app_map)}</b><span>pages checked</span></div>
   <div class="n"><b>{tcm['passed']} / {tcm['planned']}</b><span>test cases passed ({tcm['failed']} failed, {tcm['blocked']} blocked, {tcm['inconclusive'] + tcm['skipped']} inconclusive / skipped)</span></div>
   <div class="n"><b>{st['total']}</b><span>single tests ran ({st['groups']['links']['total']} of them link checks)</span></div>
-  <div class="n {'bad' if fd['application_defects'] else 'ok'}"><b>{fd['application_defects']}</b><span>application defect(s) · {fd['test_problems']} test-script problem(s)</span></div>
+  <div class="n {'bad' if fd['application_defects'] else 'ok'}"><b>{fd['application_defects']}</b><span>application defect(s) · {fd.get('script_problems', fd['test_problems'])} script / locator problem(s) · {fd.get('environment_failures', 0)} environment failure(s) · {fd.get('unattributed_timeouts', 0)} unattributed timeout(s)</span></div>
   <div class="n {'bad' if fixes else 'ok'}"><b>{len(fixes)}</b><span>thing(s) to fix</span></div>
   <div class="n"><b>{_e(fmt_usd(cost['cost_usd'])) if used_ai else 'No AI'}</b><span>{f"AI cost · {_e(fmt_usd(cost['avg_cost_per_case_usd']))} per test case" if used_ai else 'built-in rules, $0'}</span></div>
 </div>

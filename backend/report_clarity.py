@@ -102,7 +102,7 @@ def feature_status_counts(features: dict | None) -> dict:
         **out,
         "discovered": discovered,
         "labels": list(CLARITY_STATUSES),
-        "note": "Feature outcomes stay separate: blocked / skipped / not tested / inconclusive are never counted as PASS.",
+        "note": "Feature PASS includes smoke-only results. The verified count measures functional verification.",
     }
 
 

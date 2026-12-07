@@ -32,9 +32,9 @@ def test_ai_code_is_made_steady_before_it_runs():
         "    except Exception:\n        pass\n")
     out = _steady(code)
     assert validate_script(out) is None
-    assert 'expect(page.locator("text=Power Tools >> visible=true >> nth=0")).to_be_visible()' in out
-    assert 'expect(page.locator("h1, h2, h3, h4, h5, h6 >> visible=true >> nth=0")).to_contain_text' in out
-    assert 'expect(page.locator("text=Basket >> visible=true >> nth=0")).not_to_be_visible()' in out
+    assert 'expect(page.locator("text=Power Tools >> visible=true")).to_be_visible()' in out
+    assert 'expect(page.locator("h1, h2, h3, h4, h5, h6 >> visible=true")).to_contain_text' in out
+    assert 'expect(page.locator("text=Basket >> visible=true")).not_to_be_visible()' in out
     assert 'expect(page.locator("#exact")).to_be_visible()' in out  # (an exact address: unchanged)
     assert 'expect(page.locator("text=Row")).to_have_count(3)' in out  # (a count: never narrowed to one)
     assert ("expect(page.locator(f\"a:has-text(\\\"{product}\\\")\"), f\"Unexpected '{product}'\").to_have_count(0)"

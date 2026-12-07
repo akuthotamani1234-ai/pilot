@@ -121,12 +121,17 @@ def grounding_problem(code: str, pages: list[dict], requirements: str = "") -> s
     known_text = _observed_text(pages, requirements)
     headings = {str(h.get("text", "") if isinstance(h, dict) else h).strip().casefold()
                 for page in pages for h in page.get("headings", [])}
+    headings.update(str(c["name"]).strip().casefold() for p in pages
+                    for c in (p.get("component_inventory") or {}).get("components", [])
+                    if c.get("kind") == "heading" and c.get("name") and c.get("visible"))
     import json
     evidence = json.dumps(pages, ensure_ascii=False).casefold() + " " + requirements.casefold()
     observed_selectors = [str(item.get("selector") or "") for page in pages
                           for group in ("inputs", "buttons", "links", "forms", "tables", "behaviour")
                           for item in page.get(group, []) if isinstance(item, dict)]
     observed_sels = _observed_selectors(pages)
+    collections = {(p.get("itemLinks") or {}).get("selector") for p in pages
+                   if len((p.get("itemLinks") or {}).get("links") or []) > 1}
     # Case / step text may also invent people outside the script AST constants — checked on whole code.
     # (a value the test TYPES into a form - a checkout's first name - is its own test data, not a record it claims
     # exists; checking later that the page shows what it typed is fine too)
@@ -142,8 +147,28 @@ def grounding_problem(code: str, pages: list[dict], requirements: str = "") -> s
 
     row_selectors = {sel for sel in observed_sels if "[role=row]" in sel or sel.endswith(("tbody tr", " tr"))}
     for node in ast.walk(tree):
+        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "_expect_new_message"
+                and len(node.args) >= 3 and isinstance(node.args[2], ast.Constant)):
+            wording = str(node.args[2].value).strip().casefold()
+            if not wording or wording not in known_messages:
+                return "The expected feedback was not observed or required."
         if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
             continue
+        expect_call = node.func.value
+        if (isinstance(expect_call, ast.Call) and isinstance(expect_call.func, ast.Name)
+                and expect_call.func.id == "expect" and expect_call.args):
+            target = expect_call.args[0]
+            if (isinstance(target, ast.Call) and isinstance(target.func, ast.Attribute)
+                    and target.func.attr == "locator" and target.args and isinstance(target.args[0], ast.Constant)):
+                sel = target.args[0].value
+                if sel in collections and node.func.attr in ("to_be_visible", "to_be_hidden"):
+                    return "A single-element assertion targets a known collection. Verify the expected item identities."
+                if (sel == "body" and node.func.attr in ("to_contain_text", "to_have_text")
+                        and node.args and isinstance(node.args[0], ast.Constant) and pages):
+                    value = str(node.args[0].value).strip().casefold()
+                    if value and ((value not in evidence and value not in {t.casefold() for t in typed})
+                                  or "alert: " + value in known_messages):
+                        return "Body text is not evidence for this message. Check the newly observed dialog or visible feedback."
         # expect(<a table's rows>).to_have_count(3): how many rows a search shows is not known in advance
         if node.func.attr == "to_have_count" and node.args and isinstance(node.args[0], ast.Constant) \
                 and isinstance(node.args[0].value, int) and node.args[0].value > 0:
@@ -166,6 +191,14 @@ def grounding_problem(code: str, pages: list[dict], requirements: str = "") -> s
             selector = node.args[0].value
             if not isinstance(selector, str):
                 continue
+            qualified = re.fullmatch(r"([a-zA-Z][\w-]*)#([\w-]+)", selector)
+            if qualified:
+                tagged = {s for s in _dom(pages, "tag_ids") if s.endswith("#" + qualified[2].casefold())}
+                if tagged and selector.casefold() not in tagged:
+                    return "The tag conflicts with the observed element: " + selector
+            heading = re.fullmatch(r"""h[1-6]:has-text\((["'])(.+?)\1\)""", selector, re.I)
+            if heading and heading[2].strip().casefold() not in headings and pages:
+                return "The heading name was not observed: " + heading[2]
             if re.fullmatch(r"#[\w-]+", selector) and not any(selector in known for known in observed_selectors) \
                     and selector[1:].casefold() not in _dom(pages, "ids"):
                 return "The selector was not observed: " + selector
@@ -321,7 +354,18 @@ def dom_tokens(html: str, limit: int = 3000) -> dict:
             ids.add(value.strip())
         else:
             tests.add(value.strip())
-    return {"classes": sorted(classes)[:limit], "ids": sorted(ids)[:limit], "test_ids": sorted(tests)[:limit]}
+    from html.parser import HTMLParser
+
+    class Tags(HTMLParser):
+        def handle_starttag(self, tag, attrs):
+            ident = dict(attrs).get("id")
+            if ident:
+                tags.add(f"{tag}#{ident}")
+
+    tags = set()
+    Tags().feed(html or "")
+    return {"classes": sorted(classes)[:limit], "ids": sorted(ids)[:limit], "test_ids": sorted(tests)[:limit],
+            "tag_ids": sorted(tags)[:limit]}
 
 
 def _dom(pages: list[dict], kind: str) -> set[str]:

@@ -13,7 +13,7 @@ ERR = (
     "locator(\"button[aria-label='Close']\") resolved to 4 elements:"
 )
 BAD = "button[aria-label='Close']"
-GOOD = f"{BAD} >> visible=true >> nth=0"
+GOOD = f"{BAD} >> visible=true"
 
 
 def _state(tmp_path, *, category: str, token: str = ""):

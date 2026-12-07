@@ -195,7 +195,8 @@ def test_every_step_is_its_own_focused_test_case():
     pages = [dict(GREENKART, auth=True, hovers=[menu]), dict(FLIGHTS, auth=True, hovers=[menu]), login]
     checks = builtin_checks(pages)
     small = small_checks(pages, [])
-    assert len(small) == 5 and all(c["size"] == "small" for c in small)
+    assert len(small) == 4 and all(c["size"] == "small" for c in small)
+    assert all(c["id"] != "site_input_values" for c in small)
     assert checks and all(c["kind"] == "check" and len(c["parts"]) == 1 and len(c["tests"]) == 1 for c in checks)
     assert all(c["feature"] and c["expected"] and c["steps"] for c in checks)
     used = {(c["parts"][0]["page"], c["parts"][0]["step"]["id"]) for c in checks}

@@ -118,6 +118,47 @@ def validate_script(code: str, need_tests: bool = True) -> str | None:
                     return f"{node.name} must take the `page` fixture"
     if tests == 0 and need_tests:
         return "No test_ functions found"
+    return _playwright_api_problem(tree)
+
+
+def _playwright_api_problem(tree: ast.Module) -> str | None:
+    """Check identifiable receivers against the installed sync API without running generated code."""
+    from playwright.sync_api import APIResponseAssertions, Locator, LocatorAssertions, Page, PageAssertions
+
+    for fn in (node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef)):
+        types = {"page": Page}
+
+        def receiver(expr, types=types):
+            if isinstance(expr, ast.Name):
+                return types.get(expr.id)
+            if isinstance(expr, ast.Attribute) and expr.attr in ("first", "last") and receiver(expr.value) is Locator:
+                return Locator
+            if not isinstance(expr, ast.Call):
+                return None
+            if isinstance(expr.func, ast.Name) and expr.func.id == "expect" and expr.args:
+                return {Page: PageAssertions, Locator: LocatorAssertions, str: str}.get(receiver(expr.args[0]))
+            if isinstance(expr.func, ast.Attribute) and receiver(expr.func.value) in (Page, Locator):
+                if expr.func.attr.startswith("get_by_") or expr.func.attr in ("locator", "nth", "filter"):
+                    return Locator
+                if expr.func.attr in ("inner_text", "text_content", "input_value", "get_attribute"):
+                    return str
+            return None
+
+        for node in sorted(ast.walk(fn), key=lambda n: getattr(n, "lineno", 0)):
+            if isinstance(node, ast.Assign):
+                for target in node.targets:
+                    if isinstance(target, ast.Name):
+                        types[target.id] = receiver(node.value)
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+                owner = receiver(node.func.value)
+                method = node.func.attr
+                if owner in (Page, Locator, PageAssertions, LocatorAssertions) and not callable(getattr(owner, method, None)):
+                    return f"Unsupported Playwright API at line {node.lineno}: {owner.__name__}.{method}"
+                target = node.func.value
+                if isinstance(target, ast.Call) and isinstance(target.func, ast.Name) and target.func.id == "expect":
+                    classes = (PageAssertions, LocatorAssertions, APIResponseAssertions)
+                    if owner is str or not any(callable(getattr(cls, method, None)) for cls in classes):
+                        return f"Unsupported Playwright assertion at line {node.lineno}: expect(...).{method}"
     return None
 
 
@@ -423,6 +464,31 @@ def _changes_test(cid: str, title: str, c: dict, action: list[str], what: str) -
 
 
 def _next_test(cid, title, c):
+    if c.get("items"):
+        return _head(cid, title, "console_errors") + [
+            "    errors_before = len(console_errors)",
+            f"    items = page.locator({c['items']!r})",
+            "    expect(items).not_to_have_count(0)",
+            "    def identities():",
+            "        return items.evaluate_all(\"els => els.map(e => (e.innerText.trim() + ' ' + (e.href || '')).trim()).filter(Boolean)\")",
+            "    before = identities()",
+            "    assert before, 'No item identities were readable before pagination'",
+            f"    page.locator({c['selector']!r}).click()",
+            "    for _ in range(40):",
+            "        after = identities()",
+            "        if set(after) - set(before):",
+            "            break",
+            "        page.wait_for_timeout(125)",
+            "    assert set(after) - set(before), 'Pagination did not reveal different items'",
+        ] + ([
+            f"    page.locator({c['previous']!r}).click()",
+            "    for _ in range(40):",
+            "        restored = identities()",
+            "        if restored == before:",
+            "            break",
+            "        page.wait_for_timeout(125)",
+            "    assert restored == before, 'Previous did not restore the original items in order'",
+        ] if c.get("previous") else []) + _no_new_errors("Pagination")
     return _changes_test(cid, title, c, ["    el.click(timeout=5000)", "    _settle(page)"],
                          "Clicking it did not show other items")
 
@@ -624,7 +690,7 @@ def _shows(page, selector):
 def _sign_in(page, form, user, password):
     """Fill the login form and send it. False = the password box never appeared (the user name was refused)."""
     if form.get('openers'):
-        open_path(page, form['openers'], form.get('form') or form['user'])
+        open_path(page, form['openers'], form['user'])
     scope = page.locator(form['form']) if form.get('form') else page
     if form.get('form'):
         expect(scope, 'The login container must be unique').to_have_count(1)
@@ -705,7 +771,7 @@ def _click_button(page, console_errors, btn):
 
 
 def _login_lines(c: dict, user: str, password: str) -> list[str]:
-    form = {k: c.get(k) for k in ("user", "password", "submit", "two_step")}
+    form = {k: c[k] for k in ("user", "password", "submit", "two_step", "form", "openers") if k in c}
     return [
         f"    form = {form!r}",
         f"    reached = _sign_in(page, form, {user}, {password})",
@@ -714,9 +780,12 @@ def _login_lines(c: dict, user: str, password: str) -> list[str]:
 
 
 def _login_wrong_test(cid: str, title: str, c: dict) -> list[str]:
-    return _head(cid, title) + _login_lines(c, "'agentic-qa-test'", "'wrong-password-123'") + [
-        f"    error = page.get_by_text(re.compile(r'{REFUSED}', re.I)).count()",
-        "    assert still_login or error, f'A wrong password was accepted (now on {page.url})'",
+    return _head(cid, title) + ["    messages_before = _messages(page)"] + _login_lines(c, "'agentic-qa-test'", "'wrong-password-123'") + [
+        f"    error = any(re.search(r'{REFUSED}', m, re.I) for m in _new_messages(page, messages_before))",
+        "    if still_login and not error:",
+        "        _inconclusive('Login form remains visible without a new rejection message')",
+        "        return",
+        "    assert error, f'No rejection of the wrong password was observed (now on {page.url})'",
         "",
     ]
 
@@ -1289,12 +1358,12 @@ def _rows_of(page, name):
 
 
 def _cart_row(page, name):
-    """The cart line of an item: the innermost row-like element with its name and a control (quantity / remove) -
-    else, in a cart that only shows its lines (a table without controls), the table row with its name."""
-    rows = _rows_of(page, name)
+    """Prefer a visible data row. A surrounding layout container may also contain unrelated buttons."""
+    rows = page.locator('tr:visible, [role=row]:visible').filter(has_text=name).filter(
+        has=page.locator('td, [role=cell], [role=gridcell]'))
     if rows.count():
         return rows.last
-    rows = page.locator('tr').filter(has_text=name)
+    rows = _rows_of(page, name)
     return rows.last if rows.count() else None
 
 
@@ -1640,7 +1709,7 @@ def _journey_test(c: dict) -> list[str]:
             "        assert qty - before == 1, f\"One '{shown}' was added: its quantity in the cart went {before:g} -> {qty:g}\"",
             "        _step_ok(f'its quantity in the cart is right ({before:g} -> {qty:g})')",
             "    else:",
-            "        _note(f\"the quantity of '{shown}' in the cart could not be read\")",
+            "        _inconclusive(f\"The quantity change for '{shown}' could not be verified\")",
             "    unit = _line_price(row)  # 7) its price, and the total follows the quantity",
             "    if price is not None and unit is not None:",
             "        assert abs(unit - price) < 0.01, f\"The cart shows '{shown}' for {unit:g}, the list showed {price:g}\"",
@@ -1673,8 +1742,8 @@ def _journey_test(c: dict) -> list[str]:
             "            _step_ok(_total_follows(sums0, _totals(page, shown[:40]), unit,",
             "                                   f\"One more '{shown}' (added again on its page)\"))",
             "        else:  # (no price to compare with: that step could not be done - said in the report)",
-            "            _note(f\"the cart shows no price for '{shown}': the total step was not possible\")",
-            "        if not before:",
+            "            _inconclusive(f\"The cart shows no readable unit price for '{shown}': the total change was not verified\")",
+            "        if before == 0:",
             "            _remove_own(page, shown[:40])  # remove it again: it must be gone (the line this test added)",
             "    # (checkout / pay is never clicked: a protected action)",
             "    _no_new_errors(console_errors, errors_before, 'The shopping journey')",
@@ -1790,6 +1859,17 @@ def _said(page):
     """Every message the website showed so far: its message boxes and the browser's alert boxes ('alert: ...')."""
     page.wait_for_timeout(500)
     return page.evaluate(MESSAGES_JS)
+
+
+def _expect_new_message(page, before, expected):
+    """Wait for observed wording in fresh DOM feedback or in the recorded JavaScript dialogs."""
+    for _ in range(40):
+        messages = page.evaluate(MESSAGES_JS)
+        matched = [text for text in messages if text not in before and expected.casefold() in text.casefold()]
+        if matched:
+            break
+        page.wait_for_timeout(125)
+    assert matched, f'No new feedback matched {expected!r}'
 '''
 
 RESULT_HELPERS = r'''
@@ -2595,11 +2675,22 @@ def _check_learned(page, console_errors, L):
         page.evaluate('() => window.scrollTo(0, document.documentElement.scrollHeight)')
         page.wait_for_timeout(400)
         y0 = page.evaluate('() => window.scrollY')
-    pics = el.evaluate(REGION_JS) if L['effect'] == 'picture' else None  # the pictures its own widget shows
     look0 = el.evaluate(LOOK_JS) if L['effect'] == 'nothing' else None
     windows0 = len(page.context.pages)
     errors_before = len(console_errors)
+    listing = page.locator(L['item_selector']) if L.get('item_selector') else None
+    if listing is not None:
+        expect(listing).not_to_have_count(0)
+        listed_before = listing.all_inner_texts()
+    pics = el.evaluate(REGION_JS) if L['effect'] == 'picture' else None
     _act(page, L['selector'], L['action'], L.get('value'), L.get('name') or '')
+    if L['effect'] == 'picture':
+        for _ in range(32):
+            now = page.evaluate(PICTURES_JS)
+            if now and now != pics:
+                break
+            page.wait_for_timeout(75)
+        assert pics and now and now != pics, f"'{L['name']}' did not show another picture"
     page.wait_for_timeout(800)
     _settle(page)
     # its own look changed (practicesoftwaretesting.com's 'Compare' turns from outline to filled), or it opened a
@@ -2632,15 +2723,23 @@ def _check_learned(page, console_errors, L):
     elif effect == 'panel':
         shown = [n for n in L['revealed'] if page.get_by_text(n, exact=False).first.is_visible()] if L['revealed'] else []
         assert shown or _all_text(page) != text0, f"'{L['name']}' did not open its panel"
+    elif effect == 'list' and listing is not None:
+        expected = set(L.get('revealed') or []) if not L.get('pager') else set()
+        for _ in range(40):
+            names = {name.strip() for name in listing.all_inner_texts() if name.strip()}
+            if names and names != set(listed_before) and expected.issubset(names):
+                break
+            page.wait_for_timeout(125)
+        assert names and names != set(listed_before), 'The listing did not change'
+        assert expected.issubset(names), f'Expected list items missing: {expected - names}'
+        if not expected and not L.get('pager'):
+            _inconclusive('The list changed but no expected item identities were observed for this selection')
     elif effect in ('text', 'list'):
         assert _all_text(page) != text0 or page.url != url0, f"'{L['name']}' changed nothing"
         if L.get('added'):  # (the text it showed while exploring - 'Total: 23' - must be shown again)
             now = _all_text(page)
             assert any(a.replace('[frame] ', '').replace('[shadow] ', '') in now for a in L['added']), (
                 f"'{L['name']}' changed the page, but not to what it showed while exploring: {L['added'][:2]}")
-    elif effect == 'picture':
-        now = page.evaluate(PICTURES_JS) if pics is not None else None
-        assert pics is not None and now not in (None, pics), f"'{L['name']}' did not show another picture"
     elif effect == 'scroll':  # ('Back to top' ...): the page moved
         moved = abs(page.evaluate('() => window.scrollY') - y0)
         assert moved >= 150, f"'{L['name']}' did not move the page (it scrolled {moved:.0f} px)"
@@ -2784,9 +2883,52 @@ def script_pages(app_map: list[dict]) -> dict[str, dict]:
     return {p["slug"]: p for p in app_map if page_testable(p)}
 
 
+def _cart_setup_needed(flow):
+    return bool(re.search(r"\b(?:cart|basket)\b.*\bafter (?:adding|putting)\b", flow.get("title", ""), re.I))
+
+
+def _flow_evidence_problem(code, flows, pages):
+    """Catch contradictions between a flow, the explored control's effect and its script."""
+    functions = {f.name: f for f in ast.parse(code).body if isinstance(f, ast.FunctionDef)}
+    slides = {b["selector"] for p in pages for b in p.get("behaviour", [])
+              if b.get("selector") and b.get("effect") == "picture"}
+    for flow in flows:
+        fn = functions.get("test_" + _ident(flow["id"]))
+        if fn is None:
+            continue
+        calls = [n for n in ast.walk(fn) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)]
+        methods = {n.func.attr for n in calls}
+        if _cart_setup_needed(flow):
+            add_controls = [features(p) for p in pages]
+            add_targets = {str(f[k]).casefold() for f in add_controls if f.get("add") for k in ("add", "add_text") if f.get(k)}
+            bindings = {t.id: n.value for n in ast.walk(fn) if isinstance(n, ast.Assign)
+                        for t in n.targets if isinstance(t, ast.Name)}
+            def acts_on_add(call, bindings=bindings, add_targets=add_targets):
+                expressions = [call.func.value, *call.args]
+                names = {n.id for expr in expressions for n in ast.walk(expr) if isinstance(n, ast.Name)}
+                expressions.extend(bindings[name] for name in names if name in bindings)
+                return any(isinstance(n, ast.Constant) and isinstance(n.value, str) and n.value.casefold() in add_targets
+                           for expr in expressions for n in ast.walk(expr))
+            if not any(n.func.attr in ("click", "press", "tap") and acts_on_add(n) for n in calls):
+                return f"{fn.name} must add the products in its own session using an observed add control before reading the cart."
+        selectors = {n.args[0].value for n in calls if n.func.attr == "locator" and n.args
+                     and isinstance(n.args[0], ast.Constant)}
+        if slides.intersection(selectors) and re.search(r"(?:next|previous) (?:page|set) of", flow.get("title", ""), re.I):
+            return f"{fn.name} uses a picture control for list pagination. Use the observed pager and compare item identities."
+        if "categor" in flow.get("title", "").lower() and not methods.intersection(
+                {"to_have_text", "to_contain_text", "wait_for_function", "wait_for", "to_have_attribute"}):
+            # Exact item locators asserted visible also retry until the expected member appears.
+            named_item = any(n.func.attr in ("get_by_text", "get_by_role", "filter") for n in calls)
+            if not (named_item and "to_be_visible" in methods):
+                return f"{fn.name} must wait for category-specific results before reading the collection."
+    return None
+
+
 def _llm_flows(flows: list[dict], pages: dict[str, dict]) -> str:
     """The AI writes test_flows_ai.py for its large test cases (validated; one self-repair attempt)."""
     used = [pages[s] for s in dict.fromkeys(s for f in flows for s in f["pages"]) if s in pages]
+    if any(_cart_setup_needed(f) for f in flows):
+        used.extend(p for p in pages.values() if p not in used and (p.get("itemLinks") or p.get("page_type") == "product"))
     if any(f.get("requirement_test") for f in flows):
         used.extend(p for p in pages.values() if p.get("workflow_state") and p not in used)
     if not used:  # (without a single explored page the AI can only invent addresses and selectors)
@@ -2871,7 +3013,7 @@ def _llm_flows(flows: list[dict], pages: dict[str, dict]) -> str:
                                 agent="script_generator", page="site"))
 
     def problem(c: str) -> str | None:
-        err = validate_script(c) or grounding_problem(c, used, _requirement_evidence())
+        err = validate_script(c) or grounding_problem(c, used, _requirement_evidence()) or _flow_evidence_problem(c, flows, used)
         if not err:
             err = _missing_calculation(c, flows) or _missing_workflow_assertion(c, flows, compare_quantities)
         if "data-qa-approved" in c or "APPROVE_JS" in c:  # (only built-in tests may plan one protected click)
@@ -2987,6 +3129,8 @@ def _missing_calculation(code: str, flows: list[dict]) -> str:
     for flow in flows:
         expectations = flow.get("approved_expectations") or []
         needed = len(relation.findall(expectations[0])) if expectations else 0
+        if _cart_setup_needed(flow) and re.search(r"\btotal\b", flow.get("expected", ""), re.I):
+            needed = max(1, needed)
         name = "test_" + _ident(flow["id"])
         if not needed or name not in functions:
             continue
@@ -3179,7 +3323,8 @@ def reuse_validated(flows: list[dict], pages: dict[str, dict]) -> tuple[dict[str
         # the automation stale and the next execution regenerates it.
         proven = [{"slug": "proven", "url": "", "buttons": [{"selector": x} for x in a.get("selectors") or []]}]
         code = _scope_route_reads(code, pages.values())
-        err = validate_script(code) or grounding_problem(code, used + proven, _requirement_evidence())
+        err = (validate_script(code) or grounding_problem(code, used + proven, _requirement_evidence())
+               or _flow_evidence_problem(code, [f], list(pages.values())) or _missing_calculation(code, [f]))
         missing = [q for q in quoted_expectations(f) if q.casefold() not in code.casefold()]
         if err or missing or not re.search(rf"^\s*def {new}\(", code, re.M):
             print(f"  [script-gen] {f['id']}: its validated automation no longer fits this application "
@@ -3250,7 +3395,7 @@ def _merge_flows(codes: list[str]) -> str:
                 own.add(node.name)
             elif isinstance(node, ast.Assign):
                 own |= {t.id for t in node.targets if isinstance(t, ast.Name)}
-        for name in (own & names) - {"_said", "MESSAGES_JS"}:
+        for name in (own & names) - {"_said", "_expect_new_message", "MESSAGES_JS"}:
             code = re.sub(rf"\b{re.escape(name)}\b", f"{name}_{n}", code)
         names |= own
         lines = code.split("\n")
@@ -3260,7 +3405,7 @@ def _merge_flows(codes: list[str]) -> str:
             if isinstance(node, (ast.Import, ast.ImportFrom)):
                 if seg not in imports:
                     imports.append(seg)
-            elif isinstance(node, ast.FunctionDef) and node.name == "_said" or \
+            elif isinstance(node, ast.FunctionDef) and node.name in ("_said", "_expect_new_message") or \
                     isinstance(node, ast.Assign) and any(getattr(t, "id", "") == "MESSAGES_JS" for t in node.targets):
                 continue  # (the helper: added once below)
             elif not (isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant)):  # (a docstring)
@@ -3271,7 +3416,7 @@ def _merge_flows(codes: list[str]) -> str:
 # AI code that fails for the TOOL's reasons, not the website's (practicesoftwaretesting.com, Nov 3, 2026: 7 of 10 AI
 # journeys failed - none on a website bug). Made steady before it runs: only HOW an element is found or waited for
 # changes, never WHAT is checked.
-#   'text=Power Tools' was the menu item, the page title and a filter at once (strict mode): the first VISIBLE one
+#   Hidden duplicates may be excluded, but multiple visible targets must still be disambiguated.
 TEXT_CHECK = re.compile(r"""expect\(page\.locator\((["'])((?:text=|h[1-6]\s*,)[^"'\\>]*)\1\)\)"""
                         r"""\.(to_be_visible|not_to_be_visible|to_contain_text|to_have_text)\(""")
 #   the results were counted before the search had finished: expect(...).to_have_count waits for the page
@@ -3284,7 +3429,7 @@ AT_LEAST_ONE = re.compile(r"\.to_have_count\(\s*lambda\s+(\w+)\s*:\s*\1\s*(?:>\s
 
 
 def _steady(code: str) -> str:
-    code = TEXT_CHECK.sub(lambda m: f"expect(page.locator({m[1]}{m[2]} >> visible=true >> nth=0{m[1]})).{m[3]}(", code)
+    code = TEXT_CHECK.sub(lambda m: f"expect(page.locator({m[1]}{m[2]} >> visible=true{m[1]})).{m[3]}(", code)
     code = COUNT_ASSERT.sub(lambda m: f"{m[1]}expect({m[2]}{', ' + m[4] if m[4] else ''}).to_have_count({m[3]})", code)
     code = AT_LEAST_ONE.sub(".not_to_have_count(0)", code)
     return CONST_ASSERT.sub(lambda m: f"{m[1]}pass  # (was `assert True`: it checked nothing)", code)
@@ -3319,12 +3464,11 @@ def _with_said(code: str) -> str:
     """Add the `_said(page)` helper (what the website said, also in alert boxes) right after the file's imports. An
     own `_said` the AI wrote is replaced: it looked for the messages it EXPECTED ('text=Product added'), so it could
     only find what it guessed."""
-    for node in ast.parse(code).body:
-        if isinstance(node, ast.FunctionDef) and node.name == "_said":
+    for node in reversed(ast.parse(code).body):
+        if isinstance(node, ast.FunctionDef) and node.name in ("_said", "_expect_new_message"):
             lines = code.split("\n")
             first = min([node.lineno] + [d.lineno for d in node.decorator_list])
             code = "\n".join(lines[:first - 1] + lines[node.end_lineno:])
-            break
     last = 0
     for node in ast.parse(code).body:
         if isinstance(node, (ast.Import, ast.ImportFrom)):

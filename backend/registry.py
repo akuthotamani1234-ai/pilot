@@ -563,13 +563,15 @@ def _page_why(pg: dict, here: list[dict], own: list[bool]) -> str:
         return ("not proven: " + ", ".join(f"{f['name']} ({STATUS_TEXT[f['status']]})" for f in unclear[:3]))
     if pg["state"] == "discovered":
         return "found, but it was not opened"
+    if own or any(f["tests"] and f["status"] == "smoke" for f in here):
+        return "Page checks ran; functional verification is incomplete"
     return "no test ran on it - each of its features says why"
 
 
 def counts(reg: dict, crawl: dict | None = None) -> dict:
     fs = list(reg["features"].values())
     by = Counter(f["status"] for f in fs)
-    tested = {"verified", "failed", "needs_login", "inconclusive", "skipped", "clicked_only", "smoke", "suspect",
+    tested = {"verified", "failed", "inconclusive", "clicked_only", "smoke", "suspect",
               "rule_violation"}
     pages = list(reg["pages"].values())
     checks = reg.get("page_checks") or {}
@@ -582,10 +584,12 @@ def counts(reg: dict, crawl: dict | None = None) -> dict:
                 and reg["features"][f].get("page") == pg["id"]]
         st = [x["status"] for x in here if x["tests"]]  # (only tried while exploring, nothing to test: not counted)
         own = [checks[ident(s)] for s in pg["slugs"] if ident(s) in checks]
-        if pg["state"] in ("inspected", "tested", "verified") and (any(s in tested for s in st) or own):
-            ok = all(own) and not any(s in ("failed", "inconclusive", "clicked_only") for s in st)
-            ok = ok and (any(s == "verified" for s in st) or not any(s in tested for s in st))
-            pg["state"] = "verified" if ok else "tested"
+        if pg["state"] in ("inspected", "tested", "verified"):
+            if any(s in tested for s in st) or own:
+                ok = all(own) and bool(st) and all(s == "verified" for s in st)
+                pg["state"] = "verified" if ok else "tested"
+            else:
+                pg["state"] = "inspected"
         pg["why"] = _page_why(pg, here, own)
     ps = Counter(pg["state"] for pg in pages)
     return {

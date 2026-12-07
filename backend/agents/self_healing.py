@@ -408,10 +408,9 @@ def self_healing_agent(state: QAState) -> QAState:
         entry["file"] = holder
 
         after, why_not = None, ""
-        # ---- 0) the locator matches several elements: the (first) visible one is meant (only HOW it is found changes;
-        # 'text=Power Tools' was the menu item, the page title and a filter - two of them visible)
+        # Keep strictness after filtering hidden duplicates. Multiple visible candidates still need disambiguation.
         if bad and NOT_UNIQUE.search(err) and "visible=true" not in bad:
-            good = f"{bad} >> visible=true >> nth=0"
+            good = f"{bad} >> visible=true"
             candidate = _replace_selector(before, bad, good)
             if candidate != before and not _safe_repair(before, candidate, is_test_file):
                 after, entry["method"], entry["change"] = candidate, "unique-locator", f"{bad}  ->  {good}"
@@ -440,11 +439,23 @@ def self_healing_agent(state: QAState) -> QAState:
         # ---- 2) LLM repair
         if after is None and llm_enabled() and new_page:
             try:
+                from .failure_analysis import _short_error
+                names = re.findall(rf"(?m)^{re.escape(holder)}:\d+: in (\w+)", err)
+                name = next(iter(names), f["test"])
+                span = _function_source(before, name)
+                lines = before.splitlines(True)
+                source = "".join(lines[span[0]:span[1]]) if span else before
                 prompt = load_prompt("self_healing").format(
-                    test=f["test"], error=err, code=before,
+                    test=name, error=_short_error(err), code=source,
                     old_page=_page_brief(old_page), new_page=_page_brief(new_page))
                 candidate = fix_value_expects(extract_code(ask_llm(prompt, agent="self_healing", page=new_page["slug"],
                                                                          test=f["test"])))[0]
+                if span:
+                    repaired = _function_source(candidate, name)
+                    if not repaired:
+                        raise LLMError("the repair did not return the complete target function")
+                    replacement = "".join(candidate.splitlines(True)[repaired[0]:repaired[1]])
+                    candidate = "".join(lines[:span[0]]) + replacement.rstrip() + "\n" + "".join(lines[span[1]:])
                 if candidate.strip() == before.strip():
                     why_not = "AI says the element no longer exists"
                 else:
@@ -541,12 +552,17 @@ def evidence_targets(state: QAState) -> list[dict]:
 
 
 def _case_for(test: str, cases: list[dict]) -> dict | None:
-    return next((c for c in cases if test in (c.get("tests") or []) and (c.get("my_test") or c.get("instruction"))),
-                None)
+    matches = [c for c in cases if test in (c.get("tests") or []) and
+               (c.get("my_test") or c.get("instruction") or EVIDENCE_FILES.intersection(c.get("files") or []))]
+    return matches[0] if len(matches) == 1 else None
 
 
 def _function_source(code: str, name: str) -> tuple[int, int] | None:
-    for node in ast.parse(code).body:
+    try:
+        body = ast.parse(code).body
+    except SyntaxError:
+        return None
+    for node in body:
         if isinstance(node, ast.FunctionDef) and node.name == name:
             start = (node.decorator_list[0].lineno if node.decorator_list else node.lineno) - 1
             return start, node.end_lineno
@@ -629,6 +645,7 @@ def evidence_repair(state: QAState, test_dir: Path, backup_dir: Path, rnd: int) 
     """Rewrite each target test from the real page it failed on. Returns (log entries, node ids to run again)."""
     if not llm_enabled():
         return [], []
+    from .failure_analysis import _short_error
     results = {r["nodeid"]: r for r in state.get("results", [])}
     cases = list(state.get("test_cases") or [])
     explored = json.dumps([{k: lean(p.get(k)) for k in ("url", "title", "headings", "buttons", "inputs")}
@@ -643,7 +660,7 @@ def evidence_repair(state: QAState, test_dir: Path, backup_dir: Path, rnd: int) 
         span = _function_source(path.read_text(encoding="utf-8"), f["test"]) if path.is_file() and not \
             path.is_symlink() else None
         if not case or not span:
-            entry.update(status="could not heal", change="its test case or its code was not found")
+            entry.update(status="could not heal", change="no unique linked case" if not case else "test function missing")
             log.append(entry)
             continue
         before = path.read_text(encoding="utf-8")
@@ -653,7 +670,7 @@ def evidence_repair(state: QAState, test_dir: Path, backup_dir: Path, rnd: int) 
             answer = extract_code(ask_llm(load_prompt("evidence_repair").format(
                 test=f["test"], case=json.dumps({k: case.get(k) for k in (
                     "title", "instruction", "steps", "expected", "test_data")}, indent=1),
-                error=(results[f["nodeid"]].get("error") or "")[-1800:], code=old_fn,
+                error=_short_error(results[f["nodeid"]].get("error")), code=old_fn,
                 page=json.dumps(live, indent=1)[:14000]), agent="self_healing", page="evidence", test=f["test"]))
         except LLMError as e:
             entry.update(status="could not heal", change=f"LLM failed: {e}")
@@ -668,6 +685,14 @@ def evidence_repair(state: QAState, test_dir: Path, backup_dir: Path, rnd: int) 
         new_fn = "".join(answer.splitlines(True)[new_span[0]:new_span[1]])
         after = "".join(lines[:span[0]]) + new_fn.rstrip("\n") + "\n" + "".join(lines[span[1]:])
         why = evidence_check(before, after, f["test"], case, live, explored) if after != before else "no change"
+        if not why and not (case.get("my_test") or case.get("instruction")):
+            why = _safe_repair(before, after)
+            if not why:
+                from ..healing_policy import review_repair
+                decision = review_repair(before, after, need_tests=True, failure_class=f["category"],
+                                         approval_token=str(f.get("approval_token") or ""))
+                if not decision.get("allowed"):
+                    why = decision.get("reason") or "repair refused"
         if why:
             entry.update(status="could not heal", change=f"rewrite refused: {why}")
             print(f"  [self-healing] X {f['file']}::{f['test']} - {entry['change']}")
