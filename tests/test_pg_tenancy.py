@@ -31,17 +31,30 @@ def test_pg_tenancy_reads_isolation_drill_rows():
     assert any(r["run_id"] == "drill-run-a" for r in visible["runs"])
 
 
-def test_a_long_source_cut_at_a_quote_never_ends_its_sql_literal(monkeypatch):
-    """The source is the run's address (typed by a person): cut to 300 characters BEFORE its quotes are doubled, so a
-    cut can never leave a lone quote that closes the literal and lets the rest be read as SQL."""
+def test_values_travel_as_psql_variables_never_inside_the_sql_text(monkeypatch):
+    """(S1) The source is the run's address (typed by a person): it is a psql variable (:'source', quoted by psql),
+    so no value - quotes, a cut at 300 characters or SQL - can ever be read as SQL."""
     from types import SimpleNamespace
 
     from backend import pg_tenancy
     sent = []
     monkeypatch.setattr(pg_tenancy, "apply_migrations_psql", lambda **k: {})
-    monkeypatch.setattr(pg_tenancy, "run_psql", lambda sql, **k: sent.append(sql) or SimpleNamespace(
-        returncode=0, stdout="t1\n", stderr=""))
+    monkeypatch.setattr(pg_tenancy, "run_psql_vars", lambda sql, values, **k: sent.append((sql, values)) or
+                        SimpleNamespace(returncode=0, stdout="t1\n", stderr=""))
     source = "a" * 299 + "', 'x'); DROP TABLE principals; --"
     pg_tenancy.index_run_pg("r1", "t1", source=source, dsn="postgresql://fixture.test/db")
-    value = sent[0].split("VALUES (", 1)[1].split(", ")[2]
-    assert value == "'" + "a" * 299 + "'''" and "DROP TABLE" not in sent[0]
+    sql, values = sent[0]
+    assert "DROP TABLE" not in sql and "a" * 10 not in sql and ":'source'" in sql
+    assert values["source"] == source[:300]
+    pg_tenancy.get_principal_pg("p'1", dsn="postgresql://fixture.test/db")
+    assert sent[-1][1] == {"pid": "p'1"} and "p'1" not in sent[-1][0]
+
+
+def test_psql_variable_names_are_checked_and_values_are_separate_arguments(monkeypatch):
+    from backend import postgres_drill
+    seen = {}
+    monkeypatch.setattr(postgres_drill.subprocess, "run", lambda args, **k: seen.update(args=args, **k))
+    postgres_drill.run_psql_vars("SELECT :'v';", {"v": "x'; DROP TABLE t; --"}, dsn="postgresql://u@h:5/db")
+    assert "-v" in seen["args"] and "v=x'; DROP TABLE t; --" in seen["args"] and seen["input"] == "SELECT :'v';"
+    with pytest.raises(ValueError):
+        postgres_drill.run_psql_vars("SELECT 1;", {"bad name": "x"}, dsn="postgresql://u@h:5/db")

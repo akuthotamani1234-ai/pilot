@@ -65,6 +65,25 @@ def run_psql(sql: str, *, dsn: str | None = None) -> subprocess.CompletedProcess
     )
 
 
+_VAR_NAME = re.compile(r"^[a-z][a-z0-9_]{0,30}$")
+
+
+def run_psql_vars(sql: str, variables: dict[str, str], *, dsn: str | None = None) -> subprocess.CompletedProcess:
+    """(S1) Run SQL whose values are psql variables (:'name' is a quoted literal): the values travel as separate
+    arguments (-v name=value, no shell) and are quoted by psql itself - never interpolated into the SQL text.
+    The SQL goes through stdin: psql substitutes variables there, not in -c."""
+    target = (dsn or _dsn()).strip()
+    if not target:
+        raise RuntimeError("POSTGRES_URL / DATABASE_URL not set")
+    env, args = _psql_env(target)
+    for name, value in variables.items():
+        if not _VAR_NAME.match(name):
+            raise ValueError(f"unsafe psql variable name: {name!r}")
+        args += ["-v", f"{name}={value}"]
+    return subprocess.run(args + ["-f", "-"], input=sql, env=env, capture_output=True, text=True, check=False,
+                          timeout=60)
+
+
 def apply_migrations_psql(*, dsn: str | None = None) -> dict:
     """Apply migrations/*.sql through psql."""
     target = (dsn or _dsn()).strip()

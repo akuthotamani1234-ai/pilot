@@ -343,151 +343,41 @@ def created_jsonl_delete(run_dir: str | Path):
     return remote_delete
 
 
-def _login_landing(url: str) -> bool:
-    """A sign-in page is not proof that a record was removed."""
-    from urllib.parse import urlsplit
-
-    path = urlsplit(url or "").path.lower()
-    return any(part in path for part in ("/login", "/signin", "/sign-in"))
-
-
-def _admin_delete_confirmed(code: int, url: str) -> bool:
-    """True when the response is the delete itself or the fixture's deleted=1 landing."""
-    from urllib.parse import urlsplit
-
-    if _login_landing(url) or int(code) not in {200, 302, 303}:
-        return False
-    parsed = urlsplit(url or "")
-    if "deleted=1" in (parsed.query or ""):
-        return True
-    return parsed.path.rstrip("/").endswith("/delete")
+# (R0-d) Cleanup adapters are chosen ONLY by explicit configuration - never by sniffing the target's address.
+#   QPILOT_CLEANUP_ADAPTER   a registered adapter name, or "package.module:factory" (a plugin the owner names)
+#   QPILOT_CLEANUP_URL       the address the adapter deletes through (ADMIN_PORTAL_URL is still read, as before)
+# A factory takes (base_url) and returns remote_delete(record) -> {'deleted': bool, 'proof' | 'reason'}.
+# Without that configuration, cleanup is confirmed from created.jsonl (what the run's own tests recorded).
+_ADAPTERS: dict = {}
 
 
-def admin_portal_delete(base_url: str):
-    """Adapter: POST /users/<id>/delete on the local AdminPortal fixture."""
-    import urllib.error
-    import urllib.request
-    from urllib.parse import urljoin
-
-    root = (base_url or "").rstrip("/") + "/"
-
-    def remote_delete(record: dict) -> dict:
-        user_id = (
-            record.get("remote_id")
-            or record.get("id")
-            or (record.get("meta") or {}).get("user_id")
-            or ""
-        )
-        tag = str(record.get("tag") or "")
-        if not str(user_id).strip():
-            # Prefer numeric suffix from tags like user:12
-            for part in reversed(tag.replace("/", ":").split(":")):
-                if part.isdigit():
-                    user_id = part
-                    break
-        if not str(user_id).strip():
-            if record.get("source") == "synthetic":
-                return {"deleted": True, "proof": f"synthetic_unused:{tag}"}
-            return {"deleted": False, "reason": f"no AdminPortal user id for {tag}"}
-        url = urljoin(root, f"users/{user_id}/delete")
-        if not url.startswith(("http://127.0.0.1:", "http://localhost:")):
-            return {"deleted": False, "reason": "AdminPortal adapter only allows localhost URLs"}
-        req = urllib.request.Request(url, data=b"", method="POST")  # noqa: S310
-        try:
-            with urllib.request.urlopen(req, timeout=10) as resp:  # noqa: S310
-                code = int(getattr(resp, "status", None) or resp.getcode())
-                final = resp.geturl()
-                if _admin_delete_confirmed(code, final):
-                    return {"deleted": True, "proof": f"admin_portal:deleted:{user_id}:{code}"}
-                return {
-                    "deleted": False,
-                    "reason": f"admin_portal HTTP {code} did not confirm delete for user {user_id}",
-                }
-        except urllib.error.HTTPError as exc:
-            location = exc.headers.get("Location") if exc.headers else ""
-            landed = urljoin(url, location) if location else ""
-            if location and _admin_delete_confirmed(exc.code, landed):
-                return {"deleted": True, "proof": f"admin_portal:deleted:{user_id}:{exc.code}"}
-            return {"deleted": False, "reason": f"admin_portal HTTP {exc.code} for user {user_id}"}
-        except Exception as exc:
-            return {"deleted": False, "reason": f"admin_portal delete failed: {exc}"}
-
-    return remote_delete
+def register_cleanup_adapter(name: str, factory) -> None:
+    """Register a cleanup adapter (a plugin or a test fixture) under a name the configuration can choose."""
+    if not re.fullmatch(r"[a-z][a-z0-9_]{0,40}", name or ""):
+        raise ValueError("a cleanup adapter name is lower-case letters, digits and _")
+    _ADAPTERS[name] = factory
 
 
-def demo_store_cart_delete(base_url: str, sid_cookie: str):
-    """Adapter: POST /cart/remove on the local DemoStore fixture (session cookie)."""
-    import urllib.error
-    import urllib.parse
-    import urllib.request
-    from urllib.parse import urljoin
-
-    root = (base_url or "").rstrip("/") + "/"
-    cookie = (sid_cookie or "").strip()
-
-    def remote_delete(record: dict) -> dict:
-        tag = str(record.get("tag") or "")
-        if record.get("source") == "synthetic":
-            return {"deleted": True, "proof": f"synthetic_unused:{tag}"}
-        line = record.get("line")
-        if line is None:
-            line = record.get("remote_id") or record.get("id")
-        if line is None:
-            for part in reversed(tag.replace("/", ":").split(":")):
-                if part.isdigit():
-                    line = part
-                    break
-        if line is None or str(line).strip() == "":
-            return {"deleted": False, "reason": f"no DemoStore cart line for {tag}"}
-        if not root.startswith(("http://127.0.0.1:", "http://localhost:")):
-            return {"deleted": False, "reason": "DemoStore adapter only allows localhost URLs"}
-        if not cookie.startswith("sid="):
-            return {"deleted": False, "reason": "DemoStore cart delete needs sid cookie"}
-        url = urljoin(root, "cart/remove")
-        body = urllib.parse.urlencode({"line": str(int(line))}).encode()
-        req = urllib.request.Request(  # noqa: S310
-            url,
-            data=body,
-            headers={
-                "Content-Type": "application/x-www-form-urlencoded",
-                "Cookie": cookie,
-            },
-            method="POST",
-        )
-        try:
-            with urllib.request.urlopen(req, timeout=10) as resp:  # noqa: S310
-                code = int(getattr(resp, "status", None) or resp.getcode())
-                raw = resp.read().decode("utf-8", errors="replace")
-                final = resp.geturl()
-                if (
-                    code == 200
-                    and not _login_landing(final)
-                    and "Removed from your cart" in raw
-                ):
-                    return {"deleted": True, "proof": f"demo_store:cart_removed:{line}:{code}:{raw[:80]}"}
-                return {
-                    "deleted": False,
-                    "reason": f"demo_store HTTP {code} did not confirm cart line {line} was removed",
-                }
-        except urllib.error.HTTPError as exc:
-            return {"deleted": False, "reason": f"demo_store HTTP {exc.code} for cart line {line}"}
-        except Exception as exc:
-            return {"deleted": False, "reason": f"demo_store cart remove failed: {exc}"}
-
-    return remote_delete
+def _configured_factory(name: str):
+    if name in _ADAPTERS:
+        return _ADAPTERS[name]
+    if re.fullmatch(r"[A-Za-z_][\w.]*:[A-Za-z_]\w*", name or ""):  # (an explicitly named plugin)
+        import importlib
+        module, attr = name.split(":", 1)
+        return getattr(importlib.import_module(module), attr)
+    return None
 
 
 def choose_remote_delete(run_dir: str | Path, state: dict | None = None):
-    """Pick AdminPortal adapter when the run targets that fixture; else created.jsonl."""
+    """The configured cleanup adapter, else created.jsonl. The target's address never selects an adapter."""
     state = state or {}
-    source = str(state.get("url") or state.get("source") or "")
-    portal = str(state.get("admin_portal_url") or os.getenv("ADMIN_PORTAL_URL") or "").strip()
-    if portal:
-        return admin_portal_delete(portal)
-    if "8768" in source or "adminportal" in source.lower() or "admin-portal" in source.lower():
-        # Heuristic: discover from source host
-        from urllib.parse import urlparse
-        parsed = urlparse(source)
-        if parsed.scheme and parsed.netloc:
-            return admin_portal_delete(f"{parsed.scheme}://{parsed.netloc}")
+    name = str(state.get("cleanup_adapter") or os.getenv("QPILOT_CLEANUP_ADAPTER") or "").strip()
+    url = str(state.get("cleanup_url") or os.getenv("QPILOT_CLEANUP_URL") or state.get("admin_portal_url")
+              or os.getenv("ADMIN_PORTAL_URL") or "").strip()
+    if not name and url and (state.get("admin_portal_url") or os.getenv("ADMIN_PORTAL_URL")):
+        name = "admin_portal"  # (the older explicit setting: ADMIN_PORTAL_URL names the portal adapter)
+    if name and url:
+        factory = _configured_factory(name)
+        if factory is not None:
+            return factory(url)
     return created_jsonl_delete(run_dir)

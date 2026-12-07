@@ -2,8 +2,9 @@
 import http.client
 import urllib.parse
 
-from backend.data_lifecycle import Lifecycle, admin_portal_delete
+from backend.data_lifecycle import Lifecycle
 from tests.admin_portal import AdminPortal
+from tests.lifecycle_adapters import admin_portal_delete
 
 
 def test_admin_portal_delete_adapter_removes_user():

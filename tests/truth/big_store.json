@@ -13,6 +13,13 @@
   "inaccessible": [],
   "never": ["GET /logout"],
   "page_type": {"kind": "/products/* (one design)", "fully_tested": 3, "smoke": 10, "found": 2000},
+  "states": [
+    {"id": "category.listing", "page": "/category/{id}", "detect": "sort by|in stock"},
+    {"id": "cart.lines", "page": "/cart", "detect": "total|checkout"}
+  ],
+  "workflows": [
+    {"id": "browse_to_cart", "steps": ["category.sort", "product.add_to_cart", "cart.total"]}
+  ],
   "features": [
     {"id": "search.finds", "page": "/", "anywhere": true, "detect": "search", "test": "search (finds|for ')", "bug": "S1"},
     {"id": "category.sort", "page": "/category/{id}", "detect": "sort by", "test": "sort", "bug": "S2"},

@@ -8,6 +8,20 @@ touched). Takes several minutes:
 
   demo     tests/demo_store.py    a modern shop behind a two-step login (6 planted bugs)
   classic  tests/classic_shop.py  an older template shop: index.php?rt=<route>, plain-list menus (3 planted bugs)
+  big      tests/big_store.py     2,000 products by page type, slug addresses (3 planted bugs)
+  modal    tests/modal_shop.py    a single-page shop: hash routes, modal login / checkout, a JS cart (6 planted bugs)
+  admin    tests/admin_portal.py  an admin / HR-style portal (7 planted bugs; measured on staging)
+  travel   tests/travel_site.py   flight search and booking rules (6 planted bugs)
+  crm      tests/crm_app.py       a records app: list, detail, edit, notes, role-restricted delete (6 planted bugs)
+
+AI modes (H7), written into every result:  --ai deterministic (default; LLM_PROVIDER=none)
+  --ai recorded --replay <folder>   answers from an approved run's recordings; a missing one is an error, never live
+  --ai live --approval <id>         a real provider - only with the owner's approval recorded in runs/validation/<id>.json
+
+Baselines and gates (R0-c):
+    python -m tests.accuracy_benchmark --site all --out runs/accuracy/now.json
+    python -m tests.accuracy_benchmark --gate tests/benchmarks/baselines.json --result runs/accuracy/now.json
+the second fails (exit 1) when any gate of any site dropped below its committed baseline.
 """
 import argparse
 import json
@@ -18,7 +32,11 @@ import tempfile
 import time
 from pathlib import Path
 
-from backend.accuracy import measure, summary_line
+# (hermetic: a benchmark measures the engine, never the owner's .env - its caps, sampling and actions stay out, as in
+#  tests/conftest.py; set QPILOT_IGNORE_DOTENV=0 to measure an installation's own settings on purpose)
+os.environ.setdefault("QPILOT_IGNORE_DOTENV", "1")
+
+from backend.accuracy import compare, gates, measure, run_quality, summary_line
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -28,6 +46,17 @@ def _site(name: str):
     if name == "classic":
         from tests.classic_shop import EMAIL, PASSWORD, ClassicShop
         return ClassicShop, (EMAIL, PASSWORD), "classic_shop_truth.json"
+    if name == "big":
+        from functools import partial
+
+        from tests.big_store import EMAIL, PASSWORD, BigStore
+        return partial(BigStore, slugs=True), (EMAIL, PASSWORD), "truth/big_store.json"
+    if name == "modal":
+        from tests.modal_shop import PASSWORD, USERNAME, ModalShop
+        return ModalShop, (USERNAME, PASSWORD), "truth/modal_shop.json"
+    if name == "crm":
+        from tests.crm_app import EMAIL, PASSWORD, CrmApp
+        return CrmApp, (EMAIL, PASSWORD), "truth/crm_app.json"
     if name == "admin":
         from tests.admin_portal import AdminPortal
         return AdminPortal, (), "truth/admin_portal.json"
@@ -44,6 +73,11 @@ SITE_ENV = {
     "admin": {
         "TEST_ENVIRONMENT": "staging",
         "ALLOW_ACTIONS": "delete",
+        "REVIEW": "off",
+    },
+    # CrmApp's C3 / C6 (an edited phone, a note) are only seen when the forms are really sent; no delete is allowed
+    "crm": {
+        "TEST_ENVIRONMENT": "staging",
         "REVIEW": "off",
     },
 }
@@ -90,8 +124,12 @@ def run_agent(store, work: Path, extra_env: dict | None = None, account: tuple |
     if account is None:
         from tests.demo_store import EMAIL, PASSWORD
         account = (EMAIL, PASSWORD)
+    from backend.profiles import DEFAULT_PRODUCT_SAMPLE
     env = os.environ.copy()
-    env.update({"LLM_PROVIDER": "none", "HEADLESS": "true", "SLOW_MO_MS": "0", "TEST_WORKERS": "3",
+    env.update({"LLM_PROVIDER": (extra_env or {}).get("LLM_PROVIDER", "none"), "HEADLESS": "true", "SLOW_MO_MS": "0", "TEST_WORKERS": "3",
+                "QPILOT_IGNORE_DOTENV": os.environ["QPILOT_IGNORE_DOTENV"],
+                # (the Standard profile's items per listing: what a Studio run uses unless the person changes it)
+                "SWARM_SAMPLE": str(DEFAULT_PRODUCT_SAMPLE),
                 "RUNS_DIR": str(work / "runs"), "BASELINE_DIR": str(work / "baseline"),
                 "WORKSPACE_DIR": str(work / "ws"), "TEST_USERNAME": account[0] if account else "",
                 "TEST_PASSWORD": account[1] if account else "",
@@ -122,6 +160,7 @@ def benchmark(work: Path, extra_env: dict | None = None, site: str = "demo", mod
             elapsed = time.perf_counter() - started
             out["buggy" if bugs else "clean"] = measure(run, truth(site), bugs, _visited(store))
             _run_metrics(out["buggy" if bugs else "clean"], run, elapsed)
+            out["buggy" if bugs else "clean"]["run_quality"] = run_quality(run)
             out["buggy" if bugs else "clean"]["run_dir"] = str(run)
         finally:
             store.stop()
@@ -136,7 +175,29 @@ def benchmark(work: Path, extra_env: dict | None = None, site: str = "demo", mod
             out["regression"]["run_dir"] = str(run)
         finally:
             store.stop()
+    out["ai_mode"] = (extra_env or {}).get("QPILOT_BENCHMARK_AI_MODE", "deterministic")
+    out["gates"] = gates(out)
     return out
+
+
+SITES = ("demo", "classic", "big", "modal", "admin", "travel", "crm")
+
+
+def ai_env(mode: str, replay: str | None, approval: str | None) -> dict:
+    """(H7) The environment of one AI mode. Live needs the owner's recorded approval; recorded needs recordings."""
+    if mode == "deterministic":
+        return {"LLM_PROVIDER": "none", "QPILOT_BENCHMARK_AI_MODE": mode}
+    if mode == "recorded":
+        if not replay or not Path(replay).is_dir():
+            raise SystemExit("--ai recorded needs --replay <folder of an approved run's recordings>")
+        return {"LLM_PROVIDER": "replay", "QPILOT_AI_REPLAY_DIR": str(Path(replay).resolve()),
+                "QPILOT_BENCHMARK_AI_MODE": mode}
+    record = ROOT / "runs" / "validation" / f"{approval}.json" if approval else None
+    if not record or not record.is_file():
+        raise SystemExit("--ai live needs --approval <id> with the owner's approval in runs/validation/<id>.json")
+    return {"QPILOT_BENCHMARK_AI_MODE": mode, "LLM_PROVIDER": os.environ.get("LLM_PROVIDER", "none"),
+            "QPILOT_AI_RECORD_APPROVAL": approval,  # (the approved live run records its answers for later replay)
+            "QPILOT_AI_RECORD_DIR": str(ROOT / "runs" / "validation" / approval / "recordings")}
 
 
 def remeasure(path: Path) -> dict:
@@ -154,8 +215,15 @@ def remeasure(path: Path) -> dict:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description="Accuracy benchmark on a practice shop (clean + planted bugs)")
-    ap.add_argument("--site", choices=("demo", "classic", "admin", "travel"), default="demo",
-                    help="which practice site (default: demo)")
+    ap.add_argument("--site", choices=(*SITES, "all"), default="demo",
+                    help="which practice site, or all (default: demo)")
+    ap.add_argument("--ai", choices=("deterministic", "recorded", "live"), default="deterministic")
+    ap.add_argument("--replay", help="recorded mode: the folder of an approved run's recordings")
+    ap.add_argument("--approval", help="live mode: the owner's approval id (runs/validation/<id>.json)")
+    ap.add_argument("--gate", help="compare --result against this baselines file; exit 1 when a gate dropped")
+    ap.add_argument("--result", help="with --gate: the benchmark result file to judge")
+    ap.add_argument("--skip", default="", help="with --gate: comma-separated gates not judged (e.g. execution_seconds "
+                                               "on other hardware than the baseline's)")
     ap.add_argument("--mode", choices=("first", "regression", "both"), default="first",
                     help="first = fresh runs on the clean and the buggy site; regression = the clean run's tests again "
                          "on the buggy site; both")
@@ -163,6 +231,15 @@ def main() -> None:
     ap.add_argument("--keep", help="keep the run folders here (default: a temporary folder)")
     ap.add_argument("--remeasure", help="measure the kept runs of this earlier result file again (no new runs)")
     a = ap.parse_args()
+    if a.gate:
+        base = json.loads(Path(a.gate).read_text(encoding="utf-8"))["gates"]
+        res = json.loads(Path(a.result).read_text(encoding="utf-8"))
+        now = {s: r["gates"] for s, r in (res.get("sites") or {res["site"]: res}).items()}
+        skip = tuple(k for k in a.skip.split(",") if k)
+        problems = compare(base, now, skip=skip)
+        print("\n".join(problems) if problems else f"gates held for {', '.join(sorted(now))}"
+              + (f" (not judged: {', '.join(skip)})" if skip else ""))
+        raise SystemExit(1 if problems else 0)
     if a.remeasure:
         m = remeasure(Path(a.remeasure))
         for name in ("clean", "buggy"):
@@ -171,10 +248,25 @@ def main() -> None:
         return
     work = Path(a.keep) if a.keep else Path(tempfile.mkdtemp(prefix="agentic-qa-accuracy-"))
     work.mkdir(parents=True, exist_ok=True)
-    m = benchmark(work, site=a.site, mode=a.mode)
-    for name in ("clean", "buggy", "regression"):
-        if name in m:
-            print(f"{name:10s}: {summary_line(m[name])}")
+    env = ai_env(a.ai, a.replay, a.approval)
+    if a.site == "all":
+        m = {"ai_mode": a.ai, "sites": {}}
+        for site in SITES:
+            try:
+                m["sites"][site] = benchmark(work / site, env, site=site, mode=a.mode)
+            except Exception as error:  # (one site failing is recorded and does not hide the others)
+                m["sites"][site] = {"site": site, "error": f"{type(error).__name__}: {str(error)[:500]}"}
+            r = m["sites"][site]
+            print(f"{site:8s} " + (r["error"] if "error" in r else summary_line(r["clean"]) + " | buggy: "
+                                   + summary_line(r["buggy"])), flush=True)
+            if a.out:
+                Path(a.out).parent.mkdir(parents=True, exist_ok=True)
+                Path(a.out).write_text(json.dumps(m, indent=2), encoding="utf-8")
+    else:
+        m = benchmark(work, env, site=a.site, mode=a.mode)
+        for name in ("clean", "buggy", "regression"):
+            if name in m:
+                print(f"{name:10s}: {summary_line(m[name])}")
     if a.out:
         Path(a.out).parent.mkdir(parents=True, exist_ok=True)
         Path(a.out).write_text(json.dumps(m, indent=2), encoding="utf-8")

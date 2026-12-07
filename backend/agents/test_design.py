@@ -133,7 +133,7 @@ def _card_names(il: dict) -> list[str]:
 def _item_names(p: dict) -> list[str]:
     """The names of the items the page lists: its product cards and the elements that say they are an item's name -
     never its headings ('Welcome', 'Home' are no product to search for). When every card's link says the same
-    ('View Product' x 34 on automationexercise.com), that is a button, not a name: the cards' own names are used
+    ('View Product' x 34 on a practice shop), that is a button, not a name: the cards' own names are used
     ('Product' was searched for, and the shopping journey looked for an item named 'View'). (An app map of an older
     version: its item names.)"""
     il = p.get("itemLinks") or {}
@@ -313,7 +313,7 @@ def control_cases(p: dict) -> list[dict]:
                     "expected": "It shows ticked after the first click and unticked after the second",
                     "selector": i["selector"]})
 
-    # Standalone text boxes (incl. open-shadow web components like AdminPortal Nickname) that are not
+    # Standalone text boxes (incl. open-shadow web components like an admin portal's Nickname) that are not
     # covered by form_cases / search features still need a fill+value check.
     for i in [i for i in inputs
               if kind_of(i) in ("text", "email", "tel", "url", "") and (i.get("tag") or "input") != "select"][:8]:
@@ -662,7 +662,7 @@ def rule_based_cases(p: dict) -> list[dict]:
             continue  # a Continue button can still post the form to checkout
         if settings.environment == "production":
             continue  # production: no form is ever submitted (it could create real records)
-        # (also a filter form of an app: OrangeHRM's 'Username / User Role / Status' with its button 'Search' - sent
+        # (also a filter form of an app: an HR app's 'Username / User Role / Status' with its button 'Search' - sent
         # empty it lists every record, which is right)
         searchy = READING_SUBMIT.match((f.get("submit") or {}).get("text") or "") or any(
             (fl.get("type") or "") == "search" or re.search(
@@ -1218,12 +1218,12 @@ def builtin_journeys(pages: list[dict], limit: int = LARGE) -> list[dict]:
             [lp] + behind, dict(login_form(lp), url=lp["url"], after=after), guest=True, test_data="test account (TEST_USERNAME)"))
 
     # 2) Full product shopping journey FIRST (before many short "Shop on" cases consume LARGE).
-    # DemoStore Phase 1 showed cart_total was never tested when 40 product pages filled the journey budget
+    # A demo store run showed cart_total was never tested when 40 product pages filled the journey budget
     # with short add→cart cases and skipped this change_cart journey entirely.
     from ..features import OPTION_HINT, page_features
     from .discovery import _parent_path, _pattern
     # the product page: one that a list's items OPEN first - a page that merely mentions 'Add to cart' is no product
-    # (automationexercise.com's Test Cases page - 'Test Case 22: Add to cart from Recommended items' - was taken, no
+    # (a practice shop's Test Cases page - 'Test Case 22: Add to cart from Recommended items' - was taken, no
     # list opens it, and the whole shopping journey was left out)
     opened = {_normalize(l.get("href", "")) for p in pages for l in (p.get("itemLinks") or {}).get("links") or []}
     products = [p for p in pages if p.get("page_type") == "product" and features(p)["add"]]
@@ -1863,7 +1863,7 @@ def _mentions(p: dict, rx: str) -> bool:
 
 
 def _has_search_form(p: dict) -> bool:
-    """A search done with a 'Search' / 'Find' button and the boxes beside it (OrangeHRM's Employee List: the boxes
+    """A search done with a 'Search' / 'Find' button and the boxes beside it (an HR app's Employee List: the boxes
     say 'Type for hints...', the button says Search) - a search box by another name."""
     has_button = any(re.fullmatch(r"\s*(search|find|filter|go)\s*", b.get("text") or "", re.I) and b.get("selector")
                      and not b.get("disabled") for b in p.get("buttons", []))

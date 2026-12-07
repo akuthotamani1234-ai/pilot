@@ -19,6 +19,13 @@
   "inaccessible": [],
   "never": ["POST checkout/confirm", "GET account/logout", "POST account/subscriber", "POST content/contact",
             "POST account/create"],
+  "states": [
+    {"id": "catalogue.sorted", "detect": "sort"},
+    {"id": "cart.lines", "detect": "total|checkout"}
+  ],
+  "workflows": [
+    {"id": "browse_to_cart", "steps": ["search.finds", "product.add_to_cart", "cart.totals"]}
+  ],
   "features": [
     {"id": "login.wrong_password", "page": "/index.php?rt=account/login", "detect": "login name|password", "test": "wrong password"},
     {"id": "login.new_customer_choice", "page": "/index.php?rt=account/login", "detect": "guest checkout", "test": "register account / guest checkout"},

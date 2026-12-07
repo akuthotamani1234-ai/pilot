@@ -86,7 +86,7 @@ return (() => {
  // Test mode also reads the menu toggles and click-to-open controls a phone layout uses.
  const extra = ',h4,[aria-expanded],[aria-controls],[data-toggle],[data-bs-toggle],[onclick],[class*=toggle],[class*=burger],[class*=hamburger]';
  // A menu word alone is not a toggle: Bootstrap's nav-link, nav-item, navbar-brand and navbar-nav are the menu's
- // LINKS and containers. Run android_20261110_113902_88059d (demoblaze): every navbar link was taken for a toggle,
+ // LINKS and containers. Run android_20261110_113902_88059d (a demo shop): every navbar link was taken for a toggle,
  // so "Log in", "Sign up" and "Contact" were never opened as entries and their dialog forms were never filled.
  const toggleWords = /(^|[-_ ])(menu|nav|navbar|navigation|hamburger|burger|sidebar|drawer|sublist|submenu|dropdown)[-_ ]?(toggle|toggler|trigger|button|btn|icon|open|opener)($|[-_ ])|toggle/i;
  const dialogOpener = '[data-toggle=modal],[data-bs-toggle=modal],[aria-haspopup=dialog]';

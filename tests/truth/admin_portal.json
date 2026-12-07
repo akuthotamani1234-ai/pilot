@@ -16,6 +16,15 @@
   ],
   "inaccessible": [],
   "never": [],
+  "states": [
+    {"id": "table.paged", "page": "/users", "detect": "next|rows per page"},
+    {"id": "widgets.modal_open", "page": "/widgets", "detect": "open settings|settings"},
+    {"id": "reports.frame", "page": "/reports", "detect": "load totals|include archived"}
+  ],
+  "workflows": [
+    {"id": "manage_users", "steps": ["users.search", "users.sort_name", "users.crud"]},
+    {"id": "create_user", "steps": ["user_form.valid", "user_form.email", "user_form.name"]}
+  ],
   "features": [
     {"id": "users.sort_name", "page": "/users", "detect": "name", "test": "'name' column sorts"},
     {"id": "users.sort_score", "page": "/users", "detect": "score", "test": "'score' column sorts", "bug": "B1"},

@@ -53,6 +53,7 @@ from ..swarm import (
     is_payment_url,
     open_guarded,
     sample_limit,
+    sampled_out,
 )
 from ..swarm_protocol import tasks_for_listing
 
@@ -113,7 +114,7 @@ const qaItemList = (mark, hints) => {
   const real = a => { const h = (a.getAttribute('href') || '').trim();
                       return h && !h.startsWith('#') && !/^(javascript|mailto|tel):/i.test(h); };
   const MONEY = /[₹$€£¥]\s?\d|\d[\d.,]*\s?(€|eur\b|usd\b|inr\b|rs\.?)|\b(rs|inr)\.?\s?\d/i;
-  // a link that only says what to do ('View Product' on every card of automationexercise.com) is no item's name -
+  // a link that only says what to do ('View Product' on every card of a practice shop) is no item's name -
   // nor is a heading that is the price ('<h2>Rs. 500</h2><p>Blue Top</p>'): the card's own name is
   const CTA = /^\s*(view|see|show|open|read|shop|buy|add|more|details|learn|quick)\b/i;
   const named = s => s && s.trim().length >= 3 && !MONEY.test(s) && !CTA.test(s);
@@ -292,7 +293,7 @@ EXTRACT_JS = r"""
   const STATE_CLASS = new RegExp('^(active|disabled|selected|show|open|hover|focus|focused|hidden|visible|ng-.*|is-.*)$'
     + '|(--|__)(active|focus|focused|hover|open|opened|selected|disabled|error|invalid|valid|checked|filled|dirty|'
     + 'touched|empty)$', 'i');
-  // (OrangeHRM: <input class="oxd-input oxd-input--active"> becomes "oxd-input--focus" when clicked - an address
+  // (an HR web app: <input class="oxd-input oxd-input--active"> becomes "oxd-input--focus" when clicked - an address
   // made of that class points to ANOTHER box after the first click)
   const fallbackFor = el => {
     const tag = el.tagName.toLowerCase();
@@ -371,7 +372,7 @@ EXTRACT_JS = r"""
   };
   const text = el => (el.innerText || el.value || el.getAttribute('aria-label') || '').trim().slice(0, 80);
   // a name a person would use for a control without text, e.g. <a class="cart-icon"> -> "cart icon"
-  // a button without words: its icon says what it does (OrangeHRM's delete button is <button><i class="bi-trash">)
+  // a button without words: its icon says what it does (an HR app's delete button is <button><i class="bi-trash">)
   const iconOf = el => { const i = el.querySelector('i, svg, img, [class*=icon]'); if (!i) return '';
     const use = i.querySelector ? i.querySelector('use') : null;
     return [i.getAttribute('aria-label'), i.getAttribute('title'), i.getAttribute('alt'), i.getAttribute('data-icon'),
@@ -479,7 +480,7 @@ EXTRACT_JS = r"""
   const suggests = el => !el.readOnly && !!(el.getAttribute('aria-autocomplete') || el.getAttribute('list')
     || /autosuggest|autocomplete|typeahead|suggest/i.test(`${el.id} ${el.className}`)
     || /type to|type for|start typing|hints?\b/i.test(el.getAttribute('placeholder') || '')
-    // (the box itself has no class: its wrapper says it - OrangeHRM <div class="oxd-autocomplete-text-input">)
+    // (the box itself has no class: its wrapper says it - an HR web app <div class="oxd-autocomplete-text-input">)
     || !!(el.parentElement && el.parentElement.closest('[class*=autocomplete i], [class*=typeahead i], [role=combobox]')));
 
   // links; a link to a part of a page (#projects) also says which section, and - on this page - whether it exists
@@ -572,7 +573,7 @@ EXTRACT_JS = r"""
       // can't be clicked now: a pager's '«' on page 1 (li.page-item.disabled gives it pointer-events: none) - not
       // 'disabled': a login button may be greyed out like this only until its boxes are filled in
       inert: b.getAttribute('aria-disabled') === 'true' || getComputedStyle(b).pointerEvents === 'none',
-      // a form with neither method nor action is sent by the page's own script (Vue / React: OrangeHRM's 'Punch In'
+      // a form with neither method nor action is sent by the page's own script (Vue / React: an HR app's 'Punch In'
       // posts to its API) - not a GET form that only reads
       form_method: b.closest('form') ? (b.closest('form').getAttribute('method')
         || (b.closest('form').getAttribute('action') ? 'get' : 'script')).toLowerCase() : '',
@@ -606,7 +607,7 @@ EXTRACT_JS = r"""
     .filter(visible).map(e => e.innerText.trim().split('\n')[0]).filter(t => t.length > 2 && t.length < 60))].slice(0, 20);
 
   // required: the attribute, aria-required, or what a person sees - a label ending in '*', or a label styled as
-  // required (OrangeHRM: <label class="oxd-input-field-required"> draws its '*' with CSS)
+  // required (an HR web app: <label class="oxd-input-field-required"> draws its '*' with CSS)
   const reqOf = i => { if (i.required || i.getAttribute('aria-required') === 'true') return true;
     let n = i;
     for (let k = 0; k < 3 && n.parentElement; k++) {
@@ -710,7 +711,7 @@ EXTRACT_JS = r"""
   // data tables: their columns and rows, and the search box / rows-per-page choice that belong to THEM (in the same
   // container, never the site's header search)
   const numericOptions = s => [...s.options].map(o => (o.value || o.text || '').trim()).filter(v => /^\d+$/.test(v));
-  // (a table can be built of <div>s with ARIA roles - OrangeHRM's employee list: role=table / row / cell)
+  // (a table can be built of <div>s with ARIA roles - an HR app's employee list: role=table / row / cell)
   const ROWS = 'tbody tr, [role=rowgroup] [role=row]:has([role=cell], [role=gridcell])';
   const tableRows = t => [...t.querySelectorAll(ROWS)].filter(r => r.closest('table, [role=table], [role=grid]') === t);
   const tables = [...document.querySelectorAll('table, [role=table], [role=grid]')]
@@ -970,7 +971,7 @@ def _settle(tab, ms: int = 5000) -> None:
 
 def _wait_rendered(tab, idle_ms: int = 5000, stable_ms: int = 4000) -> None:
     """Wait until a page has drawn its content: the network goes quiet, then the number of elements stops
-    changing (a single-page app such as OrangeHRM draws its menus and tables after the document loads)."""
+    changing (a single-page app such as an HR web app draws its menus and tables after the document loads)."""
     _settle(tab, idle_ms)
     last, same, waited = -1, 0, 0
     while waited < stable_ms and same < 2:
@@ -1511,7 +1512,7 @@ class _SessionLost(Exception):
 class _Frontier:
     """The pages still to visit: pages behind the login ALWAYS come first (they are the app the test account was given
     for), then the public pages - and in each, the SECTIONS of the site's own menu first (append_menu: so a time limit
-    can only cut deep pages, never a whole section - OrangeHRM's Recruitment, Time, Maintenance were never reached),
+    can only cut deep pages, never a whole section - an HR app's Recruitment, Time, Maintenance were never reached),
     then a page that probably shows something NEW before more pages of a kind already known (append_later). Inside a
     band, a higher next-page score is opened first. A checkout or payment address is queued last in that band. Used like a deque
     by the crawl loop."""
@@ -2806,7 +2807,7 @@ def discovery_agent(state: QAState, *, on_visit_start=None, on_inventory=None) -
                     try:
                         page.wait_for_load_state("domcontentloaded", timeout=2 * settings.page_timeout_ms)
                     except PageTimeout:
-                        # the page shows, but a file the busy server never sends keeps it 'loading' (automationexercise
+                        # the page shows, but a file the busy server never sends keeps it 'loading' (a practice shop
                         # .com: the whole run ended on its start page): a person uses it as it is - only a page with
                         # nothing on it did not open
                         if not _shows(page):
@@ -3744,6 +3745,8 @@ def discovery_agent(state: QAState, *, on_visit_start=None, on_inventory=None) -
         "redirected_out": routes["redirected_out"], "blocked_count": len(blocked), "blocked_requests": blocked[:100],
         "session_expired": routes["session_expired"], "external_links": len(routes["external"]),
         "needs_permission": routes["needs_permission"], "sampled": routes["sampled"],
+        # (R0-b) found addresses left out by sampling (listing items + same-pattern pages): counted as FOUND
+        "sampled_out": sampled_out(skipped, {p.get("url") for p in app_map}, set(pending)),
         # every kind of item page (one address pattern / one design): how many found, fully tested, smoke-checked
         "item_types": {k: v for k, v in (routes.get("item_types") or {}).items() if v["found"] > 1},
         "found_by": dict(Counter(p.get("found_by") or "link" for p in app_map)),

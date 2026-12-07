@@ -12,6 +12,8 @@ import urllib.request
 from pathlib import Path
 from urllib.parse import urlparse
 
+from .safe_url import safe_urlopen
+
 ROOT = Path(__file__).resolve().parent.parent
 OPS_DIR = ROOT / "artifacts" / "ops"
 PATHS = ("/", "/users", "/users/new", "/widgets", "/reports", "/help")
@@ -23,7 +25,7 @@ def _http_get(url: str) -> int:
     if parsed.scheme not in {"http", "https"}:
         raise ValueError(f"unsupported URL scheme: {parsed.scheme!r}")
     req = urllib.request.Request(url, method="GET")  # noqa: S310
-    with urllib.request.urlopen(req, timeout=5) as resp:  # noqa: S310
+    with safe_urlopen(req, timeout=5) as resp:
         resp.read(64)
         return int(getattr(resp, "status", 200) or 200)
 

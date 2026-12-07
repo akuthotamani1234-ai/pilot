@@ -98,6 +98,8 @@ def require_loopback_ai(url: str) -> str:
 
 def guard_provider(provider: str, ollama_url: str, mode: str | None = None) -> None:
     mode = mode or runtime_mode()
+    if provider == "replay":  # (H7 recorded-AI benchmark mode: answers from files, no network - never in the UI)
+        return
     if provider not in LOCAL_PROVIDERS | CLOUD_PROVIDERS:
         raise PrivacyError("Choose a supported AI provider.")
     if mode == "local":

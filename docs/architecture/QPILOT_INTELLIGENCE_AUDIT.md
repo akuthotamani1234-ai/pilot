@@ -3,7 +3,8 @@
 Branch `dev/demoblaze-rca`. This audit was done by reading the code and its evidence. It does not include any AI run,
 paid call or full regression. It is written for approval: **nothing in the roadmap (Part F) is implemented.**
 Part H records the owner's amendments of 2026-12-07 and the amended implementation order; it supersedes the order
-in Part F. Nothing in Part H is implemented either.
+in Part F. **Phase 1 of Part H is implemented (status, measured baselines and deviations: Part I).** Phases 2 to 6
+are not started.
 
 The DemoBlaze evidence is the user's execution review report, summarized below. The run archive itself stays private
 on the owner's machine, so per-run artifacts (`crawl.json`, `test_cases.json`, results) were not available here.
@@ -806,6 +807,13 @@ What to look for:
 | `.env` isolation | `test_dotenv_isolation.py`, `test_deep_exploration.py`, `test_requirements_ui.py`, `test_phase5_execution_profiles.py` pass with your real `.env` present |
 | Loopback SSO drills | Pass, or fail with the failing step named in the message (send that message back: the cause is still unconfirmed) |
 
+**3. Phase 1 additions** (S1 / S2 have Windows-only branches that Linux cannot exercise):
+```
+.venv\Scripts\python.exe -m pytest -q -rs -p no:cacheprovider tests/test_s2_setup_commands.py tests/test_s1_safe_url.py tests/test_r0b_coverage_honesty.py tests/test_h9_tia.py tests/test_h7_benchmark_gates.py
+```
+Expected: all pass. `test_s2_setup_commands.py` covers the Windows `.cmd` / `.bat` branch (the only place a shell is
+used); a project whose install command is `npm install` should still install from the Studio's setup step.
+
 A second run with Developer Mode switched the other way is **not** required. It would only show that file-link tests
 run instead of skipping. Do it only if step 2 shows an unexpected skip or error.
 
@@ -1129,3 +1137,99 @@ Each item:
 - needs no full regression unless approved;
 - adds no application-specific code;
 - makes no paid AI call outside Phase 6 approvals.
+
+## I. Phase 1 implementation status (accuracy and reporting foundation)
+
+Approved by the owner on 2026-12-07 ("Start Phase 1 only"), started from `db9508c`. Phases 2 to 6 are **not** started.
+Everything below ran in the Linux cloud checkout, without AI (`LLM_PROVIDER=none`) and without internet sites.
+
+| Item | Status | What changed (before -> after) | Proof |
+|---|---|---|---|
+| R0-a sampling as a profile key | Done | Before: `SWARM_SAMPLE=3` was a hidden default in `server.py`, not in any profile, preview or report. After: `product_sample` is a profile key (quick 2, standard 3, thorough 0, large 3, custom = your value), resolved by the one resolver, shown in the Studio preview (custom profile: an "Items opened per listing" field), sent with the run and recorded in `effective_config.json` | `tests/test_phase5_execution_profiles.py` (incl. the Studio browser check) |
+| R0-b honest coverage | Done | Before: a listing of 9 items sampled to 3 read "3 / 3 pages". After: discovered = visited + not reached + left out by sampling ("3 / 10 (+7 left by sampling)"); the pages are partitioned into verified / tested not verified / inspected not tested / blocked / could not open / not reached / sampled out, and the partition must add up; one "Limits of this run" block lists each limit, its loaded value, whether it was reached and what it left out; `summary.json` carries `run_limits` and `pages_sampled_out` | `tests/test_r0b_coverage_honesty.py`; a real benchmark run of the demo store: 68 pages found, 33 left out by sampling, "24 listed item(s) left by sampling" |
+| R0-c / H7 accuracy benchmark | Done (deterministic); recorded-AI and live pending approval | `accuracy.py` measures state recall, workflow completion, script validity, coverage honesty and hash-route pages; `gates()` and `compare()` give one verdict per gate; `tests/accuracy_benchmark.py --site all --ai deterministic|recorded|live`, `--gate`. Replay provider `backend/llm/replay.py`: a missing recording is an error, never a live call; recording needs an approval id | `tests/test_h7_benchmark_gates.py`, `tests/test_h7_replay.py`; baselines in `tests/benchmarks/baselines.json` (below) |
+| B-fx fixtures | Done | New: `tests/modal_shop.py` (single-page shop: hash routes, modal log-in / contact / order, JS cart without a count, alert after "Add to cart"; bugs M1-M6) and `tests/crm_app.py` (contacts app as an agent: search, status filter, sort, pagination, notes, 403 for delete and user admin; bugs C1-C6), with truth manifests; `states` and `workflows` added to every existing truth file | fixture tests over plain HTTP, bugs off and on |
+| R0-d cleanup selection | Done | Before: `data_lifecycle.choose_remote_delete` picked a fixture's delete adapter by sniffing the site address. After: only an explicit `QPILOT_CLEANUP_ADAPTER` (+ `QPILOT_CLEANUP_URL`) or the legacy `ADMIN_PORTAL_URL` selects a remote adapter; the fixture adapters moved to `tests/lifecycle_adapters.py` | `tests/test_r0d_cleanup_adapter_selection.py` + the lifecycle tests |
+| R1-g no fixture names in the engine | Done, with a documented exception | Engine comments name no fixture or practice site; a guard test fails on any new one and ratchets the shop-only words outside the template library | `tests/test_r1g_engine_names_no_fixture.py` |
+| H9 Test Impact Analysis | Done | `scripts/tia.py`: symbol, indirect (depth-limited), template, configuration-key, contract and documentation rules; comment- and docstring-only edits select nothing (the code shapes are compared); results cached by tree + diff + selection + environment class | `tests/test_h9_tia.py`; last 20 commits: average selection 21.9% of the suite (limit 35%), all 4 known failure cases selected, none missed |
+| S1 safe URLs and SQL variables | Done | 15 `urlopen` calls go through `backend/safe_url.py` (http / https only); the 4 `pg_tenancy` queries use `psql -v` variables (`:'name'`) instead of interpolated text | `tests/test_s1_safe_url.py`, `tests/test_pg_tenancy.py`; on a real throwaway Postgres 16 an injection string was stored literally and a cross-tenant overwrite was refused |
+| S2 setup commands | Done | Setup commands run as argument lists on POSIX (`/bin/sh -c` only for the owner's own shell syntax); `shell=True` only for `.cmd` / `.bat` / shell syntax on Windows | `tests/test_s2_setup_commands.py` + setup, OIDC and SSO tests (285 passed) |
+
+**Deviations (disclosed).**
+- R1-g: the ~155 drill modules (`backend/*_drill.py`) and the ops helpers still name their fixtures. They are test
+  harness kept in `backend/`; the guard excludes them structurally. Shop words outside the template library are a
+  ratchet (they may only go down) until R1-u in Phase 3.
+- The order-lifecycle shop is not in the accuracy benchmark: it has no truth manifest yet.
+- Healing accuracy is not measured (`None`): it needs seeded locator breaks (Phase 3).
+- Recorded-AI and live baselines are not taken: they need an approved live run (Phase 6).
+- The CI accuracy job does not judge run time (`--skip execution_seconds`): the baseline was measured on other hardware.
+- KB-1 and KB-2 are unchanged and stay assigned to Phases 2 and 3.
+
+### I1. Measured deterministic baselines (`tests/benchmarks/baselines.json`)
+
+One serial, hermetic run of every site, clean and with its planted bugs (`--site all --ai deterministic`, 59 min, no
+AI, $0). These are the numbers Phase 2 must not lower.
+
+**Hermetic harness (found while measuring).** The first measurement ran `main.py` from the repository folder, so it
+loaded the installation's own `.env` (about 70 settings: sampling, actions per page, environment, allowed actions,
+cleanup address ...). CI has no such file, so it could never reproduce those numbers. The harness now ignores the
+installation's `.env` (`QPILOT_IGNORE_DOTENV=1`, as the test suite already does) and writes items per listing
+explicitly as the Standard profile's 3; a test fails if it ever reads the owner's settings again. The hermetic run gave
+the same numbers on six sites; on the CRM app one pagination false alarm was hit by two workers instead of one
+(3 -> 4 false defects), which is run-to-run variation, recorded in the baselines file.
+
+| Site | Feature recall | Verified | Correctness | Page recall | State recall | Workflows | False defects (clean) | Planted bugs caught | False passes | Script-invalid rate | Coverage honest | Time (s) |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| demo store | 1.00 | 0.83 | 0.96 | 1.00 | 0.67 | 1.00 | 1 | 6 / 6 | 0 | 0.00 | yes | 258 |
+| classic shop | 0.95 | 1.00 | 0.90 | 1.00 | 1.00 | 1.00 | 1 | 3 / 3 | 0 | 0.00 | yes | 381 |
+| big store (2,000 products) | 0.75 | 1.00 | 0.38 | 1.00 | 0.50 | 1.00 | 9 | 3 / 3 | 0 | 0.12 | yes | 618 |
+| modal / single-page shop (new) | 0.92 | 0.67 | 0.58 | 1.00 | 1.00 | 0.33 | 2 | 0 / 6 | 3 | 0.08 | yes | 94 |
+| admin portal | 0.96 | 0.96 | 1.00 | 1.00 | 1.00 | 1.00 | 0 | 7 / 7 | 0 | 0.00 | yes | 138 |
+| travel site | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 0 | 6 / 6 | 0 | 0.00 | yes | 128 |
+| CRM app (new) | 1.00 | 0.73 | 0.36 | 1.00 | 1.00 | 0.67 | 4 | 0 / 6 | 4 | 0.00 | yes | 105 |
+
+What the weak numbers are (read from the kept runs; all are engine behaviour, none is hidden):
+- **Demo store**: its one false defect is TC-1A523F6D ("'Search' changes the list"), i.e. **KB-1**, unchanged.
+- **Big store**: the first clean-site measurement ever made (its own test only checks the planted bugs). **Pre-existing,
+  not caused by Phase 1:** the same hermetic run on `db9508c` (before Phase 1) gives the same 3 / 8 correct and the
+  same 9 false defects, case for case. They are: "Add to cart" not found on a product reached by search (3), the category next-page control not found (3), a
+  quantity journey over 180 s (1), and the checkout / guest checkout journeys finding no order button (2).
+- **Modal shop**: the log-in opener does not reveal the user field (2 false defects); the category filter passes
+  because only "the list changed" is checked (M1 false pass, the KB-1 family); a wrong password that logs in and a
+  contact form sent without an e-mail are not caught (M5, M6 false passes); the cart is never filled, so price, total
+  and Delete (M2-M4) are never tested.
+- **CRM app**: search is tried with a status word the search does not cover, a created contact is looked for on the
+  wrong page of a paginated list (twice), a phone field is expected to refuse the text "phone" (4 false defects); C1, C2, C3 and C5 pass
+  when they should fail; the empty-name and note bugs are not tested.
+
+**Scorer correction found while measuring.** A planted bug used to count as caught when *any* case of its feature
+failed. On the modal shop that credited M5 to an unrelated failure that also happens on the clean site. A bug now
+counts as caught only by a failure that says what that bug does (its truth `signature`). On the five older sites this
+changes no number; on the modal shop and the CRM app it removes catches that were not real.
+
+### I2. Security and quality gates after Phase 1
+
+| Gate | Result |
+|---|---|
+| Bandit (`-r backend -ll`, vendor excluded) | **29 -> 9**, all classified: B602 x2 (`setup_agent._spawn`, the Windows `.cmd` branch only; accepted, S2); B310 x1 (`safe_url.safe_urlopen`, the one checked helper); B608 x3 (`postgres_drill`, constant test tooling; accepted); B608 x2 (`forms.py`, a Playwright template string, false positive); B102 x1 (`workflow_context`, constant own source; accepted) |
+| ruff | clean |
+| Secret scan of the Phase 1 diff and new files | no keys or tokens (the fixtures' own test-account passwords only) |
+| Requirements store `runs/.requirements.sqlite` | unchanged (SHA-256 `40f2e957...`) |
+| `docs/evidence` | unchanged |
+| `final` | unchanged at `1912223` |
+| TIA acceptance (H9) | 21.9% of the suite on average over the last 20 commits (limit 35%); 4 / 4 known failure cases selected, 0 missed |
+
+**Testing done (no full regression).** TIA selects 245 test files at depth 1 (41%) for the whole Phase 1 diff, because
+Phase 1 changes shared engine code (discovery, the script templates, the AI layer, the server, the swarm, the reporter).
+A targeted subset was run instead: 246 browser-free files' tests (245 passed, 3 skipped; the one failure was the R1-g
+guard catching a new shop word in a comment, fixed) + 244 browser tests of the changed engine paths (all passed) +
+77 Studio UI tests (all passed, including the new items-per-listing check) + the S2 / setup / OIDC / SSO set (285
+passed) + the 7-site benchmark twice. **Not run:** the rest of the TIA selection and every `slow`-marked test other
+than the benchmark itself.
+
+**Remaining limitations.**
+- A run started from the command line without `SWARM_SAMPLE` still opens every listed item (`config.py` default 0);
+  the Studio, its preview, the API and the benchmark use the Standard profile's 3. The report always shows the value
+  the run really loaded. Unifying the command-line default changes command-line behaviour, so it is left for approval.
+- Windows: S2's `.cmd` branch and the junction checks run only there (Part G, step 3).
+- The CRM false-defect count varies by one between identical runs (one pagination false alarm per worker that meets it).

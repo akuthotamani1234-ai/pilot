@@ -3776,6 +3776,8 @@ def _launch_run(req: RunRequest, caller: str | None):
         for key in ("max_pages", "max_depth", "llm_budget_usd"):  # (a value set for the run is the person's own:
             if getattr(req, key):                                    # it wins over the profile, and is said)
                 custom.setdefault(key, getattr(req, key))
+        if req.thorough:  # (R0-a: Thorough opens every listed item whatever the profile - recorded, not hidden)
+            custom.setdefault("product_sample", 0)
         try:
             resolved = profiles.resolve(req.profile, custom, "web")
         except ValueError as error:
@@ -3850,7 +3852,8 @@ def _launch_run(req: RunRequest, caller: str | None):
             env["SWARM_SAMPLE"] = "0"
             env["QA_THOROUGH"] = "1"
         else:
-            env.setdefault("SWARM_SAMPLE", "3")
+            from . import profiles as _profiles  # (R0-a: the same default the profile preview shows)
+            env.setdefault("SWARM_SAMPLE", str(_profiles.DEFAULT_PRODUCT_SAMPLE))
         if resolved:  # (the profile's effective limits are what the worker reads - after every older default)
             from . import profiles
             env.update(profiles.env_for(resolved))

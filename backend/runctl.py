@@ -83,7 +83,7 @@ def should_stop_heavy_work() -> bool:
 
 def _keep_awake(on: bool) -> None:
     """Windows: the PC does not go to sleep by itself while a run is going (the screen may still turn off). A laptop
-    that slept in the middle of the tests stopped every browser and woke up past the run's time limit (OrangeHRM,
+    that slept in the middle of the tests stopped every browser and woke up past the run's time limit (an HR web app,
     Nov 2: 92 minutes asleep). Closing the lid still follows the PC's own power settings."""
     if sys.platform != "win32":
         return

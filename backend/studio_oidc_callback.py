@@ -16,6 +16,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from .safe_url import safe_urlopen
+
 
 def _env(*names: str, default: str = "") -> str:
     for name in names:
@@ -338,7 +340,7 @@ def exchange_code(
         method="POST",
     )
     try:
-        with urllib.request.urlopen(req, timeout=10) as resp:  # noqa: S310
+        with safe_urlopen(req, timeout=10) as resp:
             body = json.loads(resp.read().decode())
     except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, ValueError) as exc:
         return {

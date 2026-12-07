@@ -120,7 +120,7 @@ def build(app_map: list[dict], crawl: dict) -> dict:
             pg["why"] = "checkout, payment and placing an order are never tested"
             continue
         # (an API address the crawl opened from a link answers 405: its error page - 'Media type', 'Content', 'OPTIONS'
-        # on automationexercise.com/api/createAccount - is no feature of the website)
+        # on a practice shop's /api/createAccount - is no feature of the website)
         if p.get("error") or p.get("needs_permission") or p.get("status") == 405:
             continue
         pg["state"] = "inspected"

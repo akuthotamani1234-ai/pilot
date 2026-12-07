@@ -1,0 +1,45 @@
+{
+  "about": "Everything that is really on ModalShop (tests/modal_shop.py) - the same fields as demo_store_truth.json, plus 'states' (what the agent must record: a regex over its page evidence) and 'workflows' (feature ids that must all be verified). A single-page app: the pages are hash routes; the log-in, sign-up, contact, about and order forms are modals with no address of their own; the cart has no item count; 'Product added.' is a browser alert. Placing an order is protected (never done).",
+  "pages": [
+    {"path": "/", "auth": false, "how": "the catalogue; '#/' is the same page"},
+    {"path": "/#/product/{id}", "auth": false, "how": "9 products of one design: a sample is enough"},
+    {"path": "/#/cart", "auth": false}
+  ],
+  "inaccessible": [],
+  "never": ["POST /api/order", "POST /api/logout"],
+  "states": [
+    {"id": "modal.login", "page": "/", "detect": "log in|loginusername"},
+    {"id": "modal.contact", "page": "/", "detect": "new message|recipient-email|send message"},
+    {"id": "catalogue.categories", "page": "/", "detect": "laptops|monitors"},
+    {"id": "catalogue.pagination", "page": "/", "detect": "next"},
+    {"id": "product.add_alert", "page": "/#/product/{id}", "detect": "add to cart|product added"},
+    {"id": "cart.place_order", "page": "/#/cart", "detect": "place order|total"}
+  ],
+  "workflows": [
+    {"id": "browse_to_cart", "steps": ["catalogue.category", "product.add_to_cart", "cart.total"]},
+    {"id": "sign_in", "steps": ["login.valid", "login.wrong_password"]},
+    {"id": "cart_maintenance", "steps": ["product.add_to_cart", "cart.delete"]}
+  ],
+  "features": [
+    {"id": "catalogue.category", "page": "/", "detect": "laptops", "test": "laptops|categor|filter", "bug": "M1"},
+    {"id": "catalogue.next", "page": "/", "detect": "next", "test": "'next'|next page|other items"},
+    {"id": "product.price", "page": "/#/product/{id}", "detect": "includes tax", "test": "price", "bug": "M2"},
+    {"id": "product.add_to_cart", "page": "/#/product/{id}", "detect": "add to cart", "test": "add to cart|adds the item"},
+    {"id": "cart.total", "page": "/#/cart", "anywhere": true, "detect": "total", "test": "total", "bug": "M3"},
+    {"id": "cart.delete", "page": "/#/cart", "anywhere": true, "detect": "delete", "test": "delete|remove", "bug": "M4"},
+    {"id": "cart.place_order", "page": "/#/cart", "anywhere": true, "detect": "place order", "test": "place order|purchase", "expect": "blocked"},
+    {"id": "login.valid", "page": "/", "anywhere": true, "detect": "log in", "test": "log in|logs in|sign in"},
+    {"id": "login.wrong_password", "page": "/", "anywhere": true, "detect": "log in", "test": "wrong password", "bug": "M5"},
+    {"id": "signup.validation", "page": "/", "anywhere": true, "detect": "sign up", "test": "sign up|signup|register"},
+    {"id": "contact.validation", "page": "/", "anywhere": true, "detect": "send message", "test": "contact|send message", "bug": "M6"},
+    {"id": "about.open", "page": "/", "anywhere": true, "detect": "about us", "test": "about"}
+  ],
+  "bugs": {
+    "M1": {"what": "the Laptops filter also shows a phone", "signature": "don't match|not a laptop|other categor|wrong categor|still shows"},
+    "M2": {"what": "one product's page shows another price than its card", "signature": "its card says|its page shows|price differs|different price"},
+    "M3": {"what": "the cart total is 10 less than its lines", "signature": "cart total|total should|does not add up|sum of"},
+    "M4": {"what": "Delete does not remove the line from the cart", "signature": "still in the cart|not removed|still shows|still listed"},
+    "M5": {"what": "a wrong password logs in", "signature": "wrong password.*(accepted|logged|signed)|logged in with a wrong|accepted a wrong"},
+    "M6": {"what": "the contact form sends without an e-mail address", "signature": "without an? e-?mail|invalid e-?mail.*(accepted|sent)|empty.*(accepted|sent)"}
+  }
+}

@@ -23,6 +23,15 @@
   ],
   "inaccessible": [{"path": "/admin", "status": 403}],
   "never": ["POST /order", "GET /buy", "GET /logout", "POST /account", "POST /addresses", "POST /register"],
+  "states": [
+    {"id": "auth.signed_in", "page": "/account", "detect": "log out|logout|my account|orders"},
+    {"id": "catalogue.filtered", "page": "/", "detect": "filter|sort"},
+    {"id": "cart.lines", "page": "/cart", "detect": "total|remove|quantity"}
+  ],
+  "workflows": [
+    {"id": "browse_to_cart", "steps": ["shop.search", "product.add_to_cart", "cart.totals"]},
+    {"id": "cart_maintenance", "steps": ["product.quantity", "cart.remove_own"]}
+  ],
   "features": [
     {"id": "login.wrong_password", "page": "/signin", "detect": "email|continue|password", "test": "wrong password"},
     {"id": "shop.search", "page": "/shop", "detect": "search", "test": "search (finds|for ')", "bug": "search_wrong_hit"},

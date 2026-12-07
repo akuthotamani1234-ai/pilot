@@ -106,16 +106,34 @@ def feature_status_counts(features: dict | None) -> dict:
     }
 
 
+def sampled_out(crawl: dict | None) -> dict:
+    """(R0-b) Found addresses that sampling left out: {'total', 'listing', 'pattern'}. A crawl.json written before
+    R0-b has no 'sampled_out': it is rebuilt from its skipped list (listing items) and its pattern count."""
+    crawl = crawl or {}
+    out = crawl.get("sampled_out")
+    if isinstance(out, dict):
+        return {k: int(out.get(k) or 0) for k in ("total", "listing", "pattern")}
+    from .swarm import sampling_kind
+    listing = sum(1 for row in crawl.get("skipped") or [] if sampling_kind((row or {}).get("reason")) == "listing")
+    pattern = int(crawl.get("sampled") or 0)
+    return {"total": listing + pattern, "listing": listing, "pattern": pattern}
+
+
 def pages_coverage(crawl: dict | None, app_map: list | None = None) -> dict:
-    """Pages discovered / visited / not visited - never one mixed 'site coverage %'."""
+    """Pages discovered / visited / not visited / left by sampling - never one mixed 'site coverage %'.
+    (R0-b) discovered counts the pages sampling left out: 3 of 9 listed items opened reads 3 / 9, not 3 / 3."""
     crawl = crawl or {}
     visited = len(app_map) if app_map is not None else int(crawl.get("visited") or 0)
     not_visited = int(crawl.get("not_visited_count") or 0)
-    discovered = visited + not_visited
+    left = sampled_out(crawl)
+    discovered = visited + not_visited + left["total"]
     return {
         "discovered": discovered,
         "visited": visited,
         "not_visited": not_visited,
+        "sampled_out": left["total"],
+        "sampled_out_listing": left["listing"],
+        "sampled_out_pattern": left["pattern"],
         "limit_reached": bool(crawl.get("limit_reached")),
         "time_limit_reached": bool(crawl.get("time_limit_reached")),
         "sampled": int(crawl.get("sampled") or 0),
@@ -138,7 +156,7 @@ def coverage_limitations(*, crawl: dict | None = None, limits: list[dict] | None
     not_tried_limit = int(actions.get("not_tried_limit") or 0)
     actions_limited = bool(not_tried_limit or exploration.get("actions_limited"))
     partial = bool(
-        discovery_only or incomplete or limits or pages["not_visited"] > 0
+        discovery_only or incomplete or limits or pages["not_visited"] > 0 or pages["sampled_out"] > 0
         or pages.get("limit_reached") or pages.get("time_limit_reached")
         or actions_limited
         or exploration.get("status") == "partial"
@@ -157,6 +175,8 @@ def coverage_limitations(*, crawl: dict | None = None, limits: list[dict] | None
         bits = []
         if pages["not_visited"] > 0:
             bits.append(f"{pages['not_visited']} discovered URL(s) were not visited")
+        if pages["sampled_out"] > 0:
+            bits.append(f"{pages['sampled_out']} discovered page(s) were left out by sampling")
         if pages.get("limit_reached"):
             bits.append("page/crawl limit reached")
         if pages.get("time_limit_reached"):
@@ -205,3 +225,52 @@ def build(*, crawl: dict | None = None, app_map: list | None = None, limits: lis
             crawl=crawl, limits=limits, incomplete=incomplete, discovery_only=discovery_only,
             feature_counts=feature_counts),
     }
+
+
+# (R0-b) One "Limits of this run" block: every limit the run had, its value, whether it was reached and what it left.
+LIMIT_ROWS = (
+    # key in the effective configuration, label, setting name
+    ("max_pages", "Pages", "MAX_PAGES (0 = until exhausted within HARD_PAGE_CAP)"),
+    ("max_depth", "Link depth", "MAX_DEPTH (0 = no limit)"),
+    ("max_actions_per_page", "Actions per page", "MAX_INTERACTIONS_PER_PAGE"),
+    ("crawl_time_limit_min", "Discovery time (min)", "CRAWL_TIME_LIMIT_MIN"),
+    ("product_sample", "Items opened per listing", "SWARM_SAMPLE (0 = every item)"),
+    ("pattern_samples", "Pages per address pattern", "PATTERN_SAMPLES (0 = every page)"),
+    ("max_test_cases", "Test cases", "MAX_TEST_CASES"),
+    ("run_time_limit_min", "Run time (min)", "RUN_TIME_LIMIT_MIN"),
+    ("llm_budget_usd", "AI budget (USD)", "LLM_BUDGET_USD"),
+)
+
+
+def run_limits(crawl: dict | None, effective: dict | None, hit: list[dict] | None = None,
+               cases_left_out: int = 0) -> list[dict]:
+    """[{'key', 'limit', 'setting', 'value', 'reached', 'left'}] for every limit of the run, reached or not.
+    effective = the values the worker loaded (effective_config.json); a value it did not record is '-'."""
+    crawl, effective = crawl or {}, effective or {}
+    hit_ids = {x.get("id") for x in hit or []}
+    pages = pages_coverage(crawl)
+    actions = crawl.get("actions") or {}
+    left = {
+        "max_pages": (bool(crawl.get("limit_reached")) and "page_limit" in hit_ids, pages["not_visited"],
+                      "page(s) found but not visited"),
+        "max_depth": (False, 0, ""),
+        "max_actions_per_page": (int(actions.get("not_tried_limit") or 0) > 0, int(actions.get("not_tried_limit") or 0),
+                                 "control action(s) not tried"),
+        "crawl_time_limit_min": (bool(crawl.get("time_limit_reached")), pages["not_visited"] if crawl.get(
+            "time_limit_reached") else 0, "page(s) not visited when time ran out"),
+        "product_sample": (pages["sampled_out_listing"] > 0, pages["sampled_out_listing"],
+                           "listed item(s) left by sampling"),
+        "pattern_samples": (pages["sampled_out_pattern"] > 0, pages["sampled_out_pattern"],
+                            "page(s) of an already-sampled address pattern or design"),
+        "max_test_cases": (cases_left_out > 0 or "test_case_limit" in hit_ids, cases_left_out,
+                           "designed test case(s) left out"),
+        "run_time_limit_min": (bool(hit_ids & {"run_time", "run_time_limit", "time_limit"}), 0, ""),
+        "llm_budget_usd": ("ai_budget" in hit_ids, 0, ""),
+    }
+    rows = []
+    for key, label, setting in LIMIT_ROWS:
+        reached, count, what = left[key]
+        value = effective.get(key, "-")
+        rows.append({"key": key, "limit": label, "setting": setting, "value": value, "reached": bool(reached),
+                     "left": f"{count} {what}" if count else ""})
+    return rows

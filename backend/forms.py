@@ -680,7 +680,7 @@ def _first_option(page):
 
 
 def _pick_suggestion(page, el, b):
-    """A 'type, then pick' box (OrangeHRM's Employee Name): typed text alone is refused as 'Invalid'. Type a few
+    """A 'type, then pick' box (an HR app's Employee Name): typed text alone is refused as 'Invalid'. Type a few
     letters like a person, wait for the website's own suggestions and pick the first one - an existing record,
     never an invented name. '' = no suggestion appeared (the caller types the planned value instead)."""
     for letters in ('a', 'e', 'an'):
@@ -699,7 +699,7 @@ def _pick_suggestion(page, el, b):
 
 
 def _pick_custom_choices(page, scope):
-    """Custom dropdowns (a <div> that opens a list - OrangeHRM's '-- Select --') still on their placeholder: open
+    """Custom dropdowns (a <div> that opens a list - an HR app's '-- Select --') still on their placeholder: open
     each and pick its first real option, like a person. A native <select> is handled with its box."""
     picked = []
     triggers = scope.locator('[role=combobox]:not(input), [aria-haspopup=listbox]:not(input), '

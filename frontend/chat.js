@@ -1025,9 +1025,10 @@
       '<label id="aiPageBudget" hidden>Maximum pages <input id="aiPages" type="number" min="1" max="' + cap + '" value="10"></label>' +
       '<label>Exploration actions per page <input id="aiActions" type="number" min="1" max="100" value="80" data-standard-default="' + standardActions + '"></label>' +
       '<label id="aiCustCasesField" hidden>Maximum test cases <input id="aiCustCases" type="number" min="1" value="300"></label>' +
-      '<label id="aiCustRunField" hidden>Run time limit (minutes) <input id="aiCustRun" type="number" min="1" value="90"></label></div>' +
+      '<label id="aiCustRunField" hidden>Run time limit (minutes) <input id="aiCustRun" type="number" min="1" value="90"></label>' +
+      '<label id="aiCustSampleField" hidden>Items opened per listing (0 = every item) <input id="aiCustSample" type="number" min="0" value="3"></label></div>' +
       '<p class="note" id="aiProfilePreview" role="status" aria-live="polite"></p>' +
-      '<p class="note" id="aiSwarmNote">Standard uses a swarm. Workers split the pages this run is allowed to open. Each worker reads its own pages, saves the links, buttons and forms it finds, then closes. Checkout and payment stay blocked.</p>' +
+      '<p class="note" id="aiSwarmNote">Standard uses a swarm. Workers split the pages this run is allowed to open. Each worker reads its own pages, saves the links, buttons and forms it finds, then closes. It opens a sample of the items of each listing (shown in the limits above); the report lists the rest as left by sampling. Checkout and payment stay blocked.</p>' +
       '<p class="note" id="aiIntensityNote">Thorough raises this-run budgets: ≥' + thoroughCrawlMin +
       ' min crawl time (max of 60 and your CRAWL_TIME_LIMIT_MIN), 80 actions/page (max 100), ' +
       '≥500 test cases, repeated controls, every URL pattern (PATTERN_SAMPLES=0). Still finite — HARD_PAGE_CAP (' + cap +
@@ -1274,6 +1275,7 @@
     if (profile === "custom") {
       custom.max_test_cases = Math.max(1, +$("aiCustCases").value || 300);
       custom.run_time_limit_min = Math.max(1, +$("aiCustRun").value || 90);
+      if ($("aiCustSample")) custom.product_sample = Math.max(0, Math.floor(+$("aiCustSample").value || 0));
     }
     return { profile, custom_limits: custom };
   }
@@ -1324,7 +1326,8 @@
       box.textContent = "This run's limits: " + (e.max_pages ? "up to " + e.max_pages + " pages" : "pages until exhausted") +
         (e.max_depth ? ", depth " + e.max_depth : "") + ", " + e.max_actions_per_page + " actions per page, " +
         e.max_test_cases + " test cases, " + e.run_time_limit_min + " min run time, AI budget $" + e.llm_budget_usd +
-        (e.continuation_rounds ? ", " + e.continuation_rounds + " coverage-continuation round(s)" : "") + "." +
+        (e.continuation_rounds ? ", " + e.continuation_rounds + " coverage-continuation round(s)" : "") +
+        (e.product_sample === undefined ? "" : e.product_sample ? ", " + e.product_sample + " items opened per listing (the rest are listed as left by sampling)" : ", every listed item opened") + "." +
         ((cut) => cut.length ? " Limited: " + cut.map((x) => x.key.replace(/_/g, " ") + " " + x.requested + " → " + x.effective + " (" + x.why + ")").join("; ") + "." : "")(
           r.limits.filter((x) => x.requested !== x.effective)) + aiEstimateText(r.ai_estimate, r.ai_caps);
     } catch (e) { if (seq === previewSeq) box.textContent = "The limits could not be previewed (the Studio may be offline)."; }
@@ -1334,6 +1337,7 @@
     if (!$("aiIntensity")) return;
     const profile = $("aiIntensity").value;
     if ($("aiCustCasesField")) { $("aiCustCasesField").hidden = profile !== "custom"; $("aiCustRunField").hidden = profile !== "custom"; }
+    if ($("aiCustSampleField")) $("aiCustSampleField").hidden = profile !== "custom";
     if (profile === "quick" || profile === "large") {
       $("aiCrawlMode").value = profile === "quick" ? "limited" : "full";
       $("aiScope").value = "site";
@@ -2275,7 +2279,7 @@
         ${stat(P.tested, "pages tested")}${stat(P.verified, "pages verified (a test passed)", "good")}
         ${stat(P.logged_in, "behind the login")}${stat(P.needs_permission, "need other permissions")}</div>` : ""}
       <div class="stats">
-        ${stat(`${cv.routes.visited}/${cv.routes.found}`, "pages visited / found" + (cv.routes.limit_reached ? " – STOPPED AT THE PAGE LIMIT" : ""), cv.routes.limit_reached ? "bad" : "")}
+        ${stat(`${cv.routes.visited}/${cv.routes.found}`, "pages visited / found" + (cv.routes.sampled_out ? " (+" + cv.routes.sampled_out + " left by sampling)" : "") + (cv.routes.limit_reached ? " – STOPPED AT THE PAGE LIMIT" : ""), cv.routes.limit_reached ? "bad" : "")}
         ${stat(`${cv.components.tested}/${cv.components.found}`, "controls tested / found")}
         ${stat(`${cv.execution.executed}/${cv.execution.cases}`, "test cases run / designed")}
         ${cv.features ? stat(`${cv.features.passed}/${cv.features.tests}`, `feature tests passed (${cv.features.found} features found)`) : ""}

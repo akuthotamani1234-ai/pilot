@@ -40,7 +40,7 @@ def discovery_report(state: QAState) -> dict:
         "headline": {"title": "Component discovery", "text": note}, "reasons": [note],
         "pages": len(pages), "pages_opened": opened,
         "pages_discovered": pages_cov["discovered"], "pages_visited": pages_cov["visited"],
-        "pages_not_visited": pages_cov["not_visited"],
+        "pages_not_visited": pages_cov["not_visited"], "pages_sampled_out": pages_cov["sampled_out"],
         "tests": 0, "passed": 0, "failed": 0, "skipped": 0, "inconclusive": 0, "blocked": 0,
         "not_tested": 0, "test_cases": 0, "scripts": 0, "findings": 0, "bugs": 0,
         "incomplete": bool(state.get("incomplete")), "incomplete_reason": state.get("incomplete_reason", ""),

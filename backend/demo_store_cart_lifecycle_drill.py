@@ -12,7 +12,8 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from .data_lifecycle import Lifecycle, demo_store_cart_delete, save_lifecycle, to_state
+from .data_lifecycle import Lifecycle, save_lifecycle, to_state
+from .safe_url import safe_urlopen
 
 ROOT = Path(__file__).resolve().parent.parent
 EVIDENCE = ROOT / "docs" / "ops-evidence" / "demo_store_cart_lifecycle_drill.json"
@@ -25,7 +26,7 @@ def _post(url: str, data: dict, *, cookie: str | None = None, allow_redirects: b
         headers["Cookie"] = cookie
     req = urllib.request.Request(url, data=body, headers=headers, method="POST")  # noqa: S310
     try:
-        with urllib.request.urlopen(req, timeout=10) as resp:  # noqa: S310
+        with safe_urlopen(req, timeout=10) as resp:
             raw = resp.read()
             headers_out = {k.lower(): v for k, v in resp.headers.items()}
             return int(getattr(resp, "status", None) or resp.getcode()), raw, headers_out
@@ -116,6 +117,7 @@ def run_demo_store_cart_lifecycle_drill(*, ops_dir: Path | None = None) -> dict:
             "line": 0,
             "source": "demo_store",
         }]
+        from tests.lifecycle_adapters import demo_store_cart_delete  # (R0-d: fixture adapters live with the fixtures)
         adapter = demo_store_cart_delete(base, sid_cookie)
         cleanup = life.cleanup_confirmed(1, remote_delete=adapter)
         save_lifecycle(run_dir, life)

@@ -13,7 +13,8 @@ Defaults (why):
   standard    regular functional / regression testing: the installation's own defaults (config.py: MAX_PAGES 0 =
               until exhausted within HARD_PAGE_CAP, 15 actions, 30 min crawl, 300 cases, 90 min run, 2 heal rounds,
               every route visited) - what a run without a profile does, so existing callers are unchanged
-  thorough    deep testing: the Studio's existing Thorough budgets (80 actions, 60 min crawl, 500 cases, every sample)
+  thorough    deep testing: the Studio's existing Thorough budgets (80 actions, 60 min crawl, 500 cases, every sample,
+              every listed item: product_sample 0)
               + 2 coverage-continuation rounds and 6 evidence batches
   large       large sites / big API specs / many screens: 2,000 pages within the hard cap, 1,000 cases, 4 h run, 12
               evidence batches over 1 h, 4 continuation rounds - bounded batches and resumable analysis, not one
@@ -53,21 +54,28 @@ KEYS = {
     "continuation_rounds": ("QPILOT_CONTINUATION_ROUNDS", int, ("web",), "coverage-continuation rounds"),
     "continuation_cases": ("QPILOT_CONTINUATION_CASES", int, ("web",), "cases per continuation round"),
     "pattern_samples": ("PATTERN_SAMPLES", int, ("web",), "samples per page type (0 = every page)"),
+    "product_sample": ("SWARM_SAMPLE", int, ("web",), "items opened per listing (0 = every listed item)"),
     "record_video": ("RECORD_VIDEO", bool, ("web",), "record video"),
 }
 
 STANDARD = {"max_pages": 0, "max_depth": 0, "max_actions_per_page": 15, "crawl_time_limit_min": 30.0,
             "max_test_cases": 300, "run_time_limit_min": 90.0, "page_timeout_ms": 20000, "test_workers": 4,
             "max_heal_rounds": 2, "llm_budget_usd": 2.0, "evidence_max_batches": 4, "evidence_time_s": 900.0,
-            "continuation_rounds": 0, "continuation_cases": 25, "pattern_samples": 0, "record_video": False}
+            "continuation_rounds": 0, "continuation_cases": 25, "pattern_samples": 0, "record_video": False,
+            "product_sample": 3}
+# (R0-a) A Studio / Jira / MCP run without Thorough opens this many items of each listing (SWARM_SAMPLE). It used to
+# be set by the server alone and was missing from the preview and effective_config.json; it is a profile key now.
+DEFAULT_PRODUCT_SAMPLE = 3
 PROFILES = {
     "quick": {**STANDARD, "max_pages": 25, "max_depth": 3, "max_actions_per_page": 8, "crawl_time_limit_min": 10.0,
               "max_test_cases": 60, "run_time_limit_min": 20.0, "max_heal_rounds": 1, "llm_budget_usd": 1.0,
-              "evidence_max_batches": 1, "evidence_time_s": 180.0, "pattern_samples": 2},
+              "evidence_max_batches": 1, "evidence_time_s": 180.0, "pattern_samples": 2,
+              "product_sample": 2},
     "standard": dict(STANDARD),
     "thorough": {**STANDARD, "max_actions_per_page": 80, "crawl_time_limit_min": 60.0, "max_test_cases": 500,
                  "run_time_limit_min": 180.0, "max_heal_rounds": 3, "llm_budget_usd": 5.0, "evidence_max_batches": 6,
-                 "evidence_time_s": 1800.0, "continuation_rounds": 2, "continuation_cases": 40, "pattern_samples": 0},
+                 "evidence_time_s": 1800.0, "continuation_rounds": 2, "continuation_cases": 40, "pattern_samples": 0,
+                 "product_sample": 0},
     "large": {**STANDARD, "max_pages": 2000, "max_actions_per_page": 30, "crawl_time_limit_min": 120.0,
               "max_test_cases": 1000, "run_time_limit_min": 240.0, "max_heal_rounds": 2, "llm_budget_usd": 10.0,
               "evidence_max_batches": 12, "evidence_time_s": 3600.0, "continuation_rounds": 4,
@@ -87,7 +95,8 @@ def standard() -> dict:
     standard profile does exactly what a run without a profile does, including any .env customisation."""
     from .config import settings
     attr = {"max_actions_per_page": "max_interactions_per_page"}
-    env_only = {"evidence_max_batches", "evidence_time_s", "continuation_rounds", "continuation_cases"}
+    env_only = {"evidence_max_batches", "evidence_time_s", "continuation_rounds", "continuation_cases",
+                "product_sample"}
     out = {}
     for key, default in STANDARD.items():
         if key in env_only:
@@ -182,7 +191,7 @@ def loaded(settings_obj, run_dir=None) -> dict:
     out = {}
     attr = {"max_actions_per_page": "max_interactions_per_page", "evidence_max_batches": None,
             "evidence_time_s": None, "continuation_rounds": None, "continuation_cases": None,
-            "pattern_samples": None}
+            "pattern_samples": None, "product_sample": "swarm_sample"}
     for key, (env, kind, _targets, _what) in KEYS.items():
         name = attr.get(key, key)
         if name and hasattr(settings_obj, name):

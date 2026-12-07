@@ -369,9 +369,11 @@ def consistency_reasons(metrics: dict | None) -> list[str]:
 def coverage_summary(state: QAState, run_dir: Path) -> dict:
     """Three DIFFERENT coverages, never mixed into one percentage."""
     from ..excel import automation_status, case_result
+    from ..report_clarity import sampled_out
     crawl, app_map = state.get("crawl") or {}, state.get("app_map", [])
     visited = len(app_map)
-    found = visited + crawl.get("not_visited_count", 0)
+    left = sampled_out(crawl)  # (R0-b: pages left out by sampling were FOUND: they stay in the denominator)
+    found = visited + crawl.get("not_visited_count", 0) + left["total"]
     cov = _read_run_json(run_dir, "coverage.json") or {}
     cases, results = state.get("test_cases", []), state.get("results", [])
     test_dir = run_dir / "generated_tests"
@@ -390,10 +392,21 @@ def coverage_summary(state: QAState, run_dir: Path) -> dict:
     feats = [c for c, s in zip(cases, statuses) if c.get("kind") == "feature"]
     feat_status = [s for c, s in zip(cases, statuses) if c.get("kind") == "feature"]
     journeys = [(c, s) for c, s in zip(cases, statuses) if c.get("kind") == "journey"]
+    tested = sum(1 for p in inspected if any(s in ran for s in by_page.get(p.get("slug"), [])))
+    verified = sum(1 for p in inspected if "Passed" in by_page.get(p.get("slug"), []))
+    permission = len(crawl.get("needs_permission", []))
+    # (R0-b) one partition of the discovered pages: each page is in exactly one bucket, and they add up
+    partition = {"verified": verified, "tested_not_verified": tested - verified,
+                 "inspected_not_tested": len(inspected) - tested,
+                 "blocked": min(permission, visited - len(inspected)),
+                 "could_not_open": max(0, visited - len(inspected) - permission),
+                 "not_reached": crawl.get("not_visited_count", 0), "sampled_out": left["total"]}
+    partition["adds_up"] = sum(partition.values()) == found
     return {
         "pages": {"discovered": found, "inspected": len(inspected),
-                  "tested": sum(1 for p in inspected if any(s in ran for s in by_page.get(p.get("slug"), []))),
-                  "verified": sum(1 for p in inspected if "Passed" in by_page.get(p.get("slug"), [])),
+                  "tested": tested, "verified": verified, "partition": partition,
+                  "sampled_out": left["total"], "sampled_out_listing": left["listing"],
+                  "sampled_out_pattern": left["pattern"],
                   "logged_in": sum(1 for p in inspected if p.get("auth")),
                   "needs_permission": len(crawl.get("needs_permission", [])),
                   "could_not_open": crawl.get("visited_failed", 0) - len(crawl.get("needs_permission", [])),
@@ -406,6 +419,7 @@ def coverage_summary(state: QAState, run_dir: Path) -> dict:
         "journeys": [{"title": c["title"], "status": s, "tc_id": c.get("tc_id")} for c, s in journeys],
         "blocked": [{"title": c["title"], "reason": c.get("skip_reason")} for c, s in zip(cases, statuses) if s == "Blocked"],
         "routes": {"found": found, "visited": visited, "failed": crawl.get("visited_failed", 0),
+                   "sampled_out": left["total"],
                    "logged_in": crawl.get("logged_in_pages", 0), "not_visited_limit": crawl.get("not_visited_count", 0),
                    "limit": crawl.get("limit"), "limit_reached": bool(crawl.get("limit_reached")),
                    "skipped": crawl.get("skipped_count", 0), "skipped_reasons": reasons,
@@ -1202,6 +1216,16 @@ def reporter_agent(state: QAState) -> QAState:
                           'tested, and it is not counted as passed.</p>' if incomplete else '')
                        + "<ul>" + "".join(f"<li><b>{_e(x['limit'])}</b> - {_e(x['detail'])}</li>" for x in limits)
                        + "</ul></div>")
+    from ..report_clarity import run_limits
+    clarity["run_limits"] = run_limits(state.get("crawl"), _read_run_json(run_dir, "effective_config.json"), limits,
+                                       int(state.get("cases_left_out") or 0))
+    limits_html += ('<div class="box" style="margin-top:14px" id="run-limits"><h3>Limits of this run</h3>'
+                    '<p class="muted">Every limit this run had (the values the worker loaded), whether it was reached, '
+                    'and what it left out. What a limit left out is not tested and is not counted as passed.</p>'
+                    + _table(["Limit", "Setting", "Value", "Reached", "Left out"],
+                             "".join(f"<tr><td>{_e(r['limit'])}</td><td>{_e(r['setting'])}</td><td>{_e(r['value'])}</td>"
+                                     f"<td>{'<b>yes</b>' if r['reached'] else 'no'}</td><td>{_e(r['left'])}</td></tr>"
+                                     for r in clarity["run_limits"]), "No limits recorded.") + "</div>")
     from ..config import settings as cfg
     created = created_records(run_dir)
     if created["created"] or cfg.writes_note:  # what this run changed on the website (staging) - or why nothing
@@ -1416,7 +1440,7 @@ def reporter_agent(state: QAState) -> QAState:
   <div class="n ok"><b>{P['verified']}</b><span>pages verified (a test passed on them)</span></div>
 </div>
 <div class="nums">
-  <div class="n"><b>{R['visited']} / {R['found']}</b><span>pages visited / found (route coverage){' - STOPPED AT THE PAGE LIMIT' if R['limit_reached'] else ''}{' - STOPPED AT THE TIME LIMIT' if P['time_limit_reached'] else ''}</span></div>
+  <div class="n"><b>{R['visited']} / {R['found']}</b><span>pages visited / found (route coverage){f" (+{R['sampled_out']} left by sampling)" if R['sampled_out'] else ''}{' - STOPPED AT THE PAGE LIMIT' if R['limit_reached'] else ''}{' - STOPPED AT THE TIME LIMIT' if P['time_limit_reached'] else ''}</span></div>
   <div class="n"><b>{C['tested']} / {C['found']}</b><span>controls used by a test / found (component coverage)</span></div>
   <div class="n"><b>{X['executed']} / {X['cases']}</b><span>test cases executed / designed (execution coverage)</span></div>
   <div class="n"><b>{F['passed']} / {F['tests']}</b><span>feature tests passed / designed ({F['found']} features found)</span></div>
@@ -1426,7 +1450,13 @@ def reporter_agent(state: QAState) -> QAState:
     visitor is sent to the login page): <b>{len((state.get('crawl') or {}).get('needs_login') or [])}</b>
     {_e(', '.join(x['url'].split('//', 1)[-1].split('/', 1)[-1] for x in ((state.get('crawl') or {}).get('needs_login') or [])[:6]))}
     · needing other permissions: <b>{P['needs_permission']}</b>
-    · could not open: <b>{max(0, P['could_not_open'])}</b> · sampled (same address pattern): <b>{P['sampled']}</b></li>
+    · could not open: <b>{max(0, P['could_not_open'])}</b> · left by sampling: <b>{P['sampled_out']}</b>
+    ({P['sampled_out_listing']} listed item(s), {P['sampled_out_pattern']} page(s) of a sampled address pattern)</li>
+  <li>Every discovered page, once: {P['partition']['verified']} verified · {P['partition']['tested_not_verified']}
+    tested, not verified · {P['partition']['inspected_not_tested']} inspected, not tested · {P['partition']['blocked']}
+    blocked (needs other permissions) · {P['partition']['could_not_open']} could not open ·
+    {P['partition']['not_reached']} not reached (limits) · {P['partition']['sampled_out']} left by sampling
+    = {P['discovered']} discovered</li>
   <li>Page types: {_e(', '.join(f'{n} {t}' for t, n in P['types'].items()))}</li>
   <li>Pages found but not visited because of the page limit ({_e(R['limit'])}): <b>{R['not_visited_limit']}</b></li>
   <li>Links skipped on purpose: <b>{R['skipped']}</b>{f' ({_e(skipped_why)})' if skipped_why else ''}</li>
@@ -1616,7 +1646,7 @@ td pre {{ white-space:pre-wrap; font-size:11.5px; color:var(--muted); margin:4px
 <p>{_e(clarity['coverage_limitations']['statement'])}</p>
 <p>{_e(clarity['coverage_limitations']['limitation'])}</p>
 <p>{clarity['pages_coverage']['visited']} page(s) visited of {clarity['pages_coverage']['discovered']} discovered;
-  {clarity['pages_coverage']['not_visited']} not visited.
+  {clarity['pages_coverage']['not_visited']} not visited{f"; {clarity['pages_coverage']['sampled_out']} left by sampling" if clarity['pages_coverage']['sampled_out'] else ''}.
 The percentage above covers {head['of']} executed functional test case(s), not every component or the whole website.
 This report never claims the entire site was tested.</p>
 </div>
@@ -1763,7 +1793,9 @@ function copyCode(b) {{
         "pages_discovered": clarity["pages_coverage"]["discovered"],
         "pages_visited": clarity["pages_coverage"]["visited"],
         "pages_not_visited": clarity["pages_coverage"]["not_visited"],
+        "pages_sampled_out": clarity["pages_coverage"]["sampled_out"],
         "coverage_limitations": clarity["coverage_limitations"],
+        "run_limits": clarity.get("run_limits") or [],
         "data_created": {k: created[k] for k in ("created", "deleted")} | {"left": len(created["left"])},
         # plain-English story for the web page; pass_rate = the share of FUNCTIONAL test cases that passed (its
         # denominator: metrics.headline) - every number above comes from metrics (metrics.json); never overall accuracy %

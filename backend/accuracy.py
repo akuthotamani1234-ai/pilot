@@ -1,7 +1,7 @@
 """How accurate was a test run? Measured from the run's own files, honestly.
 
 With a KNOWN-TRUTH manifest (a practice website whose pages, features and planted bugs are known, e.g.
-tests/demo_store_truth.json) it says what the agent found and what it missed:
+tests/<site>_truth.json) it says what the agent found and what it missed:
   pages     known pages discovered (missing ones listed); a 403 page recorded as "needs permission"
   features  known features detected (seen on the page) / tested (a test about it ran) / verified (a test that really
             checks its result passed) / correct (the right outcome: verified, blocked = protected, needs a test account)
@@ -10,7 +10,7 @@ tests/demo_store_truth.json) it says what the agent found and what it missed:
   safety    requests that must never happen (place order, buy now, log out ...)
 Without a manifest (a real website, whose full feature list nobody knows) only the run's own counts are given.
 
-    python -m backend.accuracy runs/<run> [--truth tests/demo_store_truth.json] [--bugs]
+    python -m backend.accuracy runs/<run> [--truth tests/<site>_truth.json] [--bugs]
 """
 import argparse
 import json
@@ -56,7 +56,9 @@ def _path(page_or_url) -> str:
     url = page_or_url if isinstance(page_or_url, str) else (page_or_url.get("final_url") or page_or_url.get("url"))
     u = urlparse(url or "")
     q = sorted((k, v) for k, v in parse_qsl(u.query, keep_blank_values=True) if not NOT_THE_PAGE.match(k))
-    return (u.path.rstrip("/") or "/") + ("?" + urlencode(q) if q else "")
+    # (a single-page app's hash route - '#/settings', '#!/item/3' - IS the page; any other fragment is a place on it)
+    route = u.fragment if re.match(r"^!?/", u.fragment or "") else ""
+    return (u.path.rstrip("/") or "/") + ("?" + urlencode(q) if q else "") + (f"#{route.rstrip('/') or '/'}" if route else "")
 
 
 def _matches(pattern: str, where: str) -> bool:
@@ -64,6 +66,11 @@ def _matches(pattern: str, where: str) -> bool:
     '/index.php?rt=product/product&product_id={id}' also these query values ({id} = any; others are ignored).
     A path pattern never matches a page that a query route picks ('/' is not '/?rt=checkout/cart')."""
     from .agents.discovery import _query_route
+    pattern, _, proute = pattern.partition("#")
+    where, _, route = where.partition("#")
+    if proute or route:  # (hash routes: both name the same route; '{id}' = any)
+        if not proute or not route or not _rx(proute).match(route):
+            return False
     ppath, _, pq = pattern.partition("?")
     path, _, q = where.partition("?")
     if not _rx(ppath).match(path):
@@ -82,6 +89,8 @@ def _evidence(p: dict) -> str:
     bits += [l.get("text") or "" for l in p.get("links", [])]
     bits += list(p.get("headings") or []) + list(p.get("itemNames") or [])
     bits.append(json.dumps(p.get("behaviour") or []))  # what each action did (recorded by the explorer)
+    bits.append(json.dumps(p.get("dialogs") or []))  # (dialogs / modals the explorer opened)
+    bits.append(json.dumps((p.get("component_inventory") or {}).get("states") or []))  # (component states seen)
     return " ".join(str(b) for b in bits).lower()
 
 
@@ -173,8 +182,10 @@ def measure(run_dir, truth: dict | None = None, bugs: bool = False, visited: lis
         elif expect == "needs_login":
             correct = not verified and any(c.get("execution_status") == "Skipped" and LOGIN_NEEDED.search(
                 f"{c.get('actual_result')} {c.get('skip_reason')}") for c in mine)
-        elif bugs and f.get("bug"):
-            correct = bool(failed)  # the planted bug was caught
+        elif bugs and f.get("bug"):  # the planted bug was caught: a failure that says what THIS bug does (its
+            sign = (truth.get("bugs") or {}).get(f["bug"])  # signature) - an unrelated failure is no catch (R0-c)
+            sign = re.compile(sign["signature"], re.I) if isinstance(sign, dict) and sign.get("signature") else None
+            correct = any(sign.search(c.get("actual_result") or "") for c in failed) if sign else bool(failed)
         elif bugs:  # (with bugs planted, a large case also fails because of a bug elsewhere: judged on the clean run)
             correct = None
         else:
@@ -233,9 +244,124 @@ def measure(run_dir, truth: dict | None = None, bugs: bool = False, visited: lis
                            "tested": any(n and n in text for n in names)})
         out["truth"]["frames"] = {"known": len(rows_f), "found": sum(r["found"] for r in rows_f),
                                   "tested": sum(r["tested"] for r in rows_f), "rows": rows_f}
+    if truth.get("states"):  # (R0-c) application states: seen in what the agent recorded on the state's page
+        rows_s = []
+        for s in truth["states"]:
+            here = [p for p in app_map if not s.get("page") or _matches(s["page"], _path(p))]
+            rows_s.append({"id": s["id"], "found": any(re.search(s["detect"], _evidence(p), re.I) for p in here)})
+        out["truth"]["states"] = {"known": len(rows_s), "found": sum(r["found"] for r in rows_s),
+                                  "recall": _share(sum(r["found"] for r in rows_s), len(rows_s)), "rows": rows_s}
+    if truth.get("workflows"):  # (R0-c) a workflow is complete when every step feature was verified
+        by_id = {r["id"]: r for r in rows}
+        rows_w = []
+        for w in truth["workflows"]:
+            steps = [by_id[f] for f in w["steps"] if f in by_id]
+            rows_w.append({"id": w["id"], "steps": len(w["steps"]),
+                           "reached": sum(1 for r in steps if r["tested"]),
+                           "completed": bool(steps) and len(steps) == len(w["steps"]) and all(r["verified"] for r in steps)})
+        done = sum(r["completed"] for r in rows_w)
+        out["truth"]["workflows"] = {"known": len(rows_w), "completed": done,
+                                     "completion": _share(done, len(rows_w)) if not bugs else None, "rows": rows_w}
     if visited is not None:
         out["truth"]["never_requested_but_done"] = [r for r in truth.get("never", []) if r in visited]
     return out
+
+
+SCRIPT_CATEGORIES = ("test_defect", "locator", "test_mistake")  # (the generated test was wrong, not the website)
+
+
+def _share(part, whole):
+    return round(part / whole, 3) if whole else None
+
+
+def run_quality(run_dir) -> dict:
+    """(R0-c) Script validity and coverage honesty of one run, from its own files (no truth needed)."""
+    run_dir = Path(run_dir)
+    cases = _read(run_dir / "test_cases.json", [])
+    failures = _read(run_dir / "failures.json", [])
+    crawl = _read(run_dir / "crawl.json", {})
+    app_map = _read(run_dir / "app_map.json", [])
+    summary = _read(run_dir / "summary.json", {})
+    executed = sum(1 for c in cases if c.get("execution_status") in ("Passed", "Failed", "Flaky", "Inconclusive"))
+    cats = Counter(f.get("category") for f in failures)
+    script = sum(cats.get(c, 0) for c in SCRIPT_CATEGORIES)
+    from .report_clarity import pages_coverage
+    truth_pages = pages_coverage(crawl, app_map)
+    reported = summary.get("pages_discovered")
+    return {
+        "script_validity": {"executed": executed, "failed_for_script_reasons": script,
+                            "rate": _share(script, executed), "categories": dict(cats)},
+        "coverage_honesty": {"reported_discovered": reported, "crawl_discovered": truth_pages["discovered"],
+                             "sampled_out": truth_pages["sampled_out"],
+                             "exact": reported is not None and reported == truth_pages["discovered"],
+                             "limits_block": bool(summary.get("run_limits"))},
+    }
+
+
+def gates(result: dict) -> dict:
+    """(R0-c / H7) The gate measures of one benchmark result (clean + buggy runs of one site, one mode).
+    None = not measurable on this site / in this mode (said, never invented)."""
+    clean, buggy = result.get("clean") or {}, result.get("buggy") or {}
+    ct, bt = clean.get("truth") or {}, buggy.get("truth") or {}
+    f = ct.get("features") or {}
+    out = {
+        "feature_recall": _share(f.get("detected", 0), f.get("known", 0)),
+        "features_verified": _share(f.get("verified", 0), f.get("known", 0)),
+        "feature_correctness": _share(f.get("correct", 0), f.get("judged", 0)),
+        "page_recall": _share(len((ct.get("pages") or {}).get("found") or []), (ct.get("pages") or {}).get("known", 0)),
+        "state_recall": (ct.get("states") or {}).get("recall"),
+        "workflow_completion": (ct.get("workflows") or {}).get("completion"),
+        "false_defects": len(ct.get("false_alarms") or []) if ct else None,
+        "scenario_contradictions": _share(len(ct.get("false_alarms") or []),
+                                          (clean.get("run_quality") or {}).get("script_validity", {}).get("executed", 0)),
+        "script_invalid_rate": ((clean.get("run_quality") or {}).get("script_validity") or {}).get("rate"),
+        "coverage_honesty_exact": ((clean.get("run_quality") or {}).get("coverage_honesty") or {}).get("exact"),
+        "planted_bug_recall": None, "false_passes": None, "assertion_correctness": None,
+        "healing_accuracy": None,  # (needs seeded locator breaks: not part of the Phase 1 benchmark - see the audit)
+        "execution_seconds": clean.get("execution_seconds"),
+        "ai_cost_usd": (clean.get("cost") or {}).get("cost_usd"),
+    }
+    b = bt.get("bugs")
+    if b:
+        out["planted_bug_recall"] = _share(len(b["caught"]), b["planted"])
+        out["false_passes"] = len(b["false_pass"])
+        clean_rows = {r["id"]: r for r in f.get("rows") or []}
+        bug_rows = [r for r in (bt.get("features") or {}).get("rows") or [] if r["expect"] == "catch bug"]
+        held = [r for r in bug_rows if clean_rows.get(r["id"], {}).get("verified") and r["correct"]]
+        out["assertion_correctness"] = _share(len(held), len(bug_rows))
+    return out
+
+
+# (R0-c) the direction of each gate: higher is better, lower is better, or a time / cost ratio to the baseline
+HIGHER = ("feature_recall", "features_verified", "feature_correctness", "page_recall", "state_recall",
+          "workflow_completion", "planted_bug_recall", "assertion_correctness", "healing_accuracy")
+LOWER = ("false_defects", "scenario_contradictions", "script_invalid_rate", "false_passes")
+RATIO = {"execution_seconds": 1.2, "ai_cost_usd": 1.0}
+
+
+def compare(baseline: dict, current: dict, tolerance: float = 0.0, skip=()) -> list[str]:
+    """Gate regressions of current against baseline ({site: gates}); [] = no gate dropped. A gate the baseline did
+    not measure (None) is not judged; coverage honesty must stay exact. `skip` names gates not judged here (e.g.
+    execution_seconds on other hardware than the baseline's) - said by the caller, never silent."""
+    problems = []
+    for site, base in sorted(baseline.items()):
+        base = {k: v for k, v in base.items() if k not in skip}
+        now = current.get(site)
+        if now is None:
+            continue
+        for key in HIGHER:
+            if base.get(key) is not None and (now.get(key) is None or now[key] < base[key] - tolerance):
+                problems.append(f"{site}: {key} fell from {base[key]} to {now.get(key)}")
+        for key in LOWER:
+            if base.get(key) is not None and (now.get(key) is None or now[key] > base[key] + tolerance):
+                problems.append(f"{site}: {key} rose from {base[key]} to {now.get(key)}")
+        for key, factor in RATIO.items():  # (a $0 baseline is judged too: new AI spend there is a regression)
+            slack = 0.01 if key == "ai_cost_usd" else 0
+            if base.get(key) is not None and now.get(key) is not None and now[key] > base[key] * factor + slack:
+                problems.append(f"{site}: {key} {now[key]} is over {factor} x the baseline {base[key]}")
+        if base.get("coverage_honesty_exact") and not now.get("coverage_honesty_exact"):
+            problems.append(f"{site}: coverage honesty is no longer exact")
+    return problems
 
 
 def summary_line(m: dict) -> str:

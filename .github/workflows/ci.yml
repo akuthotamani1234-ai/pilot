@@ -10,6 +10,9 @@ on:
     # the same regression gate as changes merged into `main`.
     branches: [main, final]
   pull_request:
+  # (Phase 1 - H7) nightly: the deterministic accuracy benchmark against its recorded baselines (no AI, no internet)
+  schedule:
+    - cron: "17 2 * * *"
   workflow_dispatch:
     inputs:
       full:
@@ -26,6 +29,32 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  accuracy-benchmark:
+    # Every practice site (clean + planted bugs) measured with the AI switched off, then judged against
+    # tests/benchmarks/baselines.json: a gate that drops fails the job. Nightly, or by hand with "full" ticked.
+    if: github.event_name == 'schedule' || inputs.full
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: python -m pip install -r requirements-dev.txt
+      - run: python -m playwright install --with-deps chromium
+      - name: Measure every site (deterministic)
+        run: python -m tests.accuracy_benchmark --site all --ai deterministic --out accuracy.json
+      - name: Judge against the baselines (time not judged, the baseline was measured on other hardware)
+        run: >-
+          python -m tests.accuracy_benchmark --gate tests/benchmarks/baselines.json --result accuracy.json
+          --skip execution_seconds
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: accuracy-benchmark
+          path: accuracy.json
+
   dashboard:
     runs-on: ubuntu-latest
     defaults:

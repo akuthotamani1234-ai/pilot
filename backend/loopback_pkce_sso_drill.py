@@ -25,6 +25,7 @@ from .oidc_auth_code_grant import (
     login_nonce_claim,
     redirect_uri_registered,
 )
+from .safe_url import safe_urlopen
 
 ROOT = Path(__file__).resolve().parent.parent
 EVIDENCE = ROOT / "docs" / "ops-evidence" / "loopback_pkce_sso_drill.json"
@@ -256,7 +257,7 @@ def run_loopback_pkce_sso_drill(*, ops_dir: Path | None = None) -> dict:
     verifier = _b64url(secrets.token_bytes(32))
     challenge = _b64url(hashlib.sha256(verifier.encode("ascii")).digest())
     try:
-        with urllib.request.urlopen(  # noqa: S310
+        with safe_urlopen(
             f"{issuer}/.well-known/openid-configuration", timeout=5
         ) as resp:
             disc = json.loads(resp.read().decode())
@@ -305,7 +306,7 @@ def run_loopback_pkce_sso_drill(*, ops_dir: Path | None = None) -> dict:
             headers={"Content-Type": "application/x-www-form-urlencoded"},
             method="POST",
         )
-        with urllib.request.urlopen(token_req, timeout=5) as resp:  # noqa: S310
+        with safe_urlopen(token_req, timeout=5) as resp:
             token_body = json.loads(resp.read().decode())
         access = token_body.get("access_token") or ""
         steps.append({"step": "token_pkce", "ok": bool(access)})
@@ -331,7 +332,7 @@ def run_loopback_pkce_sso_drill(*, ops_dir: Path | None = None) -> dict:
             method="POST",
         )
         try:
-            urllib.request.urlopen(mismatch_req, timeout=5)  # noqa: S310
+            safe_urlopen(mismatch_req, timeout=5)
             steps.append({"step": "reject_redirect_mismatch", "ok": False})
         except urllib.error.HTTPError as exc:
             steps.append({
@@ -353,7 +354,7 @@ def run_loopback_pkce_sso_drill(*, ops_dir: Path | None = None) -> dict:
             method="POST",
         )
         try:
-            urllib.request.urlopen(bad_req, timeout=5)  # noqa: S310
+            safe_urlopen(bad_req, timeout=5)
             steps.append({"step": "reject_bad_verifier", "ok": False})
         except urllib.error.HTTPError as exc:
             steps.append({"step": "reject_bad_verifier", "ok": exc.code == 400})

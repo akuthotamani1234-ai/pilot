@@ -144,10 +144,33 @@ def choose_listing(urls: list[str], sample_size: int) -> tuple[list[str], list[t
     if sample_size <= 0 or len(products) <= sample_size:
         return products, skipped
     chosen = products[:sample_size]
-    reason = (f"swarm left this product; {sample_size} of {len(products)} "
+    reason = (f"{LISTING_SAMPLE_REASON}; {sample_size} of {len(products)} "
               f"on this list were chosen")
     skipped.extend((url, reason) for url in products[sample_size:])
     return chosen, skipped
+
+
+LISTING_SAMPLE_REASON = "swarm left this product"  # (choose_listing below: the start of its reason)
+
+
+def sampling_kind(reason: str) -> str:
+    """'listing' / 'pattern' when a skipped address was left out by sampling (R0-a / R0-b), else ''.
+    Sampled-out addresses are FOUND pages: the report counts them in the denominator, never hides them."""
+    text = str(reason or "")
+    if text.startswith(LISTING_SAMPLE_REASON):
+        return "listing"
+    if text.startswith("the same page design as ") or (" with the same address pattern (" in text
+                                                         and "a sample was tested" in text):
+        return "pattern"
+    return ""
+
+
+def sampled_out(skipped: dict, visited: set, pending: set) -> dict:
+    """{'total', 'listing', 'pattern', 'urls'}: found addresses left out by sampling and never opened later."""
+    rows = [(url, sampling_kind(reason)) for url, reason in (skipped or {}).items()]
+    left = [(url, kind) for url, kind in rows if kind and url not in visited and url not in pending]
+    return {"total": len(left), "listing": sum(k == "listing" for _u, k in left),
+            "pattern": sum(k == "pattern" for _u, k in left), "urls": [u for u, _k in left][:300]}
 
 
 def assign_workers(urls: list[str], worker_count: int) -> list[dict]:

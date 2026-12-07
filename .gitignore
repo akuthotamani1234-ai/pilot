@@ -95,3 +95,4 @@ yarn-error.log*
 
 # the applications' feature inventories across runs (backend/inventory.py)
 inventory/
+.tia_cache.json

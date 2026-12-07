@@ -55,7 +55,7 @@ CLASSES = (("pay", PAY), ("logout", LOGOUT), ("password", PASSWORD), ("delete", 
 # press such a control in passing: only the tests made for it may)
 PROTECTED = re.compile("|".join(rx.pattern for _, rx in CLASSES), re.I)
 # (taking an item out of the test's OWN cart is as reversible as putting it in: the cart line's remove control -
-# automationexercise.com's a.cart_quantity_delete - is no 'delete' of data. Checkout / pay stay protected)
+# a practice shop's a.cart_quantity_delete - is no 'delete' of data. Checkout / pay stay protected)
 TEST_ACCOUNT = re.compile(
     r"add to (cart|basket|bag|trolley)|add to (wish ?list|list|favou?rites)|wish ?list|save for later|"
     r"\bquantity\b|^\s*[+\-–−]\s*$|increase|decrease|select (size|colou?r|option)|"
@@ -68,7 +68,7 @@ UNSAFE_BUTTON = PROTECTED
 SAFE_TEXT = re.compile(r"^\s*(search|find|go|filter|apply filters?|sort|log ?in|sign ?in|next|previous|show more|"
                        r"load more|view|open|close)\s*$", re.I)
 # a button without words whose ICON says search ('fa fa-search', 'bi-search', a magnifier) only searches - its code name
-# (automationexercise.com: id="submit_search") must not make it a 'submit' that is never pressed
+# (a practice shop: id="submit_search") must not make it a 'submit' that is never pressed
 SEARCH_ICON = re.compile(r"\bsearch\b|magnif", re.I)
 REFERENCE_NAV = re.compile(r"^\s*(?:pay|payment|salary|compensation|billing)\s+"
                            r"(?:grades?|bands?|types?|methods?|settings|configuration|history|reports?|categories|policies)\s*$", re.I)

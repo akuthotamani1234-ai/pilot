@@ -309,7 +309,7 @@ def llm_enabled() -> bool:
         guard_provider(settings.llm_provider, settings.ollama_url)
     except PrivacyError:
         return False
-    return settings.llm_provider in {"openai", "gemini", "anthropic", "huggingface", "ollama"}
+    return settings.llm_provider in {"openai", "gemini", "anthropic", "huggingface", "ollama", "replay"}
 
 
 # local Ollama models that can look at pictures (a text-only model like qwen2.5 can't)
@@ -501,6 +501,10 @@ def ask_llm(prompt: str, system: str = "", temperature: float = 0.2,
                                                      budget=settings.llm_budget_usd or None, deadline=deadline,
                                                      retries=attempt,
                                                      token_budget=getattr(settings, "llm_max_tokens_run", 0) or None)
+            if provider != "replay" and os.environ.get("QPILOT_AI_RECORD_DIR"):  # (H7: an approved recording run)
+                from . import replay
+                replay.record(system, prompt, images or [], response_schema, text, t_in, t_out, provider,
+                              settings.llm_model or "")
             measured = bool(t_in)
             if not t_in:  # provider sent no usage numbers -> estimate (~4 characters per token)
                 t_in, t_out = (len(system) + len(prompt)) // 4, len(text) // 4
@@ -645,6 +649,9 @@ def _ask_once(prompt: str, system: str, temperature: float, images: list[bytes] 
         guard_provider(p, config.ollama_url)
     except PrivacyError as error:
         raise LLMError(str(error)) from error
+    if p == "replay":  # (H7: a recorded answer, or an error - never a live call)
+        from . import replay
+        return replay.answer(system, prompt, images, response_schema)
     _require_api_key(p, config)  # fail closed before any outbound cloud call when the key is blank
     model = config.llm_model
     request_timeout = config.llm_timeout if timeout_s is None else min(config.llm_timeout, timeout_s)

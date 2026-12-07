@@ -332,7 +332,7 @@ LOCATOR_TROUBLE = re.compile(r"strict mode violation|waiting for (locator|get_by
 def healable(f: dict) -> bool:
     """Can a repair of the SCRIPT fix this failure (self-healing)? A broken script or a lost element - also when the AI
     looked at the screenshots and called it a test mistake because of such an element ('text=Blue Top' matched the
-    card's name twice: automationexercise.com, your own test - it was never repaired)."""
+    card's name twice: a practice shop, your own test - it was never repaired)."""
     return f.get("source") == "test" and (f.get("category") in ("test_defect", "locator") or (
         f.get("category") == "test_mistake" and bool(LOCATOR_TROUBLE.search(f.get("error") or ""))))
 
@@ -414,7 +414,7 @@ PASSIVE_MIXED = re.compile(r"Mixed Content:.*\binsecure (stylesheet|font|image|v
 
 def same_message(text: str) -> str:
     """A message without the addresses in it: 'Mixed Content: The page at <url> was loaded over HTTPS, but requested
-    <url>' is ONE problem on every page that shows it (automationexercise.com: 73 findings for one)."""
+    <url>' is ONE problem on every page that shows it (a practice shop: 73 findings for one)."""
     return URL_IN_TEXT.sub("<address>", text or "").strip()
 
 

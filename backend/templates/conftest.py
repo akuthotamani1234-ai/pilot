@@ -933,7 +933,7 @@ if not getattr(Page, "_qa_goto", False):
 # ("Typing 'not-an-email' into #email") and a red outline around the element being used.
 # A password is never shown: typing into a password box (or typing the test password) shows dots.
 # The bar's words are CSS content (::after), never text of the page: a test that compares the page's text before and
-# after an action must not see the caption change (automationexercise.com, watched: 'Pressing Enter' changed the
+# after an action must not see the caption change (a practice shop, watched: 'Pressing Enter' changed the
 # text, so the search looked done and its button was never clicked - a false 'search still shows 34 items').
 
 CAPTION_JS = """(el, msg) => {
@@ -1727,7 +1727,7 @@ def _write_browser_json(b) -> None:
 def _proxy_settings() -> dict:
     """The machine's proxy (HTTPS_PROXY / HTTP_PROXY) for the test browser - also for page.request: Playwright's own
     request client ignores the environment, so behind a proxy every link check failed 'getaddrinfo ENOTFOUND'
-    (30 per OrangeHRM run in a proxied cloud machine). Local addresses from NO_PROXY stay direct. No proxy: {}."""
+    (30 per run of an HR web app in a proxied cloud machine). Local addresses from NO_PROXY stay direct. No proxy: {}."""
     raw = os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy") or os.environ.get("HTTP_PROXY") \
         or os.environ.get("http_proxy") or ""
     if not raw:
@@ -1763,7 +1763,7 @@ ROLE_STATES = json.loads(os.environ.get("QA_ROLE_STATES") or "{}")  # role -> it
 
 # The website ended the test account's session (it logged everyone out, the session timed out, a test sent a form that
 # ends it): every later test only saw the login page, and the login page was reported as the website's failure
-# (OrangeHRM: 343 of 347 failures). Like the crawler: sign in again and open the page again. A login another browser
+# (an HR web app: 343 of 347 failures). Like the crawler: sign in again and open the page again. A login another browser
 # of this run made is used first (some websites allow one session per account); each browser signs in itself at most
 # 3 times. Still logged out: the test is inconclusive - it says nothing about the page.
 LOGIN = json.loads(os.environ.get("QA_LOGIN_FORM") or "{}")  # {"page", "at", "user", "password", "submit"}
@@ -2979,7 +2979,7 @@ def _foreign_load_error(m) -> bool:
 
 # A style / font / picture asked for over http:// on an https:// page: the browser blocks it (or loads it over https).
 # Worth fixing - the crawler reports it once for the site - but it is no JavaScript error and breaks nothing a visitor
-# does, so it is a WARNING here, never a failed test (automationexercise.com: Google Fonts over http failed every
+# does, so it is a WARNING here, never a failed test (a practice shop: Google Fonts over http failed every
 # journey and 13 checks). An insecure SCRIPT or data request stays an error: that can break the page.
 PASSIVE_MIXED = re.compile(r"Mixed Content:.*\binsecure (stylesheet|font|image|video|audio|favicon|element)\b", re.I)
 # the website complains that a tracker did not load - the sandbox stopped it (AD_RX): ours, a warning

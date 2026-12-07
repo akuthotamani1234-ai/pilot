@@ -1,0 +1,266 @@
+{
+  "about": "Phase 1 deterministic baselines (LLM_PROVIDER=none), measured on 2026-12-07 in the Linux cloud checkout (4 CPUs) with python -m tests.accuracy_benchmark --site all --ai deterministic. Hermetic: the installation's .env is ignored and items per listing is the Standard profile's 3, so CI can reproduce them. A gate may only improve: python -m tests.accuracy_benchmark --gate tests/benchmarks/baselines.json --result <new result>. None = not measured on this site / in this mode. execution_seconds is this machine's time (other hardware: --skip execution_seconds). Observed run-to-run variation: CRM false_defects 3 or 4 (one pagination false alarm hit by one or two workers).",
+  "ai_mode": "deterministic",
+  "measured": "2026-12-07",
+  "gates": {
+    "demo": {
+      "feature_recall": 1.0,
+      "features_verified": 0.833,
+      "feature_correctness": 0.958,
+      "page_recall": 1.0,
+      "state_recall": 0.667,
+      "workflow_completion": 1.0,
+      "false_defects": 1,
+      "scenario_contradictions": 0.013,
+      "script_invalid_rate": 0.0,
+      "coverage_honesty_exact": true,
+      "planted_bug_recall": 1.0,
+      "false_passes": 0,
+      "assertion_correctness": 1.0,
+      "healing_accuracy": null,
+      "execution_seconds": 257.57,
+      "ai_cost_usd": 0
+    },
+    "classic": {
+      "feature_recall": 0.95,
+      "features_verified": 1.0,
+      "feature_correctness": 0.9,
+      "page_recall": 1.0,
+      "state_recall": 1.0,
+      "workflow_completion": 1.0,
+      "false_defects": 1,
+      "scenario_contradictions": 0.01,
+      "script_invalid_rate": 0.0,
+      "coverage_honesty_exact": true,
+      "planted_bug_recall": 1.0,
+      "false_passes": 0,
+      "assertion_correctness": 1.0,
+      "healing_accuracy": null,
+      "execution_seconds": 381.11,
+      "ai_cost_usd": 0
+    },
+    "big": {
+      "feature_recall": 0.75,
+      "features_verified": 1.0,
+      "feature_correctness": 0.375,
+      "page_recall": 1.0,
+      "state_recall": 0.5,
+      "workflow_completion": 1.0,
+      "false_defects": 9,
+      "scenario_contradictions": 0.18,
+      "script_invalid_rate": 0.12,
+      "coverage_honesty_exact": true,
+      "planted_bug_recall": 1.0,
+      "false_passes": 0,
+      "assertion_correctness": 1.0,
+      "healing_accuracy": null,
+      "execution_seconds": 617.67,
+      "ai_cost_usd": 0
+    },
+    "modal": {
+      "feature_recall": 0.917,
+      "features_verified": 0.667,
+      "feature_correctness": 0.583,
+      "page_recall": 1.0,
+      "state_recall": 1.0,
+      "workflow_completion": 0.333,
+      "false_defects": 2,
+      "scenario_contradictions": 0.08,
+      "script_invalid_rate": 0.08,
+      "coverage_honesty_exact": true,
+      "planted_bug_recall": 0.0,
+      "false_passes": 3,
+      "assertion_correctness": 0.0,
+      "healing_accuracy": null,
+      "execution_seconds": 93.76,
+      "ai_cost_usd": 0
+    },
+    "admin": {
+      "feature_recall": 0.96,
+      "features_verified": 0.96,
+      "feature_correctness": 1.0,
+      "page_recall": 1.0,
+      "state_recall": 1.0,
+      "workflow_completion": 1.0,
+      "false_defects": 0,
+      "scenario_contradictions": 0.0,
+      "script_invalid_rate": 0.0,
+      "coverage_honesty_exact": true,
+      "planted_bug_recall": 1.0,
+      "false_passes": 0,
+      "assertion_correctness": 1.0,
+      "healing_accuracy": null,
+      "execution_seconds": 138.46,
+      "ai_cost_usd": 0
+    },
+    "travel": {
+      "feature_recall": 1.0,
+      "features_verified": 1.0,
+      "feature_correctness": 1.0,
+      "page_recall": 1.0,
+      "state_recall": 1.0,
+      "workflow_completion": 1.0,
+      "false_defects": 0,
+      "scenario_contradictions": 0.0,
+      "script_invalid_rate": 0.0,
+      "coverage_honesty_exact": true,
+      "planted_bug_recall": 1.0,
+      "false_passes": 0,
+      "assertion_correctness": 1.0,
+      "healing_accuracy": null,
+      "execution_seconds": 128.15,
+      "ai_cost_usd": 0
+    },
+    "crm": {
+      "feature_recall": 1.0,
+      "features_verified": 0.727,
+      "feature_correctness": 0.364,
+      "page_recall": 1.0,
+      "state_recall": 1.0,
+      "workflow_completion": 0.667,
+      "false_defects": 4,
+      "scenario_contradictions": 0.114,
+      "script_invalid_rate": 0.0,
+      "coverage_honesty_exact": true,
+      "planted_bug_recall": 0.0,
+      "false_passes": 4,
+      "assertion_correctness": 0.0,
+      "healing_accuracy": null,
+      "execution_seconds": 105.37,
+      "ai_cost_usd": 0
+    }
+  },
+  "detail": {
+    "demo": {
+      "clean_false_alarms": [
+        "TC-1A523F6D 'Search' changes the list (Shop)"
+      ],
+      "bugs": {
+        "planted": 6,
+        "caught": [
+          "cart_total",
+          "dead_button",
+          "qty_below_min",
+          "search_wrong_hit",
+          "sort_price",
+          "wishlist_error"
+        ],
+        "false_pass": [],
+        "not_tested": []
+      }
+    },
+    "classic": {
+      "clean_false_alarms": [
+        "TC-ABF5A9DF 'Per page:' changes the list (Special Offers)"
+      ],
+      "bugs": {
+        "planted": 3,
+        "caught": [
+          "cart_total",
+          "search_wrong_hit",
+          "sort_price"
+        ],
+        "false_pass": [],
+        "not_tested": []
+      }
+    },
+    "big": {
+      "clean_false_alarms": [
+        "TC-671F1F5E Shop on 'Golden Oak Bowl': search 'Rustic' \u2192 add to cart \u2192 open the cart \u2192 'Rustic' is in the cart",
+        "TC-45EA8FD1 Shop on 'Golden Oak Curtain': search 'Rustic' \u2192 add to cart \u2192 open the cart \u2192 'Rustic' is in the cart",
+        "TC-0AF5D32E Shop on 'Golden Oak Mirror': search 'Rustic' \u2192 add to cart \u2192 open the cart \u2192 'Rustic' is in the cart",
+        "TC-DF12CFF7 Quantity: a valid quantity reaches the cart, an invalid one does not (Golden Oak Bowl)",
+        "TC-233A6213 The next page of /category/baskets shows other items",
+        "TC-630BC543 The next page of /category/blankets shows other items",
+        "TC-98660290 The next page of /category/bowls shows other items",
+        "TC-90DF8C09 Checkout and order journey: product -> cart (quantity, totals) -> checkout (shipping, address, summary) -> stop at the order button (placing a test order is not authorized for this run)",
+        "TC-B8E9EC46 Guest checkout: a visitor (not signed in) checks out - up to the order button (placing a test order is not authorized)"
+      ],
+      "bugs": {
+        "planted": 3,
+        "caught": [
+          "S1",
+          "S2",
+          "S3"
+        ],
+        "false_pass": [],
+        "not_tested": []
+      }
+    },
+    "modal": {
+      "clean_false_alarms": [
+        "TC-0277170F Login with a wrong password is rejected (home cart)",
+        "TC-2415BE50 Login with the test account works (home cart)"
+      ],
+      "bugs": {
+        "planted": 6,
+        "caught": [],
+        "false_pass": [
+          "M1",
+          "M5",
+          "M6"
+        ],
+        "not_tested": [
+          "M2",
+          "M3",
+          "M4"
+        ]
+      }
+    },
+    "admin": {
+      "clean_false_alarms": [],
+      "bugs": {
+        "planted": 7,
+        "caught": [
+          "B1",
+          "B2",
+          "B3",
+          "B4",
+          "B5",
+          "B6",
+          "B7"
+        ],
+        "false_pass": [],
+        "not_tested": []
+      }
+    },
+    "travel": {
+      "clean_false_alarms": [],
+      "bugs": {
+        "planted": 6,
+        "caught": [
+          "T1",
+          "T2",
+          "T3",
+          "T4",
+          "T5",
+          "T6"
+        ],
+        "false_pass": [],
+        "not_tested": []
+      }
+    },
+    "crm": {
+      "clean_false_alarms": [
+        "TC-A4D19BCA Searching the table shows only the rows that match (contacts)",
+        "TC-5306A936 Create -> find -> keep a record (/contacts)",
+        "TC-C090E62C Create -> find -> keep a record (/contacts)",
+        "TC-159BDA84 Form 'Save contact (/contacts/new)': wrong values in 'Phone' are refused"
+      ],
+      "bugs": {
+        "planted": 6,
+        "caught": [],
+        "false_pass": [
+          "C1",
+          "C2",
+          "C3",
+          "C5"
+        ],
+        "not_tested": [
+          "C4",
+          "C6"
+        ]
+      }
+    }
+  }
+}

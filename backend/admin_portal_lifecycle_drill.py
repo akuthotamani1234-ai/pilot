@@ -11,7 +11,7 @@ import time
 import urllib.parse
 from pathlib import Path
 
-from .data_lifecycle import Lifecycle, admin_portal_delete, save_lifecycle, to_state
+from .data_lifecycle import Lifecycle, save_lifecycle, to_state
 
 ROOT = Path(__file__).resolve().parent.parent
 EVIDENCE = ROOT / "docs" / "ops-evidence" / "admin_portal_lifecycle_drill.json"
@@ -80,6 +80,7 @@ def run_admin_portal_lifecycle_drill(*, ops_dir: Path | None = None) -> dict:
             "remote_id": user_id,
             "source": "admin_portal",
         }]
+        from tests.lifecycle_adapters import admin_portal_delete  # (R0-d: fixture adapters live with the fixtures)
         adapter = admin_portal_delete(portal.url)
         cleanup = life.cleanup_confirmed(1, remote_delete=adapter)
         save_lifecycle(run_dir, life)

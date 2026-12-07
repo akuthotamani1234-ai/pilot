@@ -24,6 +24,7 @@ from .oidc_auth_code_grant import (
     login_nonce_claim,
     redirect_uri_registered,
 )
+from .safe_url import safe_urlopen
 
 ROOT = Path(__file__).resolve().parent.parent
 EVIDENCE = ROOT / "docs" / "ops-evidence" / "loopback_auth_code_sso_drill.json"
@@ -234,7 +235,7 @@ def run_loopback_auth_code_sso_drill(*, ops_dir: Path | None = None) -> dict:
     steps: list[dict] = []
     try:
         # 1) discovery (loopback issuer only)
-        with urllib.request.urlopen(  # noqa: S310
+        with safe_urlopen(
             f"{issuer}/.well-known/openid-configuration", timeout=5
         ) as resp:
             disc = json.loads(resp.read().decode())
@@ -299,7 +300,7 @@ def run_loopback_auth_code_sso_drill(*, ops_dir: Path | None = None) -> dict:
             method="POST",
         )
         try:
-            urllib.request.urlopen(bad_req, timeout=5)  # noqa: S310
+            safe_urlopen(bad_req, timeout=5)
             steps.append({"step": "reject_redirect_mismatch", "ok": False})
         except urllib.error.HTTPError as exc:
             steps.append({
@@ -327,7 +328,7 @@ def run_loopback_auth_code_sso_drill(*, ops_dir: Path | None = None) -> dict:
             method="POST",
         )
         try:
-            urllib.request.urlopen(client_req, timeout=5)  # noqa: S310
+            safe_urlopen(client_req, timeout=5)
             steps.append({"step": "reject_client_mismatch", "ok": False})
         except urllib.error.HTTPError as exc:
             steps.append({
@@ -349,7 +350,7 @@ def run_loopback_auth_code_sso_drill(*, ops_dir: Path | None = None) -> dict:
             headers={"Content-Type": "application/x-www-form-urlencoded"},
             method="POST",
         )
-        with urllib.request.urlopen(token_req, timeout=5) as resp:  # noqa: S310
+        with safe_urlopen(token_req, timeout=5) as resp:
             token_body = json.loads(resp.read().decode())
         access = token_body.get("access_token") or ""
         steps.append({"step": "token", "ok": bool(access)})

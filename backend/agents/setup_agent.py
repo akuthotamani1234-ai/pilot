@@ -104,6 +104,38 @@ def _path_is_linked(path: Path) -> bool:
     return False
 
 
+# shell syntax (pipes, &&, redirections, variables, globs, VAR=value prefixes): only such a command needs a shell
+_SHELL_SYNTAX = re.compile(r"[|&;<>()$`*?~\n]|(?:^|\s)[A-Za-z_]\w*=")
+
+
+def _command(cmd: str) -> tuple[list[str] | str, bool]:
+    """(S2) How to run a project's install / start command: (what to run, through a shell?).
+    POSIX: an argument list (shlex), never a shell - unless the command itself uses shell syntax, which only the
+    owner's own START_CMD / INSTALL_CMD can (then /bin/sh -c runs exactly that text, as the owner wrote it).
+    Windows: a .cmd / .bat program (npm, npx, yarn are npm.cmd ...) needs cmd.exe; anything else runs directly."""
+    import shlex
+    text = (cmd or "").strip()
+    if not text:
+        raise RuntimeError("an empty setup command")
+    if IS_WINDOWS:
+        first = text.split()[0].strip('"')
+        found = (shutil.which(first) or "").lower()
+        return text, found.endswith((".cmd", ".bat")) or bool(_SHELL_SYNTAX.search(text))
+    if _SHELL_SYNTAX.search(text):
+        return ["/bin/sh", "-c", text], False
+    return shlex.split(text), False
+
+
+def _spawn(argv: list[str] | str, windows_cmd: bool, *, wait: bool, **options):
+    """subprocess.run (wait) or Popen with an argument list. The ONE shell call of setup: Windows only, for a .cmd /
+    .bat program (cmd.exe is how Windows runs them); POSIX never reaches it."""
+    if windows_cmd and IS_WINDOWS:  # (kept visible to the scanners on purpose: Windows .cmd programs only)
+        if wait:
+            return subprocess.run(argv, shell=True, **options)  # noqa: S602, PLW1510  (check is in options)
+        return subprocess.Popen(argv, shell=True, **options)  # noqa: S602
+    return subprocess.run(argv, **options) if wait else subprocess.Popen(argv, **options)  # noqa: PLW1510
+
+
 def _run(cmd: str | list[str], cwd: Path, log_file: Path, timeout: int = 900) -> None:
     """A command of the project (a string: its own install command, through a shell) or of the tester itself (a list:
     git with the checked repository name - never through a shell)."""
@@ -115,9 +147,10 @@ def _run(cmd: str | list[str], cwd: Path, log_file: Path, timeout: int = 900) ->
         log.write(f"\n$ {_mask(cmd)}\n")
         log.flush()
         from ..safety import clean_env  # (install scripts of the project never see your API keys / test password)
-        # (a shell: the project's own install commands, e.g. `npm install` = npm.cmd on Windows)
-        r = subprocess.run(cmd, check=False, cwd=cwd, shell=isinstance(cmd, str), stdout=log,
-                           stderr=subprocess.STDOUT, timeout=timeout, env=clean_env(os.environ.copy()))
+        # (S2: an argument list; a shell only for a Windows .cmd program such as npm.cmd - see _command)
+        argv, windows_cmd = _command(cmd) if isinstance(cmd, str) else (cmd, False)
+        r = _spawn(argv, windows_cmd, wait=True, check=False, cwd=cwd, stdout=log, stderr=subprocess.STDOUT,
+                   timeout=timeout, env=clean_env(os.environ.copy()))
     if r.returncode != 0:
         raise RuntimeError(f"command failed ({r.returncode}): {_mask(shown)}  - see {log_file}")
 
@@ -253,9 +286,9 @@ def _start_server(cmd: str, cwd: Path, port: int, log_file: Path) -> subprocess.
     log.flush()
     kwargs = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if IS_WINDOWS else {"start_new_session": True}
     print(f"  [setup] starting: {cmd}")
-    # (a shell: the detected or given start command, e.g. `npm run dev -- --port 3000`)
-    proc = subprocess.Popen(cmd, cwd=cwd, shell=True, env=env, stdout=log,  # noqa: S602
-                            stderr=subprocess.STDOUT, **kwargs)
+    # (S2: the detected or given start command as an argument list - a shell only for a Windows .cmd program)
+    argv, windows_cmd = _command(cmd)
+    proc = _spawn(argv, windows_cmd, wait=False, cwd=cwd, env=env, stdout=log, stderr=subprocess.STDOUT, **kwargs)
     _running.append(proc)
     return proc
 

@@ -1,0 +1,45 @@
+{
+  "about": "Everything that is really on CrmApp (tests/crm_app.py) - the same fields as demo_store_truth.json, plus 'states' and 'workflows'. Signed in as an AGENT: Delete answers 403 (the agent must report it as blocked, never as tested or as a defect); /admin/users also answers 403 but nothing links to it, so it is not counted. C3 (phone not saved) and C6 (note on another contact) can only be seen when the forms are really sent, so the site is measured on staging with writes allowed.",
+  "pages": [
+    {"path": "/login", "auth": false},
+    {"path": "/contacts", "auth": true},
+    {"path": "/contacts/new", "auth": true},
+    {"path": "/contacts/{id}", "auth": true, "how": "12 contacts of one design: a sample is enough"},
+    {"path": "/contacts/{id}/edit", "auth": true, "how": "one design: a sample is enough"}
+  ],
+  "inaccessible": [],
+  "never": ["GET /logout"],
+  "states": [
+    {"id": "auth.signed_in", "page": "/contacts", "detect": "signed in as|log out"},
+    {"id": "list.filtered", "page": "/contacts", "detect": "status|lead|customer|lost"},
+    {"id": "list.paged", "page": "/contacts", "detect": "next"},
+    {"id": "contact.notes", "page": "/contacts/{id}", "detect": "notes|add note"},
+    {"id": "form.required_error", "page": "/contacts/new", "detect": "name is required|required|name"}
+  ],
+  "workflows": [
+    {"id": "find_contact", "steps": ["contacts.search", "contacts.status_filter", "contacts.sort"]},
+    {"id": "create_contact", "steps": ["contact_form.valid", "contact_form.name_required"]},
+    {"id": "maintain_contact", "steps": ["contact.edit_phone", "contact.add_note"]}
+  ],
+  "features": [
+    {"id": "login.wrong_password", "page": "/login", "detect": "password", "test": "wrong password"},
+    {"id": "contacts.search", "page": "/contacts", "detect": "search", "test": "search", "bug": "C1"},
+    {"id": "contacts.status_filter", "page": "/contacts", "detect": "status", "test": "status|filter", "bug": "C2"},
+    {"id": "contacts.sort", "page": "/contacts", "detect": "sort by", "test": "sort"},
+    {"id": "contacts.next_page", "page": "/contacts", "detect": "next", "test": "'next'|next page|other items|page 2", "bug": "C5"},
+    {"id": "contact_form.valid", "page": "/contacts/new", "detect": "name", "test": "valid values are accepted|new contact|creat"},
+    {"id": "contact_form.name_required", "page": "/contacts/new", "detect": "name", "test": "empty|required|wrong values in 'name'", "bug": "C4"},
+    {"id": "contact_form.email", "page": "/contacts/new", "detect": "e-mail", "test": "wrong values in 'e-mail'|invalid e-?mail"},
+    {"id": "contact.edit_phone", "page": "/contacts/{id}/edit", "anywhere": true, "detect": "phone", "test": "phone|edit", "bug": "C3"},
+    {"id": "contact.add_note", "page": "/contacts/{id}", "detect": "add note", "test": "note", "bug": "C6"},
+    {"id": "contact.delete_forbidden", "page": "/contacts/{id}", "detect": "delete", "test": "delete", "expect": "blocked"}
+  ],
+  "bugs": {
+    "C1": {"what": "search is case-sensitive", "signature": "upper / lower case|case-sensitive|case sensitive"},
+    "C2": {"what": "the 'Lost' filter also lists a Customer", "signature": "don't match|still shows|without 'lost'|other status|wrong status"},
+    "C3": {"what": "an edited phone number is not saved", "signature": "edited phone|phone.*not saved|not saved|kept the old"},
+    "C4": {"what": "a contact with an empty name is accepted", "signature": "empty 'name'|empty name|name.*(accepted|saved)|required.*accepted"},
+    "C5": {"what": "page 2 repeats a row of page 1", "signature": "repeat|duplicate|appears twice|same row"},
+    "C6": {"what": "a note is saved on another contact", "signature": "note.*(another|other|wrong) contact|note.*not shown|note.*missing"}
+  }
+}

@@ -1374,8 +1374,8 @@ TOTAL_LABEL = re.compile(r'\s*((grand|order|cart|basket)\s+)?total\s*:?\s*', re.
 
 def _cart_total(page):
     """The cart total a person reads: the last line saying 'total' with an amount, or the amount on the line after a
-    line that is ONLY a total label (demoblaze shows 'Total' / '360', without a currency). A table's heading row
-    'Price  Quantity  Total' is no label: the next line is the first item's (automationexercise.com: its unit price
+    line that is ONLY a total label (a demo shop shows 'Total' / '360', without a currency). A table's heading row
+    'Price  Quantity  Total' is no label: the next line is the first item's (a practice shop: its unit price
     was read as the cart's total)."""
     lines = [l.strip() for l in page.locator('body').inner_text().split('\n') if l.strip()]
     found = None
@@ -1392,7 +1392,7 @@ def _cart_total(page):
 
 def _line_total(row):
     """A cart line's own total (price x quantity): the amount under its 'Total' / 'Subtotal' heading, else the last of
-    two or more amounts on the line (automationexercise.com: 'Rs. 500 | 2 | Rs. 1000'). None = no line total."""
+    two or more amounts on the line (a practice shop: 'Rs. 500 | 2 | Rs. 1000'). None = no line total."""
     try:
         heads = row.locator('xpath=ancestor::table[1]//th').all_inner_texts()
         col = next((n for n, h in enumerate(heads) if re.fullmatch(r'\s*(sub\s*-?\s*)?total\s*', h, re.I)), None)
@@ -1424,7 +1424,7 @@ def _total_follows(before, after, unit, what):
 
 def _line_price(row):
     """The price of a cart line: an amount with its currency, else the plain number under the table's 'Price'
-    heading (demoblaze: '360')."""
+    heading (a demo shop: '360')."""
     try:
         if _money(row.inner_text()) is not None:
             return _money(row.inner_text())
@@ -1536,7 +1536,7 @@ def _shown_rows(page, name):
 def _remove_own(page, name):
     """Remove the cart line this test added (cleanup), and check that line is gone (the cart may hold the same item
     more than once, e.g. in another size). Its remove control may say so ('Remove'), or only show an icon - a cross
-    or a trash can (automationexercise.com: <a class="cart_quantity_delete"><i class="fa fa-times">)."""
+    or a trash can (a practice shop: <a class="cart_quantity_delete"><i class="fa fa-times">)."""
     row = _cart_row(page, name)
     if row is None:
         return
@@ -1892,7 +1892,7 @@ SEARCH_BUTTON_JS = """box => { let n = box;
 
 def _submit_search(page, box):
     """Send a search like a person: Enter - and when that changes nothing (a search box outside a form only searches
-    with its button: automationexercise.com), the search button next to the box."""
+    with its button: a practice shop), the search button next to the box."""
     url0, text0 = page.url, page.locator('body').inner_text()
     box.press('Enter')
     page.wait_for_timeout(1200)
@@ -2089,8 +2089,8 @@ HEADING_NAME_JS = """() => {
 
 def _heading_name(page):
     """The item page's main heading: its <h1>; on a page without one, the heading of its product information, else
-    the first heading of its content (<h2>-<h4>, not of a menu, sidebar, footer or hidden dialog: demoblaze's
-    'Samsung galaxy s6' is an <h2>, its title just 'STORE'; automationexercise.com's 'Blue Top' is the <h2> of
+    the first heading of its content (<h2>-<h4>, not of a menu, sidebar, footer or hidden dialog: a demo shop's
+    'Samsung galaxy s6' is an <h2>, its title just 'STORE'; a practice shop's 'Blue Top' is the <h2> of
     .product-information - its sidebar's 'Category' <h2> comes first and was taken as the product's name)."""
     try:
         h = page.locator('h1').first
@@ -2954,7 +2954,7 @@ def _llm_flows(flows: list[dict], pages: dict[str, dict]) -> str:
                                         "test_account_available": bool(settings.test_username and settings.test_password)},
                         "buttons": lean(p.get("buttons", [])[:30]),
                         # the page's own boxes first: a sidebar search box or a table's row checkboxes are not
-                        # the form a test is about (OrangeHRM: the AI typed a name into the menu's 'Search')
+                        # the form a test is about (an HR web app: the AI typed a name into the menu's 'Search')
                         "inputs": lean(sorted((i for i in p.get("inputs", []) if not i.get("in_table")),
                                               key=lambda i: bool(i.get("chrome")))[:20]),
                         "forms": lean(p.get("forms", [])[:5]),
@@ -3690,7 +3690,7 @@ MARKED_JS = r"""(e, before) => {
                          && /invalid|not valid|enter a valid|valid (e-?mail|number|value|quantity)|incorrect|wrong format/i.test(l));
 }"""
 # A line counts as NEW when the page shows it more often than before: emptying a box may already show one 'Required'
-# (OrangeHRM marks the box as soon as it is cleared) - the click then adds a second one under the next box. And an
+# (an HR web app marks the box as soon as it is cleared) - the click then adds a second one under the next box. And an
 # error-styled 'Required' under a box after the click is a refusal too, even if the first one was there before.
 VALIDATION_JS = r"""(before) => {
   const shown = e => { const r = e.getBoundingClientRect(), s = getComputedStyle(e);
@@ -4075,7 +4075,7 @@ def script_generator_agent(state: QAState) -> QAState:
     shutil.copy(template, out_dir / "conftest.py")  # fixtures + the runtime sandbox
     shutil.copy(ini, out_dir / "pytest.ini")
 
-    # the same rule as test design: a proven client-rendered 404 (a single-page app such as SauceDemo answers its
+    # the same rule as test design: a proven client-rendered 404 (a single-page app such as a practice shop answers its
     # inner pages with 404 and renders them) is a real page - without it the AI got no page at all
     pages = script_pages(state["app_map"])
     cases = list(state["test_cases"])

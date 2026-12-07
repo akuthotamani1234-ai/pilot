@@ -2,7 +2,7 @@
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from backend.data_lifecycle import admin_portal_delete, demo_store_cart_delete
+from tests.lifecycle_adapters import admin_portal_delete, demo_store_cart_delete
 
 
 def _serve(handler):

@@ -2153,7 +2153,8 @@
       const e = r.effective, cut = r.limits.filter((x) => x.requested !== x.effective);
       box.textContent = Object.keys(e).length ? `This run's limits: ${e.max_pages ? "up to " + e.max_pages + " pages" : "pages until exhausted"}` +
         `${e.max_test_cases ? ", " + e.max_test_cases + " test cases" : ""}${e.run_time_limit_min ? ", " + e.run_time_limit_min + " min" : ""}` +
-        `${e.llm_budget_usd ? ", AI budget $" + e.llm_budget_usd : ""}${e.continuation_rounds ? ", " + e.continuation_rounds + " coverage-continuation round(s)" : ""}.` +
+        `${e.llm_budget_usd ? ", AI budget $" + e.llm_budget_usd : ""}${e.continuation_rounds ? ", " + e.continuation_rounds + " coverage-continuation round(s)" : ""}` +
+        `${e.product_sample === undefined ? "" : e.product_sample ? ", " + e.product_sample + " items opened per listing (the rest are listed as left by sampling)" : ", every listed item opened"}.` +
         (cut.length ? " Limited: " + cut.map((x) => `${x.key.replace(/_/g, " ")} ${x.requested} → ${x.effective} (${x.why})`).join("; ") + "." : "")
         : "This profile's limits apply to website runs; this application type uses its own engine's limits.";
     } catch (err) { if (seq === profileSeq) box.textContent = err.message; }

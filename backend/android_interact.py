@@ -97,7 +97,7 @@ def flow_secrets(environment: dict, saved: dict | None = None) -> dict:
 def label(element: dict) -> str:
     resource = (element.get("resource_id") or "").rsplit("/", 1)[-1]
     # Each part once: a web box's label arrives as both accessibility_id and hint, and "Message: message-text Message:"
-    # would read as "text message" (an SMS, never used) - demoblaze's contact box, run android_20261110_113902_88059d.
+    # would read as "text message" (an SMS, never used) - a demo shop's contact box, run android_20261110_113902_88059d.
     parts = dict.fromkeys(x for x in (element.get("text"), element.get("accessibility_id"), resource, element.get("hint")) if x)
     return re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", " ".join(parts)).replace("_", " ").strip()
 

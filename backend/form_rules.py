@@ -19,7 +19,7 @@ question in the review ("The site accepted a return date before the departure da
 answer makes it a product defect (or removes it) for the next run. Detection is by words (English first), types and
 choices; the AI may only SUGGEST pairs (ask_structured -> FieldRule, field ids that must exist) - these rules decide
 which tests are made. Without sending data (test / production) a pair test uses the write guard for every form but a
-GET form: a form without a method sends with script (OrangeHRM's 'Change Password' was sent for real once). A GET
+GET form: a form without a method sends with script (an HR app's 'Change Password' was sent for real once). A GET
 search form is sent normally (it only reads).
 """
 import re

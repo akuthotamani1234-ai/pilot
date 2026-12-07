@@ -14,6 +14,8 @@ import urllib.error
 import urllib.request
 from urllib.parse import urlparse
 
+from .safe_url import safe_urlopen
+
 
 def _b64url_json(segment: str) -> dict:
     pad = "=" * (-len(segment) % 4)
@@ -82,7 +84,7 @@ def _fetch_jwks(issuer: str) -> dict:
     discovery = issuer.rstrip("/") + "/.well-known/openid-configuration"
     req = urllib.request.Request(discovery, method="GET")  # noqa: S310
     try:
-        with urllib.request.urlopen(req, timeout=5) as resp:  # noqa: S310
+        with safe_urlopen(req, timeout=5) as resp:
             meta = json.loads(resp.read().decode("utf-8"))
         jwks_uri = str(meta.get("jwks_uri") or "")
     except Exception:
@@ -90,7 +92,7 @@ def _fetch_jwks(issuer: str) -> dict:
     if urlparse(jwks_uri).scheme not in {"http", "https"}:
         raise ValueError("jwks_uri must be http(s)")
     req = urllib.request.Request(jwks_uri, method="GET")  # noqa: S310
-    with urllib.request.urlopen(req, timeout=5) as resp:  # noqa: S310
+    with safe_urlopen(req, timeout=5) as resp:
         return json.loads(resp.read().decode("utf-8"))
 
 

@@ -372,7 +372,7 @@ class SiteSession(Session):
         out, keys = [], set()
         for element in screen.get("elements", []):
             # A control that opens a dialog ("Log in", "Sign up") is a menu entry even when the page reader also
-            # called it a toggle (demoblaze, run android_20261110_113902_88059d): its dialog holds a form to fill.
+            # called it a toggle (a demo shop, run android_20261110_113902_88059d): its dialog holds a form to fill.
             if not (usable(element) and element.get("toggle") and not element.get("opens_dialog")
                     and element.get("region") in MENU_REGIONS):
                 continue

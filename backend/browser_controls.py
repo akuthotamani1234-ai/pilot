@@ -22,7 +22,7 @@ _PAY_URL = re.compile(
     r"(?:^|[^a-z0-9])(?:check-?out|purchase|buy(?:-now)?|payments?|pay)(?=$|[^a-z0-9])",
     re.I,
 )
-# Admin screens and an OpenCart cart route (index.php?rt=checkout/cart) are not the payment.
+# Admin screens and a one-script shop's cart route (index.php?rt=checkout/cart) are not the payment.
 _PAY_NOT_CHECKOUT = re.compile(
     r"pay[-_]grades?|payment[-_]methods?|pay[-_]periods?|pay[-_]scales?|checkout[/_.-](?:cart|basket|bag)",
     re.I,

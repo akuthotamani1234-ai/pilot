@@ -10,11 +10,11 @@ from __future__ import annotations
 import json
 import subprocess
 import time
-import urllib.request
 from pathlib import Path
 
 from .android import android_environment, close_session, create_session, launchable_activity
 from .device_matrix import evaluate_matrix
+from .safe_url import safe_urlopen
 
 ROOT = Path(__file__).resolve().parent.parent
 EVIDENCE = ROOT / "docs" / "ops-evidence" / "android_appium_product_matrix_drill.json"
@@ -41,7 +41,7 @@ def _ensure_apidemos(adb: str, device_id: str) -> dict:
     try:
         APIDEMOS_APK.parent.mkdir(parents=True, exist_ok=True)
         if not APIDEMOS_APK.is_file() or APIDEMOS_APK.stat().st_size < 10_000:
-            with urllib.request.urlopen(APIDEMOS_URL, timeout=60) as resp:  # noqa: S310
+            with safe_urlopen(APIDEMOS_URL, timeout=60) as resp:
                 APIDEMOS_APK.write_bytes(resp.read())
         result["apk_bytes"] = APIDEMOS_APK.stat().st_size
         proc = subprocess.run(
@@ -63,7 +63,7 @@ def _ensure_apidemos(adb: str, device_id: str) -> dict:
 
 def _appium_ready(url: str) -> bool:
     try:
-        with urllib.request.urlopen(url.rstrip("/") + "/status", timeout=5) as resp:  # noqa: S310
+        with safe_urlopen(url.rstrip("/") + "/status", timeout=5) as resp:
             payload = json.loads(resp.read().decode("utf-8", errors="replace"))
         return bool((payload.get("value") or {}).get("ready"))
     except (OSError, ValueError, TypeError):

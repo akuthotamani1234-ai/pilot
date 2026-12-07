@@ -1,5 +1,28 @@
 # Qpilot — Project Status
 
+## Intelligence roadmap Phase 1: accuracy and reporting foundation • 7 December 2026
+
+**Where it ran.** Branch `dev/demoblaze-rca` (from `db9508c`), the Linux cloud checkout, local fixtures, no AI
+(`LLM_PROVIDER=none`), no internet sites, no paid call. **Windows was not run** (checklist: the audit, Part G step 3).
+`final` is unchanged at `1912223`; nothing was merged or deployed. Phases 2 to 6 are not started. Detail, before / after
+behaviour and deviations: [docs/architecture/QPILOT_INTELLIGENCE_AUDIT.md](docs/architecture/QPILOT_INTELLIGENCE_AUDIT.md),
+Part I.
+
+| Item | What it does now |
+|---|---|
+| R0-a | Items opened per listing (`SWARM_SAMPLE`) is a profile key: previewed in the Studio, editable in Custom, sent with the run, recorded in the effective configuration |
+| R0-b | Coverage counts what sampling left out ("35 / 68 pages, +33 left by sampling"); every page is in exactly one bucket; a "Limits of this run" block in every report |
+| R0-c / H7 / B-fx | Accuracy benchmark over 7 sites (2 new: a single-page modal shop and a CRM app), deterministic / recorded / approved-live modes, per-gate regression check, nightly CI job; baselines in `tests/benchmarks/baselines.json` |
+| R0-d | Remote cleanup is chosen only by explicit configuration, never by recognising a site's address |
+| R1-g | No fixture or practice-site name in engine code (guard test) |
+| H9 | `scripts/tia.py`: the tests a change can affect; comment / docstring edits select nothing; 21.9% of the suite on average over the last 20 commits, no known failure missed |
+| S1 / S2 | One http/https-only URL helper; tenancy SQL through `psql` variables; setup commands as argument lists (shell only for Windows `.cmd`). Bandit 29 -> 9 (all classified) |
+
+**Measured baselines (deterministic).** Planted bugs caught: demo 6/6, classic 3/3, big 3/3, admin 7/7, travel 6/6,
+**modal 0/6, CRM 0/6**. False defects on the clean site: demo 1 (KB-1), classic 1, **big 9**, modal 2, admin 0,
+travel 0, CRM 4. Measured hermetically (the installation's `.env` is ignored), so CI can reproduce them. The weak sites are the new single-page and CRM shapes and the 2,000-product store; their causes are
+listed in the audit, Part I1. KB-1 and KB-2 are unchanged (Phases 2 and 3).
+
 ## Completion items C1–C12 • 6 December 2026
 
 **Where it ran.** The same Linux cloud checkout of `dev/scalable-execution`, 4 CPUs, local fixtures, no AI (rules only or
