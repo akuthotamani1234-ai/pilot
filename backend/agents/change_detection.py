@@ -21,6 +21,7 @@ from urllib.parse import urlparse
 from ..config import settings
 from ..incremental_map import plan_pages
 from ..page_status import page_testable
+from ..safety import is_link
 from ..state import QAState
 
 
@@ -73,7 +74,7 @@ def _reuse_path_is_linked(root: Path, path: Path) -> bool:
     cursor = Path(root)
     for part in rel.parts:
         cursor = cursor / part
-        if cursor.is_symlink():
+        if is_link(cursor):
             return True
     return False
 
@@ -87,7 +88,7 @@ def run_path_is_linked(run_dir: Path, *parts: str) -> bool:
     for part in parts:
         if not part or part in {".", ".."} or "/" in part or "\\" in part:
             return True
-        if (run_dir / part).is_symlink():
+        if is_link(run_dir / part):
             return True
     return False
 
@@ -108,7 +109,7 @@ def relative_path_is_linked(root: Path, rel: str | Path) -> bool:
         if not part or part in {".", ".."} or "/" in part or "\\" in part:
             return True
         cursor = cursor / part
-        if cursor.is_symlink():
+        if is_link(cursor):
             return True
     return False
 
@@ -154,7 +155,7 @@ def saved_tests(site_key: str, from_run: str | None = None) -> dict | None:
             if get_run_tenant(name) != tenant:
                 return None
         run_dir = root / name
-        if run_dir.is_symlink() or _reuse_path_is_linked(root, run_dir):
+        if is_link(run_dir) or _reuse_path_is_linked(root, run_dir):
             return None
         if run_dir.is_dir():
             tests_dir = run_dir / "generated_tests"
@@ -187,16 +188,16 @@ def saved_tests(site_key: str, from_run: str | None = None) -> dict | None:
     tests_dir = b / "tests"
     cases_path = b / "test_cases.json"
     meta_path = b / "meta.json"
-    if (baseline_is_linked(b) or folder_is_linked(tests_dir) or cases_path.is_symlink()
+    if (baseline_is_linked(b) or folder_is_linked(tests_dir) or is_link(cases_path)
             or folder_is_linked(cases_path.parent)):
         return None
     files = sorted(
-        f for f in tests_dir.glob("*.py") if not f.is_symlink()
+        f for f in tests_dir.glob("*.py") if not is_link(f)
     ) if tests_dir.is_dir() else []
     if not files or not cases_path.is_file():
         return None
     meta = {}
-    if meta_path.is_file() and not meta_path.is_symlink():
+    if meta_path.is_file() and not is_link(meta_path):
         meta = json.loads(meta_path.read_text(encoding="utf-8"))
     return {"files": files, "cases": json.loads(cases_path.read_text(encoding="utf-8")), "meta": meta}
 
@@ -268,7 +269,7 @@ def change_detection_agent(state: QAState) -> QAState:
     from ..finalization import folder_is_linked
     run_dir = Path(state["run_dir"])
     out = run_dir / "changes.json"
-    if folder_is_linked(run_dir) or out.is_symlink():
+    if folder_is_linked(run_dir) or is_link(out):
         msg = (msg + " The changes file is a link, so it was not written.").strip()
     else:
         out.write_text(json.dumps(changes, indent=2), encoding="utf-8")
@@ -288,15 +289,15 @@ def save_baseline_agent(state: QAState) -> QAState:
     if folder_is_linked(run_dir) or any(baseline_is_linked(path) for path in (bdir, *writes)):
         return {"log": state.get("log", []) + ["Baseline: not updated (the folder is a link)."]}
     tests_dir = bdir / "tests"
-    if tests_dir.is_dir() and not tests_dir.is_symlink():
+    if tests_dir.is_dir() and not is_link(tests_dir):
         for f in list(tests_dir.glob("*.py")):
-            if f.is_symlink() or not baseline_is_linked(f):
+            if is_link(f) or not baseline_is_linked(f):
                 f.unlink()
     tests_dir.mkdir(parents=True, exist_ok=True)
 
     generated = run_dir / "generated_tests"
-    scripts = [] if generated.is_symlink() or not generated.is_dir() else [
-        f for f in generated.glob("*.py") if f.name != "conftest.py" and not f.is_symlink()]
+    scripts = [] if is_link(generated) or not generated.is_dir() else [
+        f for f in generated.glob("*.py") if f.name != "conftest.py" and not is_link(f)]
     for f in scripts:  # test files + the steps_*.py they import; a link is not copied
         (tests_dir / f.name).write_text(f.read_text(encoding="utf-8"), encoding="utf-8")
     (bdir / "app_map.json").write_text(json.dumps(state["app_map"], indent=2), encoding="utf-8")

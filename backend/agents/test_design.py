@@ -32,6 +32,7 @@ from ..llm import LLMError, ask_structured, design_batch, llm_enabled, load_prom
 from ..navigation import opener_path
 from ..observe import READING_SUBMIT  # (a search / filter form's button: it only reads)
 from ..page_status import page_testable
+from ..safety import is_link
 from ..state import QAState
 from ..swarm import is_payment_url, stored_control_opens_payment
 from ..testdata import field_kind, values as fitting_values
@@ -2759,7 +2760,7 @@ def _write_cases(run_dir, cases: list[dict]) -> bool:
     """Save this run's cases. A linked file is left untouched."""
     from ..finalization import write_text_unless_linked
     folder = Path(run_dir)
-    if folder.is_symlink():
+    if is_link(folder):
         return False
     return write_text_unless_linked(folder, "test_cases.json", json.dumps(cases, indent=2))
 

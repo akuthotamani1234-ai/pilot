@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 from .qa_contracts import contract_cases, origin, parse_contract
 from .qa_oracles import resolve_private_inputs
 from .qa_runtime import ContractRuntime
-from .safety import Scope, guard_context, redact
+from .safety import Scope, guard_context, is_link, redact
 
 
 class BrowserContractAdapter:
@@ -129,9 +129,9 @@ def _contract_paths_linked(run_dir) -> bool:
     from .finalization import folder_is_linked
     run = Path(run_dir)
     private = run / ".private"
-    if folder_is_linked(run) or private.is_symlink():
+    if folder_is_linked(run) or is_link(private):
         return True
-    return any(path.is_symlink() for path in (
+    return any(is_link(path) for path in (
         private / "qa_contract.json", run / "qa_contracts.json", run / "contract_results.json"))
 
 

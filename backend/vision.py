@@ -24,6 +24,7 @@ from pydantic import BaseModel, Field, field_validator
 from . import runctl
 from .config import settings
 from .llm import LLMError, ask_structured, load_prompt, vision_enabled
+from .safety import is_link
 
 MAX_PAGES = 40           # pages looked at per run (the app behind the login first)
 MAX_IMAGE_BYTES = 6_000_000
@@ -102,7 +103,7 @@ def _read(run_dir: Path, rel: str | None) -> bytes | None:
     cursor = run_dir
     for part in rel_path.parts:
         cursor = cursor / part
-        if cursor.is_symlink():
+        if is_link(cursor):
             return None
     f = run_dir / rel
     try:
@@ -226,7 +227,7 @@ def _trace_in_run(run_dir: Path, trace: str | None) -> Path | None:
     cursor = run_dir
     for part in path.parts:
         cursor = cursor / part
-        if cursor.is_symlink():
+        if is_link(cursor):
             return None
     return run_dir / trace
 
@@ -236,7 +237,7 @@ def before_picture(trace: Path) -> bytes | None:
     the failure followed)."""
     trace = Path(trace)
     from .finalization import folder_is_linked
-    if trace.is_symlink() or folder_is_linked(trace.parent):
+    if is_link(trace) or folder_is_linked(trace.parent):
         return None
     try:
         z = zipfile.ZipFile(trace)
@@ -284,7 +285,7 @@ def review_results(state: dict) -> int:
     from .finalization import folder_is_linked
     run_dir = Path(state["run_dir"])
     cache_file = run_dir / "vision_failures.json"
-    if folder_is_linked(run_dir) or cache_file.is_symlink():
+    if folder_is_linked(run_dir) or is_link(cache_file):
         return 0
     cache_linked = False
     try:

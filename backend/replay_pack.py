@@ -7,6 +7,8 @@ that failed. A short summary is not enough to replay.
 import json
 from pathlib import Path
 
+from .safety import is_link
+
 FIELDS = (
     "environment",
     "build",
@@ -55,7 +57,7 @@ def saved_replays(run_dir: Path) -> list[dict]:
     if run_read_block(run_dir, "qx_replay.json"):
         return []
     try:
-        if (run_dir / "qx_replay.json").is_symlink():
+        if is_link(run_dir / "qx_replay.json"):
             return []
         payload = json.loads((run_dir / "qx_replay.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):

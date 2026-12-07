@@ -18,6 +18,7 @@ from urllib.parse import urlparse
 
 from .excel import _ident
 from .llm import LLMError, ask_llm, extract_json, llm_enabled, load_prompt
+from .safety import is_link
 
 
 def _attr_re(name: str):
@@ -94,7 +95,7 @@ class Context:
             folder = self.run_dir / "html"
             fp = folder / f"{slug}.html"
             if (not slug or slug in {".", ".."} or "/" in slug or "\\" in slug
-                    or folder_is_linked(folder) or fp.is_symlink()):
+                    or folder_is_linked(folder) or is_link(fp)):
                 self._html[slug] = ""
             else:
                 self._html[slug] = fp.read_text(encoding="utf-8", errors="replace") if fp.is_file() else ""

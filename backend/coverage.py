@@ -29,6 +29,8 @@ import os
 import time
 from pathlib import Path
 
+from .safety import is_link
+
 GAPS_FILE = "coverage_gaps.json"
 
 
@@ -111,7 +113,7 @@ def model(state: dict) -> dict:
                            "assertions_partial": partial, "assertions_unverified": unverified,
                            "denominator": "the approved requirement cases selected for this run"}
     ledger_path = run_dir / "evidence_ledger.json"
-    if state.get("run_dir") and ledger_path.is_file() and not ledger_path.is_symlink():
+    if state.get("run_dir") and ledger_path.is_file() and not is_link(ledger_path):
         try:
             scopes = json.loads(ledger_path.read_text(encoding="utf-8")).get("scopes", {})
         except (OSError, ValueError):
@@ -140,7 +142,7 @@ def write(state: dict) -> dict:
     m = model(state)
     if state.get("run_dir"):
         path = Path(state["run_dir"]) / GAPS_FILE
-        if not path.is_symlink() and not path.parent.is_symlink():
+        if not is_link(path) and not is_link(path.parent):
             path.write_text(json.dumps(m, indent=1, default=str), encoding="utf-8")
     return m
 

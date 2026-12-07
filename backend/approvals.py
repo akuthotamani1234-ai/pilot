@@ -13,6 +13,7 @@ import uuid
 from pathlib import Path
 
 from .human_review import WAITING, decide
+from .safety import is_link
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_DB = ROOT / "artifacts" / "approvals.sqlite"
@@ -208,7 +209,7 @@ def apply_approved_heal(detail: str, token: str = "") -> dict:
     cursor = run_path
     for part in ("generated_tests", *parts):
         cursor = cursor / part
-        if cursor.is_symlink():
+        if is_link(cursor):
             return {"ok": False, "applied": False, "reason": "script path must stay inside the run"}
     run_dir = run_path.resolve()
     path = cursor.resolve()

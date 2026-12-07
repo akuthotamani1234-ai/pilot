@@ -29,6 +29,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from .. import audit_store
+from ..safety import is_link
 from . import analysis as an, store
 from .models import ReviewStatus, normalize_text
 
@@ -714,7 +715,7 @@ def _android_results(run_dir: Path) -> dict[str, dict]:
     own evidence (android_interaction.json): a kept journey replayed -> Passed; one that failed twice on its
     assertions -> Failed; not automated / could not be tried / session lost -> said so. Nothing is assumed."""
     f = Path(run_dir) / "android_interaction.json"
-    if not f.is_file() or f.is_symlink():
+    if not f.is_file() or is_link(f):
         return {}
     try:
         data = json.loads(f.read_text(encoding="utf-8"))
@@ -765,7 +766,7 @@ def collect(db, tenant: str, execution_id: str, run_dir: Path, run_status: str =
         raise LookupError(execution_id)
     run_cases = []
     f = Path(run_dir) / "test_cases.json"
-    if f.is_file() and not f.is_symlink():
+    if f.is_file() and not is_link(f):
         try:
             run_cases = json.loads(f.read_text(encoding="utf-8"))
         except (OSError, ValueError):
@@ -795,7 +796,7 @@ def collect(db, tenant: str, execution_id: str, run_dir: Path, run_status: str =
     stored: list[tuple[str, str, dict]] = []
     access = {}  # the application kept the tester out and nobody helped in time (access_help.py): why it stopped
     pause_file = Path(run_dir) / "pause.json"
-    if pause_file.is_file() and not pause_file.is_symlink():
+    if pause_file.is_file() and not is_link(pause_file):
         try:
             access = json.loads(pause_file.read_text(encoding="utf-8"))
         except (OSError, ValueError):
@@ -803,7 +804,7 @@ def collect(db, tenant: str, execution_id: str, run_dir: Path, run_status: str =
     summary_file = Path(run_dir) / "summary.json"  # (a run cut short says why: a time limit is 'Timed Out')
     try:
         summ = json.loads(summary_file.read_text(encoding="utf-8")) if summary_file.is_file() and \
-            not summary_file.is_symlink() else {}
+            not is_link(summary_file) else {}
     except (OSError, ValueError):
         summ = {}
     if not isinstance(summ, dict):

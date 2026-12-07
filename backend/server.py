@@ -42,7 +42,7 @@ from backend.config import (  # noqa: E402  (.env keys -> os.environ, so the UI 
     resolved_budget,
     resolved_model,
 )
-from backend.safety import UrlError, check_target, is_private_host, redact  # noqa: E402
+from backend.safety import UrlError, check_target, is_link, is_private_host, redact  # noqa: E402
 
 _load_dotenv(ROOT / ".env")
 RUNS = ROOT / (os.getenv("RUNS_DIR") or "runs")
@@ -96,7 +96,7 @@ def _run_path_is_linked(root: Path, path: Path) -> bool:
     cursor = Path(root)
     for part in rel.parts:
         cursor = cursor / part
-        if cursor.is_symlink():
+        if is_link(cursor):
             return True
     return False
 
@@ -463,7 +463,7 @@ def _plain_run_dir(run: str) -> Path | None:
     d = RUNS / run
     try:
         from .finalization import folder_is_linked
-        if folder_is_linked(RUNS) or folder_is_linked(d) or d.is_symlink() or not d.is_dir() or _run_path_is_linked(RUNS, d):
+        if folder_is_linked(RUNS) or folder_is_linked(d) or is_link(d) or not d.is_dir() or _run_path_is_linked(RUNS, d):
             return None
         if d.resolve().parent != RUNS.resolve():
             return None
@@ -480,7 +480,7 @@ def _run_dir(run: str) -> Path:
     if d is None:
         linked = RUNS / run
         try:
-            if linked.is_symlink() or _run_path_is_linked(RUNS, linked) or (
+            if is_link(linked) or _run_path_is_linked(RUNS, linked) or (
                     linked.is_dir() and linked.resolve().parent != RUNS.resolve()):
                 raise HTTPException(400, "Run directory must stay inside runs.")
         except HTTPException:
@@ -679,7 +679,7 @@ def _case_progress(d: Path, executing: bool) -> dict:
     links_total = 0
     script = test_dir / "test_all_links.py"
     from .finalization import folder_is_linked
-    if script.is_file() and not script.is_symlink() and not folder_is_linked(script.parent):
+    if script.is_file() and not is_link(script) and not folder_is_linked(script.parent):
         links_total = len(re.findall(r"'id': ", script.read_text(encoding="utf-8", errors="replace")))
     for n, c in enumerate(cases):  # the steps each finished test did, in order (the failing one marked)
         hit = [r for r in case_hits(c, results) if r.get("live_steps")] if results else []
@@ -729,7 +729,7 @@ def _test_progress(d) -> dict | None:
         return None
     seen: dict[str, str] = {}
     for f in sorted(d.glob("results*.jsonl")) + sorted(d.glob("heal_*.jsonl")):  # (a later round's result wins)
-        if f.is_symlink():
+        if is_link(f):
             continue
         try:
             for line in f.read_text(encoding="utf-8").splitlines():
@@ -4183,7 +4183,7 @@ async def start_mobile_run(
             await apk.close()
             raise HTTPException(400, "Upload an Android .apk file.")
         apk_path = private / "app.apk"
-        if apk_path.is_symlink():
+        if is_link(apk_path):
             shutil.rmtree(run_dir, ignore_errors=True)
             await apk.close()
             raise HTTPException(400, "The Android run is a link.")
@@ -4442,7 +4442,7 @@ def run_agents(
     if not job.get("run"):
         return {"agents": []}
     folder = _run_dir(job["run"])
-    if folder_is_linked(folder) or (folder / "agents.json").is_symlink():
+    if folder_is_linked(folder) or is_link(folder / "agents.json"):
         return {"agents": []}
     return snapshot(folder)
 
@@ -4466,7 +4466,7 @@ def run_objective(
     if not job.get("run"):
         return {}
     folder = _run_dir(job["run"])
-    if folder_is_linked(folder) or (folder / "objective.json").is_symlink():
+    if folder_is_linked(folder) or is_link(folder / "objective.json"):
         return {}
     return read(folder)
 
@@ -4512,7 +4512,7 @@ def run_pause(
         return refused
     d = _plain_run_dir(str(job.get("run") or ""))
     f = d / PAUSE if d else None
-    if not f or not f.is_file() or f.is_symlink():
+    if not f or not f.is_file() or is_link(f):
         return {"paused": False}
     data = json.loads(f.read_text(encoding="utf-8"))
     return {"paused": data.get("state") == "waiting", **{k: data.get(k) for k in (
@@ -4574,7 +4574,7 @@ def run_live_frames(
         return {"frames": []}
     frames = []
     for f in sorted(folder.glob("*.jpg")):
-        if f.is_symlink() or not f.is_file() or not re.fullmatch(r"[a-z0-9-]{1,40}", f.stem):
+        if is_link(f) or not f.is_file() or not re.fullmatch(r"[a-z0-9-]{1,40}", f.stem):
             continue
         frames.append({"worker": f.stem, "updated": f.stat().st_mtime_ns})
     return {"frames": frames[:64]}
@@ -4602,7 +4602,7 @@ def run_live_frame(
         raise HTTPException(404, "No live screen yet")
     folder = _run_dir(job["run"]) / LIVE_DIR
     path = folder / worker_file(worker)
-    if folder_is_linked(folder) or path.is_symlink() or not path.is_file():
+    if folder_is_linked(folder) or is_link(path) or not path.is_file():
         raise HTTPException(404, "No live screen yet")
     # A worker may atomically replace its image while the response is in flight.
     try:
@@ -4723,7 +4723,7 @@ def history(
     if isinstance(reader, JSONResponse):
         return reader
     folders = sorted(
-        (p for p in RUNS.iterdir() if p.is_dir() and not p.is_symlink()),
+        (p for p in RUNS.iterdir() if p.is_dir() and not is_link(p)),
         key=lambda p: p.stat().st_mtime, reverse=True)
     if reader:
         from backend.tenancy_store import assert_run_access
@@ -4784,7 +4784,7 @@ def report(run: str):
         "report_html": f"/runs/{run}/report.html" if _run_file(d / "report.html") else None,
         "report_pdf": f"/api/report/{run}/pdf" if _run_file(d / "report.html") else None,
         "videos": [f"/runs/{run}/videos/{v.name}" for v in sorted((d / "videos").glob("*.webm"))
-                   if _run_file(v)] if (d / "videos").is_dir() and not (d / "videos").is_symlink() else [],
+                   if _run_file(v)] if (d / "videos").is_dir() and not is_link(d / "videos") else [],
         "console": console.read_text(encoding="utf-8", errors="replace").splitlines()[-400:]
         if _run_file(console) else [],
     }
@@ -5295,7 +5295,7 @@ def approve_visual(
     d = _run_dir(run)
     token = push_baseline_tenant(tenant)
     try:
-        if (d / "visual.json").is_symlink():
+        if is_link(d / "visual.json"):
             raise HTTPException(400, "This run's folder is a link. The look was not approved.")
         if not (d / "visual.json").exists():
             raise HTTPException(404, "This run has no visual check.")

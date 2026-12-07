@@ -19,7 +19,7 @@ from .qa_contracts import (
     protected,
 )
 from .qa_oracles import check_http, check_sqlite
-from .safety import redact
+from .safety import is_link, redact
 
 
 def _text_selector(text: str) -> str:
@@ -855,6 +855,6 @@ def private_inputs(run_dir):
         return json.loads(encoded)
     path = Path(run_dir) / ".private" / "contract_inputs.json"
     from .finalization import folder_is_linked
-    if folder_is_linked(path.parent) or path.is_symlink() or not path.is_file():
+    if folder_is_linked(path.parent) or is_link(path) or not path.is_file():
         return {"secrets": {}, "databases": {}}
     return json.loads(path.read_text(encoding="utf-8"))

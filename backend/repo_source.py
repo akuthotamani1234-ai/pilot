@@ -9,13 +9,15 @@ from urllib.parse import quote
 
 import requests
 
+from .safety import is_link
+
 
 def _ancestor_is_linked(path: Path) -> bool:
     """True when this folder, or a folder on the way to it, is a link."""
     path = Path(path)
-    if path.is_symlink():
+    if is_link(path):
         return True
-    return any(parent.is_symlink() for parent in path.parents)
+    return any(is_link(parent) for parent in path.parents)
 
 
 def snapshot(repo_url: str, token: str, run_dir: Path, branch: str = "") -> Path:
@@ -24,7 +26,7 @@ def snapshot(repo_url: str, token: str, run_dir: Path, branch: str = "") -> Path
     private = run_dir / ".private"
     source_dir = private / "repo_source"
     record = run_dir / "repo_source.json"
-    if (run_dir.is_symlink() or private.is_symlink() or source_dir.is_symlink() or record.is_symlink()
+    if (is_link(run_dir) or is_link(private) or is_link(source_dir) or is_link(record)
             or _ancestor_is_linked(run_dir)):
         raise RepoFixError("The source snapshot is a link, so it was not saved.")
     owner, repo = parse_repo(repo_url)

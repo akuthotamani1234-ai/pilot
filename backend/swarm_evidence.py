@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from .safety import is_link
 from .swarm import observed_page
 from .swarm_supervisor import drain, enqueue_plan, open_queue, plan_run, queue_backend_name
 
@@ -25,7 +26,7 @@ def _read_rows(path: Path, name: str) -> list[dict]:
     from .finalization import folder_is_linked
 
     file = path / name
-    if folder_is_linked(path) or file.is_symlink() or not file.is_file():
+    if folder_is_linked(path) or is_link(file) or not file.is_file():
         return []
     try:
         value = json.loads(file.read_text(encoding="utf-8"))
@@ -105,7 +106,7 @@ def mirror_listing(run_dir: str | Path, listing_tasks: list[dict], *, run_id: st
     """Enqueue SiteSwarm listing handoffs into the durable queue (no drain yet)."""
     path = Path(run_dir)
     from .finalization import folder_is_linked
-    if folder_is_linked(path) or (path / "swarm_queue.sqlite").is_symlink():
+    if folder_is_linked(path) or is_link(path / "swarm_queue.sqlite"):
         return {"mirrored": 0, "run_id": run_id or path.name or "run", "backend": "none"}
     path.mkdir(parents=True, exist_ok=True)
     rid = (run_id or path.name or "run").strip()
@@ -142,7 +143,7 @@ def record_swarm(run_dir: str | Path, urls: list[str], *, run_id: str = "",
     """Plan + drain durable tasks for safe URLs. Optionally enqueue listing tasks first."""
     path = Path(run_dir)
     from .finalization import folder_is_linked
-    if folder_is_linked(path) or (path / "swarm_queue.sqlite").is_symlink():
+    if folder_is_linked(path) or is_link(path / "swarm_queue.sqlite"):
         return {"gate_b_complete": False, "ran": False, "reason": "The swarm queue is a link.",
                 "backend": "none", "processed": 0, "tasks": [], "listing_mirrored": 0}
     path.mkdir(parents=True, exist_ok=True)

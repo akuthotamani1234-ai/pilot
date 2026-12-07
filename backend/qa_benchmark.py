@@ -18,6 +18,7 @@ from pathlib import Path
 from pydantic import Field
 
 from .qa_contracts import Model
+from .safety import is_link
 
 
 class Group(Model):
@@ -38,7 +39,7 @@ def run_path(root, name):
     # Resolving a link named like one run still lands inside runs/ and would
     # read the other run. A folder on the way to the runs folder is the same.
     from .finalization import folder_is_linked
-    if folder_is_linked(root_path) or path.is_symlink():
+    if folder_is_linked(root_path) or is_link(path):
         raise ValueError("Run directory must stay inside runs.")
     try:
         resolved = path.resolve(strict=True)
@@ -64,7 +65,7 @@ def measure(root, value):
             directory = run_path(root, run)
             results_file = directory / "results.json"
             from .finalization import folder_is_linked
-            if results_file.is_symlink() or folder_is_linked(results_file.parent):
+            if is_link(results_file) or folder_is_linked(results_file.parent):
                 raise ValueError("Run directory must stay inside runs.")
             results = json.loads(results_file.read_text(encoding="utf-8"))
             by_id = defaultdict(list)
@@ -138,7 +139,7 @@ def save_showcase(root, manifest, output):
     output = Path(output)
     benchmark = output / "benchmark.json"
     report = output / "report.html"
-    if folder_is_linked(output) or benchmark.is_symlink() or report.is_symlink():
+    if folder_is_linked(output) or is_link(benchmark) or is_link(report):
         raise ValueError("The showcase folder is a link.")
     output.mkdir(parents=True, exist_ok=True)
     result = measure(root, manifest)
@@ -199,7 +200,7 @@ def repeat_android(config_file, repeats, root):
     from .finalization import write_text_unless_linked
 
     root = Path(root)
-    if root.is_symlink():
+    if is_link(root):
         raise ValueError("The runs folder is a link.")
     config, _ = _read_config(Path(config_file))
     if not 1 <= repeats <= 10:
@@ -214,7 +215,7 @@ def repeat_android(config_file, repeats, root):
             dest = private / "app.apk"
             apk = Path(current["apk_path"])
             from .android_runner import _path_is_linked
-            if dest.is_symlink() or _path_is_linked(apk):
+            if is_link(dest) or _path_is_linked(apk):
                 raise ValueError("The Android run is a link.")
             shutil.copyfile(apk, dest)
             current["apk_path"] = str(dest.absolute())

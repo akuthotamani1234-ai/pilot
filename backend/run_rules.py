@@ -24,6 +24,7 @@ from .mutation_score import score_planted
 from .plugins import review_plugin
 from .quality_trends import cluster_runs, keep_verdict
 from .replay_pack import make_package, replay
+from .safety import is_link
 from .schema_diff import diff_specs
 from .sessions import RoleBook
 
@@ -46,7 +47,7 @@ ORDER = (
 def _read(path: Path):
     path = Path(path)
     from .finalization import folder_is_linked
-    if path.is_symlink() or folder_is_linked(path.parent):
+    if is_link(path) or folder_is_linked(path.parent):
         return None
     try:
         return json.loads(path.read_text(encoding="utf-8"))
@@ -59,7 +60,7 @@ def _store(run_dir: Path, name: str, payload: dict) -> None:
     run_dir = Path(run_dir)
     live = run_dir / "qx_live.json"
     one = run_dir / f"qx_{name}.json"
-    if (folder_is_linked(run_dir) or live.is_symlink() or one.is_symlink()
+    if (folder_is_linked(run_dir) or is_link(live) or is_link(one)
             or not name or Path(name).is_absolute() or ".." in Path(name).parts):
         return
     run_dir.mkdir(parents=True, exist_ok=True)
@@ -344,7 +345,7 @@ def trends_for(state: dict, verdict: str, failures: list[dict],
     if parent.is_dir() and not folder_is_linked(parent):
         from .agents.change_detection import tenant_owns_run
         for path in sorted(parent.glob("*/summary.json")):
-            if path.parent == run_dir or path.is_symlink() or path.parent.is_symlink():
+            if path.parent == run_dir or is_link(path) or is_link(path.parent):
                 continue
             if not tenant_owns_run(path.parent.name):
                 continue
@@ -360,7 +361,7 @@ def trends_for(state: dict, verdict: str, failures: list[dict],
         from .my_tests import baseline_folder, baseline_is_linked
         folder = baseline_folder(site)
         dest = folder / "next_priority.json"
-        if baseline_is_linked(folder) or dest.is_symlink():
+        if baseline_is_linked(folder) or is_link(dest):
             return trends
         folder.mkdir(parents=True, exist_ok=True)
         dest.write_text(

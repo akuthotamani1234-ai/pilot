@@ -8,6 +8,7 @@ from backend.data_lifecycle import (
     save_lifecycle,
 )
 from backend.run_rules import lifecycle_for
+from backend.safety import is_link
 
 
 def test_lifecycle_persists_between_prepare_and_finish(tmp_path):
@@ -382,7 +383,7 @@ def test_an_android_case_file_does_not_follow_a_link_into_another_folder(tmp_pat
 
     tree = ast.parse(Path("backend/templates/android_mobile_test.py").read_text(encoding="utf-8"))
     node = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "_load_mobile_json")
-    ns = {"Path": Path, "json": json}
+    ns = {"is_link": is_link, "Path": Path, "json": json}
     exec(compile(ast.Module(body=[node], type_ignores=[]), "android_mobile_test.py", "exec"), ns)
     load = ns["_load_mobile_json"]
     secret = "tenant-b-only-case"
@@ -417,7 +418,7 @@ def _load_append():
     from pathlib import Path
     tree = ast.parse(Path("backend/templates/android_conftest.py").read_text(encoding="utf-8"))
     node = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "_append")
-    ns = {"json": json, "redact": lambda text: text}
+    ns = {"is_link": is_link, "json": json, "redact": lambda text: text}
     exec(compile(ast.Module(body=[node], type_ignores=[]), "android_conftest.py", "exec"), ns)
 
     def append(run, name, record):
@@ -432,7 +433,7 @@ def _load_cov_save():
     import os
     from pathlib import Path
     tree = ast.parse(Path("backend/templates/conftest.py").read_text(encoding="utf-8"))
-    want = {"_output_is_linked", "_cov_save"}
+    want = {"_is_link", "_output_is_linked", "_cov_save"}
     nodes = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in want]
     ns = {"Path": Path, "json": json, "os": os}
     exec(compile(ast.Module(body=nodes, type_ignores=[]), "conftest.py", "exec"), ns)
@@ -494,7 +495,7 @@ def test_an_account_tag_is_not_read_through_a_link_into_another_folder(tmp_path,
     linked = tmp_path / "linked"
     linked.symlink_to(other, target_is_directory=True)
     tree = ast.parse(Path("backend/templates/conftest.py").read_text(encoding="utf-8"))
-    want = {"_output_is_linked", "_worker_account_tag"}
+    want = {"_is_link", "_output_is_linked", "_worker_account_tag"}
     nodes = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in want]
     ns = {"Path": Path, "json": json, "os": os, "re": re, "RUN_DIR": linked / "runs" / "run"}
     exec(compile(ast.Module(body=nodes, type_ignores=[]), "conftest.py", "exec"), ns)
@@ -531,7 +532,7 @@ def test_an_android_case_list_is_not_read_through_a_link_into_another_folder(tmp
     linked.symlink_to(other, target_is_directory=True)
     tree = ast.parse(Path("backend/templates/android_conftest.py").read_text(encoding="utf-8"))
     node = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "_load_mobile_json")
-    ns = {"Path": Path, "json": json, "AndroidEnvironmentError": AndroidEnvironmentError}
+    ns = {"is_link": is_link, "Path": Path, "json": json, "AndroidEnvironmentError": AndroidEnvironmentError}
     exec(compile(ast.Module(body=[node], type_ignores=[]), "android_conftest.py", "exec"), ns)
     with pytest.raises(AndroidEnvironmentError, match="link"):
         ns["_load_mobile_json"](linked / "runs" / "run" / "android_test_cases.json")
@@ -562,7 +563,7 @@ def test_an_android_stop_note_is_not_read_through_a_link_into_another_folder(tmp
     tree = ast.parse(Path("backend/templates/android_conftest.py").read_text(encoding="utf-8"))
     want = {"_is_linked", "_session_unavailable", "_unavailable_note"}
     nodes = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in want]
-    ns = {"Path": Path, "json": json, "UNAVAILABLE": linked / "runs" / "run" / "android_execution_unavailable.json"}
+    ns = {"is_link": is_link, "Path": Path, "json": json, "UNAVAILABLE": linked / "runs" / "run" / "android_execution_unavailable.json"}
     exec(compile(ast.Module(body=nodes, type_ignores=[]), "android_conftest.py", "exec"), ns)
     assert ns["_session_unavailable"]() is False
     assert ns["_unavailable_note"]() == ""
@@ -624,7 +625,7 @@ def test_an_android_stop_file_does_not_follow_a_link_into_another_folder(tmp_pat
     linked.symlink_to(other, target_is_directory=True)
     tree = ast.parse(Path("backend/templates/android_conftest.py").read_text(encoding="utf-8"))
     nodes = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in {"_is_linked", "_user_stopped"}]
-    ns = {"Path": Path, "AndroidEnvironmentError": AndroidEnvironmentError}
+    ns = {"is_link": is_link, "Path": Path, "AndroidEnvironmentError": AndroidEnvironmentError}
     exec(compile(ast.Module(body=nodes, type_ignores=[]), "android_conftest.py", "exec"), ns)
     ns["RUN"] = linked / "run"
     with pytest.raises(AndroidEnvironmentError, match="link") as caught:

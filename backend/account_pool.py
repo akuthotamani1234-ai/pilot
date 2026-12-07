@@ -13,6 +13,8 @@ import os
 import sqlite3
 from pathlib import Path
 
+from .safety import is_link
+
 LEASES = "account_leases.sqlite"
 
 
@@ -29,7 +31,7 @@ def pool_size(env: dict | None = None) -> int:
 def summary(run_dir: Path) -> dict:
     """What the lease table recorded; {} when the run used no pool account."""
     path = Path(run_dir) / LEASES
-    if path.is_symlink() or not path.is_file():
+    if is_link(path) or not path.is_file():
         return {}
     db = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
     try:

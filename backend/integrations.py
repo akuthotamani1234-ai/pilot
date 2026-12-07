@@ -28,7 +28,7 @@ import requests
 
 from .agents.change_detection import baseline_path
 from .config import settings
-from .safety import redact
+from .safety import is_link, redact
 from .state import QAState
 
 SEV = {"critical": 0, "high": 1, "medium": 2, "low": 3}
@@ -219,7 +219,7 @@ def _shot_evidence(run_dir: Path, f: dict) -> dict:
     from .agents.change_detection import relative_path_is_linked
     name = str(f.get("screenshot") or "")
     shot = run_dir / name if name else None
-    if not shot or relative_path_is_linked(run_dir, name) or not shot.is_file() or shot.is_symlink():
+    if not shot or relative_path_is_linked(run_dir, name) or not shot.is_file() or is_link(shot):
         return {}
     return {"screenshot": name, "screenshot_sha256": hashlib.sha256(shot.read_bytes()).hexdigest()}
 
@@ -279,7 +279,7 @@ def create_jira_issues(state: QAState, failures: list[dict], db_path=None) -> di
         db.close()
     if proposed and not baseline_is_linked(known_file):
         known_file.parent.mkdir(parents=True, exist_ok=True)
-        if not known_file.is_symlink() and not known_file.parent.is_symlink():
+        if not is_link(known_file) and not is_link(known_file.parent):
             known_file.write_text(json.dumps(known, indent=1), encoding="utf-8")
     return {"proposed": proposed, "already_reported": already, "errors": errors, "defects": len(found),
             "sent": [], "note": "proposals only: a named reviewer approves each one before anything is sent to Jira"}

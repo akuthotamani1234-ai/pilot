@@ -12,6 +12,8 @@ The workbook is rewritten as the run moves on:
 import re
 from pathlib import Path
 
+from .safety import is_link
+
 CASES_HEADERS = ["#", "Test ID", "Page", "URL", "Feature", "Element", "Test Case", "Type", "Scenario", "Priority",
                  "Risk", "Preconditions", "Test Data", "Test Data Ref", "Test Steps", "Executed Steps",
                  "Expected Result", "Actual Result", "Automation Status", "Automated By", "Execution Status", "Details",
@@ -225,7 +227,7 @@ def automation_status(case: dict, test_dir: Path | None) -> tuple[str, str]:
         return "Pending", ""
     contract = test_dir.parent / "qa_contracts.json"
     if (case.get("kind") == "contract" and not case.get("blocked") and contract.is_file()
-            and not contract.is_symlink() and not folder_is_linked(contract.parent)):
+            and not is_link(contract) and not folder_is_linked(contract.parent)):
         return "Automated", "Trusted QA contract runtime"
     names = _case_names(case)
     for name in _case_files(case):
@@ -348,14 +350,14 @@ def _coverage_sheet(wb, run_dir: Path):
 
     f = Path(run_dir) / "coverage.json"
     from .finalization import folder_is_linked
-    if folder_is_linked(Path(run_dir)) or f.is_symlink() or not f.is_file():
+    if folder_is_linked(Path(run_dir)) or is_link(f) or not f.is_file():
         return
     data = json.loads(f.read_text(encoding="utf-8-sig"))
     # after the run, each control's own result (registry.json): planned -> executed -> its verdict, how strong its proof
     # is (a state / value checked, or only "no errors" = smoke) and the test cases that decided it
     try:
         reg_path = Path(run_dir) / "registry.json"
-        if reg_path.is_symlink() or folder_is_linked(reg_path.parent):
+        if is_link(reg_path) or folder_is_linked(reg_path.parent):
             reg = {}
         else:
             reg = json.loads(reg_path.read_text(encoding="utf-8-sig"))
@@ -443,7 +445,7 @@ def _registry_sheet(wb, run_dir: Path, cases: list[dict] | None = None):
 
     f = Path(run_dir) / "registry.json"
     from .finalization import folder_is_linked
-    if folder_is_linked(Path(run_dir)) or f.is_symlink() or not f.is_file():
+    if folder_is_linked(Path(run_dir)) or is_link(f) or not f.is_file():
         return
     reg = json.loads(f.read_text(encoding="utf-8-sig"))
     ws = wb.create_sheet("Features")
@@ -539,13 +541,13 @@ def write_workbook(run_dir: Path, cases: list[dict], results: list[dict] | None 
         _summary_sheet(wb, metrics)
 
     path = run_dir / "test_cases.xlsx"
-    if folder_is_linked(run_dir) or path.is_symlink():
+    if folder_is_linked(run_dir) or is_link(path):
         return None
     try:
         wb.save(path)
     except PermissionError:  # the file is open in Excel right now
         path = run_dir / "test_cases_results.xlsx"
-        if folder_is_linked(path) or path.is_symlink():
+        if folder_is_linked(path) or is_link(path):
             return None
         wb.save(path)
         print(f"  [excel] test_cases.xlsx is open in Excel - saved as {path.name} instead")

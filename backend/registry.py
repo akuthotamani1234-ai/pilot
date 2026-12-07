@@ -21,6 +21,7 @@ from pathlib import Path
 from urllib.parse import urldefrag, urlparse
 
 from .actions import PROTECTED, SEARCH_ICON
+from .safety import is_link
 
 ID_SEGMENT = re.compile(r"^(\d+|[0-9a-f]{8,}|[0-9a-f-]{32,36}|[\w-]*\d[\w-]*)$", re.I)
 LOGIN_WORDS = re.compile(r"log ?in|sign ?in|test account", re.I)
@@ -621,7 +622,7 @@ def counts(reg: dict, crawl: dict | None = None) -> dict:
 def save(reg: dict, run_dir) -> None:
     from .finalization import folder_is_linked
     path = Path(run_dir, "registry.json")
-    if folder_is_linked(Path(run_dir)) or path.is_symlink():
+    if folder_is_linked(Path(run_dir)) or is_link(path):
         return
     path.write_text(json.dumps(reg, indent=2), encoding="utf-8")
 
@@ -629,7 +630,7 @@ def save(reg: dict, run_dir) -> None:
 def load(run_dir) -> dict | None:
     from .finalization import folder_is_linked
     path = Path(run_dir, "registry.json")
-    if folder_is_linked(Path(run_dir)) or path.is_symlink():
+    if folder_is_linked(Path(run_dir)) or is_link(path):
         return None
     try:
         return json.loads(path.read_text(encoding="utf-8"))

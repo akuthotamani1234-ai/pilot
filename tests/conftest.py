@@ -2,10 +2,19 @@
 no real test account). These values are set before backend.config reads .env, so they win."""
 import os
 
+# The owner's .env is not read at all (backend/config.py _load_dotenv): its credentials, service addresses, caps and
+# sampling never reach these tests or the processes they start - the same as on a machine without a .env. The values
+# below still win over the shell's own environment.
+os.environ["QPILOT_IGNORE_DOTENV"] = "1"
 os.environ.update({
     "LLM_PROVIDER": "none", "LLM_MODEL": "", "HEADLESS": "true", "SLOW_MO_MS": "0", "MAX_PAGES": "0", "MAX_DEPTH": "0",
     "AUTO_REGISTER": "false", "TEST_USERNAME": "", "TEST_PASSWORD": "", "TEST_WORKERS": "1", "ALLOWED_HOSTS": "",
-    "EXCLUDE_PATHS": "", "LOGIN_URL": "", "LOGIN_USER_SELECTOR": "", "LOGIN_PASSWORD_SELECTOR": "",
+    "EXCLUDE_PATHS": "", "LOGIN_URL": "",
+    # the installation's hard caps at their code defaults (backend/config.py): an owner's lower caps in .env changed
+    # what the execution-profile tests read ("up to 500 pages" instead of the 2000 they request)
+    "HARD_PAGE_CAP": "5000", "LLM_BUDGET_USD": "2",
+    # (and an owner's product sampling: SWARM_SAMPLE=3 made discovery visit 3 of the demo store's products)
+    "SWARM_SAMPLE": "0", "LOGIN_USER_SELECTOR": "", "LOGIN_PASSWORD_SELECTOR": "",
     "LOGIN_SUBMIT_SELECTOR": "", "LOGIN_SUCCESS_TEXT": "", "LOGIN_SUCCESS_URL": "", "QA_REQUIREMENTS": "",
     "CRAWL_SCOPE": "auto", "MAX_HEAL_ROUNDS": "2", "VISION": "auto", "VISION_MAX_FAILURES": "60",
     # live screens are for watching a run; they change worker timing that crawl tests count on (test_live_swarm.py)
@@ -74,6 +83,70 @@ def _changes(snap: dict) -> list[str]:
         out += [f"{owner.__name__}.{n}" for n in sorted(set(now) ^ set(before))]
         out += [f"{owner.__name__}.{n}" for n in sorted(set(now) & set(before)) if now[n] is not before[n]]
     return out
+
+
+# ---------------------------------------------------------------- symbolic links on Windows
+# Several hundred tests plant a symbolic link to prove it is refused. Windows lets an account create one only with
+# Developer Mode on or in an administrator shell; otherwise os.symlink fails with WinError 1314 and the test errors in
+# its own setup. A link to a FOLDER is then planted as a directory junction (no privilege needed; the checks must
+# refuse it as well, so the test still proves the refusal); a test that needs a link to a FILE is skipped with that
+# reason (never passed). Nothing changes on Linux / macOS, or on Windows when links are allowed.
+# (tests/test_windows_links.py checks junctions directly.)
+ERROR_PRIVILEGE_NOT_HELD = 1314
+SYMLINK_SKIP = ("environment restriction: Windows refused to create a symbolic link (WinError 1314 - Developer Mode is "
+                "off and this is not an administrator shell), so this link-refusal check could not be set up here")
+
+
+def symlink_refused(error: OSError) -> bool:
+    return getattr(error, "winerror", None) == ERROR_PRIVILEGE_NOT_HELD
+
+
+def _directory_target(src, dst, *_args, **_kwargs) -> str | None:
+    """The absolute folder a refused link points to, when it is a folder (a relative target is relative to the
+    link's folder)."""
+    target = os.path.join(os.path.dirname(os.fspath(dst)), os.fspath(src))
+    return os.path.abspath(target) if os.path.isdir(target) else None
+
+
+def skip_when_symlink_refused(real, junction=None):
+    """os.symlink for the tests when Windows refuses a link for lack of privilege: a link to a FOLDER is planted as a
+    directory junction instead (no privilege needed - and every link check must refuse a junction too, so the test
+    still proves the refusal); a link to a file has no unprivileged equivalent: that test is skipped with the reason."""
+    def symlink(src, dst, *args, **kwargs):
+        try:
+            return real(src, dst, *args, **kwargs)
+        except OSError as error:
+            if not symlink_refused(error):
+                raise
+            folder = _directory_target(src, dst, *args, **kwargs)
+            if folder and junction is not None:
+                return junction(folder, os.path.abspath(os.fspath(dst)))
+            pytest.skip(SYMLINK_SKIP)
+    return symlink
+
+
+def _symlinks_allowed() -> bool:
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        try:
+            os.symlink(tmp, os.path.join(tmp, "probe"), target_is_directory=True)
+        except OSError as error:
+            return not symlink_refused(error)
+    return True
+
+
+def pytest_report_header(config):
+    if os.name == "nt":
+        return ("symbolic links: " + ("can be created" if _symlinks_allowed() else
+                                      "NOT allowed for this account (WinError 1314) - folder links are planted as "
+                                      "directory junctions, tests that need a FILE link are skipped"))
+
+
+@pytest.fixture(autouse=True)
+def _symlink_capability(monkeypatch):
+    if os.name == "nt":  # (Path.symlink_to calls os.symlink)
+        import _winapi
+        monkeypatch.setattr(os, "symlink", skip_when_symlink_refused(os.symlink, _winapi.CreateJunction))
 
 
 @pytest.fixture

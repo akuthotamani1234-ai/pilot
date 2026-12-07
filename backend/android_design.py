@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, create_model
 
 from . import llm
 from .android_coverage import full_run
-from .safety import redact
+from .safety import is_link, redact
 
 METHODS = {"open_screen", "assert_visible", "assert_enabled", "assert_text", "tap", "assert_screen", "assert_destination",
            "assert_contract", "assert_flow"}
@@ -492,7 +492,7 @@ def generate_scripts(state: dict) -> dict:
     from .finalization import folder_is_linked
     run_dir = Path(state["run_dir"])
     test_dir = run_dir / "generated_tests"
-    if folder_is_linked(run_dir) or test_dir.is_symlink():
+    if folder_is_linked(run_dir) or is_link(test_dir):
         note = "The generated tests folder is a link, so no scripts were written."
         return {"scripts": [], "script_errors": [note], "log": state.get("log", []) + [note]}
     test_dir.mkdir(exist_ok=True)
@@ -573,7 +573,7 @@ def generate_scripts(state: dict) -> dict:
         (test_dir / "pytest.ini", "[pytest]\npython_files = test_*.py\n"),
         (test_dir / "android_test_cases.json", json.dumps(cases, indent=2)),
     )
-    if any(path.is_symlink() for path, _text in targets):
+    if any(is_link(path) for path, _text in targets):
         note = "The generated tests folder is a link, so no scripts were written."
         return {"scripts": [], "script_errors": [note], "log": state.get("log", []) + [note]}
     for path, text in targets:

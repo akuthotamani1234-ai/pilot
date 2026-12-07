@@ -26,7 +26,7 @@ from urllib.parse import urlparse
 from .. import runctl
 from ..actions import REFERENCE_NAV, SAFE_TEXT, TEST_ACCOUNT, WRITE, allowed, protected_pattern
 from ..config import settings
-from ..safety import AD_HOSTS, TRACKER_SAID, clean_env, is_private_host, redact
+from ..safety import AD_HOSTS, TRACKER_SAID, clean_env, is_link, is_private_host, redact
 from ..state import QAState
 from .discovery import fit_window_args
 
@@ -43,7 +43,7 @@ def _result_count(results_file: Path) -> int:
     from ..finalization import folder_is_linked
     total = 0
     for f in [results_file] + _worker_files(results_file):
-        if f.is_symlink() or folder_is_linked(f.parent) or not f.exists():
+        if is_link(f) or folder_is_linked(f.parent) or not f.exists():
             continue
         try:
             total += sum(1 for line in f.read_text(encoding="utf-8").splitlines() if line.strip())
@@ -56,7 +56,7 @@ def _running_status(results_file: Path) -> str:
     path = results_file.parent / f"running.{results_file.stem}.main.json"
     from ..finalization import folder_is_linked
     data = {}
-    if not path.is_symlink() and not folder_is_linked(path.parent):
+    if not is_link(path) and not folder_is_linked(path.parent):
         try:
             loaded = json.loads(path.read_text(encoding="utf-8"))
             data = loaded if isinstance(loaded, dict) else {}
@@ -278,12 +278,12 @@ def _suite_tree_is_linked(test_dir: Path) -> bool:
     test_dir = Path(test_dir)
     if not test_dir.exists():
         return False
-    if test_dir.is_symlink():
+    if is_link(test_dir):
         return True
     for dirpath, dirnames, filenames in os.walk(test_dir, followlinks=False):
         here = Path(dirpath)
         for name in dirnames + filenames:
-            if (here / name).is_symlink():
+            if is_link(here / name):
                 return True
     return False
 
@@ -315,7 +315,7 @@ def _run_pytest(state: QAState, test_dir: Path, results_file: Path, shot_dir: Pa
               shot_dir, run_dir, run_dir / "traces", run_dir / "videos", private, private / "auth.json",
               *role_files)
     if (unsafe_role or folder_is_linked(run_dir) or folder_is_linked(results_file.parent)
-            or _suite_tree_is_linked(test_dir) or any(path.is_symlink() for path in linked)):
+            or _suite_tree_is_linked(test_dir) or any(is_link(path) for path in linked)):
         print("  [execution] the test results are a link, so the suite was not started", flush=True)
         return {"timed_out": False, "stopped": True, "returncode": -1, "sandbox": sandbox}
     # Cap the suite by suite_timeout AND by remaining run wall-clock minus analysis/report reserve.
@@ -331,7 +331,7 @@ def _run_pytest(state: QAState, test_dir: Path, results_file: Path, shot_dir: Pa
         return {"timed_out": True, "stopped": False, "returncode": -1, "sandbox": sandbox,
                 "reserve_skip": True}
     for f in [results_file] + _worker_files(results_file):
-        if f.is_symlink():
+        if is_link(f):
             continue
         if f.exists():
             f.unlink()
@@ -419,7 +419,7 @@ def _run_pytest(state: QAState, test_dir: Path, results_file: Path, shot_dir: Pa
         if job:
             job.close()  # every browser the tests started ends with it
     log = results_file.with_name(results_file.stem + "_pytest_output.txt")  # pytest's own output, kept as evidence
-    if not log.is_symlink() and not folder_is_linked(log.parent):
+    if not is_link(log) and not folder_is_linked(log.parent):
         log.write_text(redact(out or ""), encoding="utf-8")
     return {"timed_out": timed_out, "stopped": stopped, "returncode": proc.returncode, "sandbox": sandbox}
 
@@ -460,7 +460,7 @@ def _read(results_file: Path) -> list[dict]:
     from ..finalization import folder_is_linked
     out = []
     for f in [results_file] + _worker_files(results_file):
-        if f.is_symlink() or folder_is_linked(f.parent) or not f.exists():
+        if is_link(f) or folder_is_linked(f.parent) or not f.exists():
             continue
         for line in f.read_text(encoding="utf-8").splitlines():
                 if not line.strip():
@@ -539,7 +539,7 @@ def _undo(test_dir: Path, run_dir: Path, file: str, entries: list[dict]) -> None
     path = test_dir / file
     from ..finalization import folder_is_linked
     if (folder_is_linked(test_dir) or folder_is_linked(run_dir) or folder_is_linked(path)
-            or test_dir.is_symlink() or path.is_symlink() or Path(file).is_absolute()
+            or is_link(test_dir) or is_link(path) or Path(file).is_absolute()
             or ".." in Path(file).parts):
         return
     kept = [h for h in entries if h["status"] in ("healed", "repaired")]
@@ -548,7 +548,7 @@ def _undo(test_dir: Path, run_dir: Path, file: str, entries: list[dict]) -> None
     for h in [h for h in undo if h.get("method") == "evidence"]:
         from .self_healing import restore_function
         backup = run_dir / (h.get("backup") or "")
-        if h.get("backup") and ".." not in Path(h["backup"]).parts and backup.is_file() and not backup.is_symlink():
+        if h.get("backup") and ".." not in Path(h["backup"]).parts and backup.is_file() and not is_link(backup):
             restore_function(path, backup, h["test"])
         undo.remove(h)
     if not undo:
@@ -558,7 +558,7 @@ def _undo(test_dir: Path, run_dir: Path, file: str, entries: list[dict]) -> None
         backup = run_dir / (undo[0].get("backup") or "")
         backup_name = Path(undo[0].get("backup") or "")
         if (undo[0].get("backup") and not backup_name.is_absolute() and ".." not in backup_name.parts
-                and not backup.is_symlink() and not folder_is_linked(backup.parent) and backup.is_file()):
+                and not is_link(backup) and not folder_is_linked(backup.parent) and backup.is_file()):
             shutil.copy(backup, path)
         for h in kept:  # (their test ran with the file that is now taken back)
             h["status"], h["why"] = "reverted", "undone together with the other repairs of this file"
@@ -599,10 +599,10 @@ def _clean_up_again(state: QAState, run_dir: Path, test_dir: Path, shot_dir: Pat
     from ..finalization import folder_is_linked
     f = run_dir / "created.jsonl"
     if (folder_is_linked(run_dir) or folder_is_linked(test_dir) or folder_is_linked(shot_dir)
-            or f.is_symlink() or folder_is_linked(f.parent)):
+            or is_link(f) or folder_is_linked(f.parent)):
         return
     cleanup = test_dir / "test_cleanup.py"
-    if cleanup.is_symlink() or not cleanup.is_file() or not f.is_file() or runctl.stopping():
+    if is_link(cleanup) or not cleanup.is_file() or not f.is_file() or runctl.stopping():
         return
     latest = {}
     for line in f.read_text(encoding="utf-8").splitlines():

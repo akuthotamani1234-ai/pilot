@@ -18,6 +18,8 @@ import time
 from pathlib import Path
 from urllib.parse import urlparse
 
+from .safety import is_link
+
 PAUSE = "pause.json"
 HELP = ".private/help.json"
 KINDS = {
@@ -90,7 +92,7 @@ def wait_for_help(run_dir: Path, block: dict, url: str, wait_s: int, stop=None) 
         if stop and stop():
             break
         f = run_dir / HELP
-        if f.is_file() and not f.is_symlink():
+        if f.is_file() and not is_link(f):
             try:
                 helped = json.loads(f.read_text(encoding="utf-8"))
             except (OSError, ValueError):
@@ -143,6 +145,6 @@ def apply(context, helped: dict) -> int:
 
 def _write(path: Path, data: dict) -> None:
     from .finalization import folder_is_linked
-    if folder_is_linked(path.parent) or path.is_symlink():
+    if folder_is_linked(path.parent) or is_link(path):
         return
     path.write_text(json.dumps(data, indent=1, default=str), encoding="utf-8")

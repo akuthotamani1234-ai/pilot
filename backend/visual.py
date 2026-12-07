@@ -29,6 +29,7 @@ from pathlib import Path
 
 from .agents.change_detection import baseline_path, page_key
 from .config import settings
+from .safety import is_link
 from .state import QAState
 
 # every visible element a person would notice, with a stable name and its box on the page (document coordinates)
@@ -136,7 +137,7 @@ def save_capture(run_dir: Path, slug: str, url: str, desktop: dict | None, phone
     from .finalization import folder_is_linked, write_text_unless_linked
     folder = Path(run_dir)
     visual_dir = folder / "visual"
-    if folder_is_linked(folder) or visual_dir.is_symlink():
+    if folder_is_linked(folder) or is_link(visual_dir):
         return ""
     visual_dir.mkdir(exist_ok=True)
     name = f"{slug}.json"
@@ -305,7 +306,7 @@ def _store(site_key: str, index: dict, key: str, cap: dict, run_dir: Path, title
         shot = run_dir / c["shot"]
         dest = vdir / name
         rel = Path(c["shot"])
-        if relative_path_is_linked(run_dir, rel) or dest.is_symlink() or baseline_is_linked(dest):
+        if relative_path_is_linked(run_dir, rel) or is_link(dest) or baseline_is_linked(dest):
             continue
         shutil.copyfile(shot, dest)
         widths[w] = dict(c, shot=name)
@@ -389,7 +390,7 @@ def visual_check_agent(state: QAState) -> QAState:
     report["counts"] = dict(counts, compared=counts["same"] + counts["changed"] + counts["approved"]
                             + counts["config_changed"])
     from .finalization import write_text_unless_linked
-    if not run_dir.is_symlink():
+    if not is_link(run_dir):
         write_text_unless_linked(run_dir, "visual.json", json.dumps(report, indent=1))
     if first:
         msg = (f"Visual check: no approved look yet - the look of {counts['new']} page(s) becomes it when this run "
@@ -557,7 +558,7 @@ def _check_page(tab, p: dict, run_dir: Path, site: str, index: dict) -> dict:
             try:
                 pic = compare_pictures(tab, vdir / then["shot"], run_dir / now["shot"], diff, masks)
                 res["percent"] = pic["percent"]
-                if diff.is_file() and not diff.is_symlink():
+                if diff.is_file() and not is_link(diff):
                     res["diff_shot"] = diff.relative_to(run_dir).as_posix()
                 if pic["percent"] > settings.visual_pixel_percent:
                     changes.append({"kind": "picture", "detail": f"{pic['percent']:.1f}% of the picture changed "
@@ -657,7 +658,7 @@ def keep_new_looks(run_dir: Path, site_key: str) -> int:
     if run_read_block(run_dir, "visual.json"):
         return 0
     try:
-        if (run_dir / "visual.json").is_symlink():
+        if is_link(run_dir / "visual.json"):
             return 0
         report = json.loads((run_dir / "visual.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -677,7 +678,7 @@ def keep_new_looks(run_dir: Path, site_key: str) -> int:
 
 def _sha(path: Path) -> str:
     try:
-        return hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() and not path.is_symlink() else ""
+        return hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() and not is_link(path) else ""
     except OSError:
         return ""
 

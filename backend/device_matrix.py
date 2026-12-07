@@ -8,6 +8,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from .safety import is_link
+
 REQUIRED_PROFILES = (
     {"id": "web.desktop", "surface": "web", "viewport": "1366x900", "required": True},
     {"id": "web.phone", "surface": "web", "viewport": "390x844", "required": True},
@@ -58,7 +60,7 @@ def android_evidence_from_run(run_dir: str | Path | None = None, *, config: dict
         from .finalization import folder_is_linked
         linked = folder_is_linked(root)
         path = root / "android_environment.json"
-        if not linked and not path.is_symlink() and path.is_file():
+        if not linked and not is_link(path) and path.is_file():
             try:
                 loaded = json.loads(path.read_text(encoding="utf-8"))
                 if isinstance(loaded, dict):
@@ -68,7 +70,7 @@ def android_evidence_from_run(run_dir: str | Path | None = None, *, config: dict
         if not cfg and not linked:
             for name in ("android_config.json", ".private/android_config.json"):
                 cfg_path = root / name
-                if folder_is_linked(cfg_path.parent) or cfg_path.is_symlink() or not cfg_path.is_file():
+                if folder_is_linked(cfg_path.parent) or is_link(cfg_path) or not cfg_path.is_file():
                     continue
                 try:
                     loaded = json.loads(cfg_path.read_text(encoding="utf-8"))

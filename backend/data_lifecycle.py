@@ -10,6 +10,8 @@ import os
 import re
 from pathlib import Path
 
+from .safety import is_link
+
 KINDS = ("account", "cart", "order")
 _RESERVED_DOMAINS = frozenset({"example.com", "example.org", "example.net"})
 _TAG_UNSAFE = re.compile(r"[^a-zA-Z0-9_-]")
@@ -241,7 +243,7 @@ def _run_path_is_linked(run_dir: str | Path, name: str) -> bool:
     """True when this run, a folder on the way to it, or one file in it, is a link."""
     from .finalization import folder_is_linked
     root = Path(run_dir)
-    return folder_is_linked(root) or (root / name).is_symlink()
+    return folder_is_linked(root) or is_link(root / name)
 
 
 def save_lifecycle(run_dir: str | Path, life: Lifecycle) -> Path:

@@ -210,7 +210,7 @@ def test_a_test_result_does_not_follow_a_link_into_another_run(tmp_path):
     (run / ".private").symlink_to(private, target_is_directory=True)
 
     tree = ast.parse(Path("backend/templates/conftest.py").read_text(encoding="utf-8"))
-    want = {"_output_is_linked", "_record", "_running", "_event"}
+    want = {"_is_link", "_output_is_linked", "_record", "_running", "_event"}
     nodes = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in want]
 
     class _Item:
@@ -374,7 +374,7 @@ def test_a_saved_login_is_not_read_through_a_link_into_another_folder(tmp_path):
     linked = tmp_path / "linked"
     linked.symlink_to(other, target_is_directory=True)
     tree = ast.parse(Path("backend/templates/conftest.py").read_text(encoding="utf-8"))
-    want = {"_output_is_linked", "_adopt_saved_login", "_save_login"}
+    want = {"_is_link", "_output_is_linked", "_adopt_saved_login", "_save_login"}
     nodes = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in want]
     seen = []
 

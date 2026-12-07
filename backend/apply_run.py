@@ -29,6 +29,7 @@ from .quality_trends import cluster_runs, keep_verdict
 from .release_row import from_run
 from .replay_pack import replay
 from .run_rules import lifecycle_for
+from .safety import is_link
 from .schema_diff import diff_specs
 from .sessions import RoleBook
 from .surface_coverage import summarize_surfaces
@@ -41,7 +42,7 @@ _CART_WORDS = ("cart", "add to cart", "add-to-cart")
 def _read_json(path: Path) -> dict | list | None:
     path = Path(path)
     from .finalization import folder_is_linked
-    if path.is_symlink() or folder_is_linked(path.parent):
+    if is_link(path) or folder_is_linked(path.parent):
         return None
     try:
         return json.loads(path.read_text(encoding="utf-8"))
@@ -224,7 +225,7 @@ def _portfolios(run_dir: Path, locale_payload: dict) -> dict:
 
 def _plugins(root: Path) -> list[dict]:
     folder = root / "plugins"
-    if folder.is_symlink() or not folder.is_dir():
+    if is_link(folder) or not folder.is_dir():
         return []
     reviewed = []
     for path in sorted(folder.glob("*.json")):
@@ -292,7 +293,7 @@ def _trends(run_dir: Path, verdict: str, failures: list[dict]) -> dict:
     from .finalization import folder_is_linked
     if parent.is_dir() and not folder_is_linked(parent):
         for path in sorted(parent.glob("*/summary.json")):
-            if path.parent == run_dir or path.is_symlink() or path.parent.is_symlink():
+            if path.parent == run_dir or is_link(path) or is_link(path.parent):
                 continue
             summary = _read_json(path)
             if isinstance(summary, dict) and isinstance(summary.get("qx_areas"), list):

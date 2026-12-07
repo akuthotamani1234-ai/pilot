@@ -17,6 +17,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from .config import settings
+from .safety import is_link
 
 MAX_TESTS = 30  # per website
 FILE = "my_tests.json"
@@ -87,7 +88,7 @@ def baseline_dirs_saved_by(run_id: str, tenant_id: str = "") -> list[Path]:
         except (OSError, ValueError):
             continue
         site = meta.parent
-        if isinstance(data, dict) and data.get("run_id") == run_id and not site.is_symlink():
+        if isinstance(data, dict) and data.get("run_id") == run_id and not is_link(site):
             found.append(site)
     return found
 
@@ -110,7 +111,7 @@ def baseline_is_linked(path: Path) -> bool:
     cursor = root
     for part in rel.parts:
         cursor = cursor / part
-        if cursor.is_symlink():
+        if is_link(cursor):
             return True
     return False
 

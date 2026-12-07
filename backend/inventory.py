@@ -23,6 +23,8 @@ import re
 import time
 from pathlib import Path
 
+from .safety import is_link
+
 ROOT = Path(__file__).resolve().parent.parent
 FOLDER = Path(os.environ.get("QPILOT_INVENTORY_DIR") or ROOT / "inventory")
 
@@ -45,7 +47,7 @@ def coverage_class(status: str) -> str:
 def load(host: str) -> dict:
     from .finalization import folder_is_linked
     f = _file(host)
-    if folder_is_linked(FOLDER) or not f.is_file() or f.is_symlink():
+    if folder_is_linked(FOLDER) or not f.is_file() or is_link(f):
         return {"host": host, "features": {}, "pages": {}, "runs": []}
     try:
         return json.loads(f.read_text(encoding="utf-8"))
@@ -58,7 +60,7 @@ def _requirements_by_test(run_dir: Path) -> dict[str, set[str]]:
     out: dict[str, set[str]] = {}
     f = Path(run_dir) / "test_cases.json"
     try:
-        cases = json.loads(f.read_text(encoding="utf-8")) if f.is_file() and not f.is_symlink() else []
+        cases = json.loads(f.read_text(encoding="utf-8")) if f.is_file() and not is_link(f) else []
     except (OSError, ValueError):
         cases = []
     for c in cases if isinstance(cases, list) else []:
@@ -75,7 +77,7 @@ def _requirement_code(run_dir: Path) -> dict[str, str]:
     f = Path(run_dir) / "generated_tests" / "test_flows_ai.py"
     out: dict[str, str] = {}
     try:
-        tree = ast.parse(f.read_text(encoding="utf-8")) if f.is_file() and not f.is_symlink() else None
+        tree = ast.parse(f.read_text(encoding="utf-8")) if f.is_file() and not is_link(f) else None
     except (OSError, SyntaxError, ValueError):
         tree = None
     for node in (tree.body if tree else []):
@@ -147,6 +149,6 @@ def merge(host: str, run_dir: Path, reg: dict | None = None) -> dict:
     if not folder_is_linked(FOLDER):
         FOLDER.mkdir(exist_ok=True)
         f = _file(host)
-        if not f.is_symlink():
+        if not is_link(f):
             f.write_text(json.dumps(inv, indent=1, default=str), encoding="utf-8")
     return inv

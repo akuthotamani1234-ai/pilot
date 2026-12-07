@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 
 from .finalization import read_json
-from .safety import redact
+from .safety import is_link, redact
 
 _ACTIVE: dict[str, subprocess.Popen] = {}
 _LOCK = threading.Lock()
@@ -42,8 +42,8 @@ def _write(root: Path, value: dict) -> None:
 def start(root: Path, repo_url: str, token: str, selected: list[str]) -> dict:
     from .finalization import folder_is_linked
     root = Path(root)
-    if (folder_is_linked(root) or (root / ".private").is_symlink()
-            or (root / ".private" / "repo_fix_status.json").is_symlink()):
+    if (folder_is_linked(root) or is_link(root / ".private")
+            or is_link(root / ".private" / "repo_fix_status.json")):
         from .repo_fix import RepoFixError
         raise RepoFixError("The reviewed proposal is a link, so it was not saved.")
     from .config import settings
@@ -105,7 +105,7 @@ def _worker():
         from .repo_fix import _local_copy
         from .repo_proposals import prepare_ai
         cost_dir = root / ".private" / "repo_cost"
-        if folder_is_linked(root) or (root / ".private").is_symlink() or cost_dir.is_symlink():
+        if folder_is_linked(root) or is_link(root / ".private") or is_link(cost_dir):
             from .repo_fix import RepoFixError
             raise RepoFixError("The reviewed proposal is a link, so it was not saved.")
         cost_dir.mkdir(parents=True, exist_ok=True)

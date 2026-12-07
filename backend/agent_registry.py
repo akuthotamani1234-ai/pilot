@@ -13,6 +13,8 @@ import time
 import uuid
 from pathlib import Path
 
+from .safety import is_link
+
 # stage -> (agent name, role, what it waits for)
 AGENTS = {
     "setup": ("Supervisor", "Validates the target, starts a project if needed, plans the run", []),
@@ -50,7 +52,7 @@ def _read(run_dir) -> dict:
 def _write(run_dir, data: dict) -> None:
     from .finalization import folder_is_linked
     path = _path(run_dir)
-    if folder_is_linked(path.parent) or path.is_symlink():
+    if folder_is_linked(path.parent) or is_link(path):
         return
     tmp = path.with_name(f".agents.{uuid.uuid4().hex[:8]}.tmp")
     tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")

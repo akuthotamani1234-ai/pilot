@@ -45,12 +45,19 @@ NAV_TIMEOUT_MS = int(os.environ.get("QA_NAV_TIMEOUT_MS", "30000"))  # time a pag
 TEST_TIMEOUT_S = float(os.environ.get("QA_TEST_TIMEOUT_S", "180"))
 
 
+def _is_link(path) -> bool:
+    """A symbolic link or a Windows directory junction (this file runs on its own, without the backend: the same rule
+    as backend/safety.py is_link - `is_symlink()` alone is False for a junction)."""
+    path = Path(path)
+    return path.is_symlink() or path.is_junction()
+
+
 def _output_is_linked(path: Path) -> bool:
     """A result file, or a folder on the way to it, that is a link is another run's file."""
     path = Path(path)
-    if path.is_symlink():
+    if _is_link(path):
         return True
-    return any(parent.is_symlink() for parent in path.parents)
+    return any(_is_link(parent) for parent in path.parents)
 
 
 _raw_run = Path(os.environ.get("QA_RUN_DIR") or Path(__file__).resolve().parent.parent)
@@ -289,7 +296,8 @@ _PROCESS_EVENTS = ("subprocess.Popen", "os.system", "os.exec", "os.posix_spawn",
 _NET_EVENTS = ("socket.__new__", "socket.connect", "socket.bind", "socket.getaddrinfo", "socket.gethostbyname",
                "socket.sendto", "socket.sendmsg", "http.client.connect")
 _FILE_EVENTS = ("os.remove", "os.rename", "os.replace", "os.rmdir", "os.mkdir", "shutil.rmtree", "shutil.move",
-                "shutil.copyfile", "os.truncate", "os.symlink", "os.link")
+                "shutil.copyfile", "os.truncate", "os.symlink", "os.link",
+                "_winapi.CreateJunction")  # (Windows: a junction needs no privilege - the same rule as a link)
 SENSITIVE = re.compile(r"(^|[\\/])(\.env|accounts|\.private|auth\.json|id_rsa|\.ssh|\.aws|\.git-credentials)([\\/]|$)",
                        re.I)
 
@@ -327,7 +335,9 @@ def _audit(event, args):
             isinstance(flags, int) and flags & (os.O_WRONLY | os.O_RDWR | os.O_APPEND | os.O_CREAT))
         if SENSITIVE.search(os.fsdecode(path)) or (writing and not _inside_run(path)) or _link_escapes(path):
             raise PermissionError(f"blocked by the test sandbox: open {os.fsdecode(path)!r}")
-    if event in _FILE_EVENTS and args and not all(_inside_run(a) for a in args[:2] if isinstance(a, (str, bytes))):
+    # (shutil.copyfile / shutil.rmtree report the Path objects they were given, not strings: checked the same way)
+    if event in _FILE_EVENTS and args and not all(_inside_run(a) for a in args[:2]
+                                                  if isinstance(a, (str, bytes, os.PathLike))):
         raise PermissionError(f"blocked by the test sandbox: {event}")
 
 
@@ -1090,7 +1100,7 @@ def _qa_evidence_shot(page, label: str) -> None:
         SHOT_DIR.mkdir(parents=True, exist_ok=True)
         test = (os.environ.get("PYTEST_CURRENT_TEST") or "test").split(" ")[0].split("::")[-1]
         path = SHOT_DIR / (re.sub(r"[^\w.-]+", "_", test)[:80] + "_" + re.sub(r"\W+", "_", str(label))[:20] + ".png")
-        if path.is_symlink():
+        if _is_link(path):
             return
         page.screenshot(path=str(path))
         print(f"[qa-evidence] {label}: {path.name}")
@@ -1999,7 +2009,7 @@ _DEP_NODES: dict = {}  # case -> the nodeids of this session that implement it
 
 
 def _load_deps() -> dict:
-    if DEPS_FILE.is_symlink() or not DEPS_FILE.is_file():
+    if _is_link(DEPS_FILE) or not DEPS_FILE.is_file():
         return {}
     try:
         data = json.loads(DEPS_FILE.read_text(encoding="utf-8"))
@@ -2030,7 +2040,7 @@ def _outcomes_so_far() -> dict:
         except (OSError, ValueError, AttributeError):
             pass
     for f in sorted(folder.glob("*.jsonl")):
-        if f.is_symlink() or not f.name.startswith(("results", "rerun", "recheck")):
+        if _is_link(f) or not f.name.startswith(("results", "rerun", "recheck")):
             continue
         try:
             for line in f.read_text(encoding="utf-8").splitlines():
@@ -2076,7 +2086,7 @@ def _qa_shared(key: str, default=None):
     mine = {r for c in (_cases_of(item) if item is not None else []) for r in requires.get(c, [])}
     found = default
     for f in sorted(RESULTS_FILE.parent.glob("shared.*.jsonl")):
-        if f.is_symlink():
+        if _is_link(f):
             continue
         try:
             for line in f.read_text(encoding="utf-8").splitlines():
@@ -2135,11 +2145,28 @@ def _pool_db():
 
 
 def _pid_alive(pid) -> bool:
+    """Whether a worker process still runs. Windows: asked through the process's exit code - signal 0 (os.kill) there
+    does not probe, it TERMINATES the process (and a finished worker's pid read as alive, so its lease was never
+    taken over)."""
     try:
-        os.kill(int(pid), 0)
+        pid = int(pid)
+    except (TypeError, ValueError):
+        return True
+    if os.name == "nt":
+        import _winapi
+        try:
+            handle = _winapi.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        except OSError as error:
+            return getattr(error, "winerror", None) == 5  # (access denied: it exists; invalid parameter: gone)
+        try:
+            return _winapi.GetExitCodeProcess(handle) == 259  # STILL_ACTIVE
+        finally:
+            _winapi.CloseHandle(handle)
+    try:
+        os.kill(pid, 0)
     except ProcessLookupError:
         return False
-    except (PermissionError, OSError, ValueError):
+    except (PermissionError, OSError):
         return True
     return True
 
@@ -3106,7 +3133,7 @@ def pytest_runtest_makereport(item, call):
                 path = SHOT_DIR / f"{_name(item)}{_SHOT_TAG}_{int(time.time())}.png"
                 try:
                     entry["url"] = p.url
-                    if not _output_is_linked(SHOT_DIR) and not path.is_symlink():
+                    if not _output_is_linked(SHOT_DIR) and not _is_link(path):
                         p.screenshot(path=str(path), full_page=True)
                         entry["screenshot"] = str(path)
                 except Exception:
@@ -3131,7 +3158,7 @@ def pytest_runtest_makereport(item, call):
             if p is not None and not p.is_closed():
                 try:
                     path = SHOT_DIR / f"{_name(item)}{_SHOT_TAG}_{int(time.time())}.png"
-                    if not _output_is_linked(SHOT_DIR) and not path.is_symlink():
+                    if not _output_is_linked(SHOT_DIR) and not _is_link(path):
                         p.screenshot(path=str(path), full_page=True)
                         entry.update(screenshot=str(path), url=p.url)
                 except Exception:

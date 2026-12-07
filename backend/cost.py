@@ -16,6 +16,7 @@ from contextvars import ContextVar
 from pathlib import Path
 
 from .config import settings
+from .safety import is_link
 
 # (input $, output $) per 1M tokens. Matched by the longest key contained in the model name.
 PRICES = {
@@ -121,7 +122,7 @@ def live_limits(run_dir, spent_usd: float) -> dict:
     WARN_AT. {} when the run recorded no limits."""
     path = Path(run_dir) / "ai_limits.json"
     try:
-        lim = json.loads(path.read_text(encoding="utf-8")) if path.is_file() and not path.is_symlink() else {}
+        lim = json.loads(path.read_text(encoding="utf-8")) if path.is_file() and not is_link(path) else {}
     except (OSError, ValueError):
         return {}
     if not lim or lim.get("provider") in (None, "none"):
@@ -155,7 +156,7 @@ def _usage_file(run_dir: Path) -> Path | None:
     from .finalization import folder_is_linked
     run_dir = Path(run_dir)
     path = run_dir / "llm_usage.jsonl"
-    if folder_is_linked(run_dir) or path.is_symlink():
+    if folder_is_linked(run_dir) or is_link(path):
         return None
     return path
 
@@ -297,7 +298,7 @@ def write_report(run_dir: Path, cases: list[dict], results: list[dict] | None) -
         report["coordination"] = {"error": type(error).__name__}
     from .finalization import folder_is_linked
     path = Path(run_dir) / "cost.json"
-    if not folder_is_linked(Path(run_dir)) and not path.is_symlink():
+    if not folder_is_linked(Path(run_dir)) and not is_link(path):
         path.write_text(json.dumps(report, indent=2), encoding="utf-8")
     return report
 
@@ -319,7 +320,7 @@ def _history(runs_dir: Path, limit: int = 50) -> list[dict]:
     except OSError:
         return []
     for f in files:
-        if f.is_symlink():
+        if is_link(f):
             continue
         try:
             d = json.loads(f.read_text(encoding="utf-8"))

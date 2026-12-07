@@ -10,6 +10,8 @@ def _load_dotenv(path: Path = Path(".env")) -> None:
     path = Path(path)
     if folder_is_linked(path) or not path.is_file():
         return
+    if os.environ.get("QPILOT_IGNORE_DOTENV") == "1" and _installation_dotenv(path):
+        return  # (this repository's own tests: never the owner's .env - its keys, caps and sampling stay out)
     for line in path.read_text(encoding="utf-8").splitlines():
         line = line.strip()
         if not line or line.startswith("#") or "=" not in line:
@@ -17,6 +19,15 @@ def _load_dotenv(path: Path = Path(".env")) -> None:
         key, value = line.split("=", 1)
         value = value.split(" #", 1)[0]  # allow inline comments:  MAX_PAGES=25   # comment
         os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+
+
+def _installation_dotenv(path: Path) -> bool:
+    """The installation's own .env (in the working folder or next to backend/), not a file a caller names."""
+    try:
+        here = path.resolve()
+        return here in (Path(".env").resolve(), Path(__file__).resolve().parent.parent / ".env")
+    except OSError:
+        return True
 
 
 _load_dotenv()

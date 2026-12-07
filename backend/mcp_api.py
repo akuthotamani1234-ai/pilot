@@ -2,6 +2,8 @@
 from fastapi import HTTPException, Request
 from fastapi.encoders import jsonable_encoder
 
+from .safety import is_link
+
 
 def register_mcp_api(app, jobs, lock, run_dir, read_json, presence=None, visible_job=None):
     @app.get("/api/mcp/info")
@@ -69,7 +71,7 @@ def register_mcp_api(app, jobs, lock, run_dir, read_json, presence=None, visible
             raise HTTPException(400, "Choose summary, results, failures, cases, pages, screens, crawl or coverage.")
         directory = run_dir(run)
         path = directory / allowed[section]
-        if path.is_symlink():
+        if is_link(path):
             raise HTTPException(400, "This report file is a link.")
         if not path.is_file():
             return {"run": run, "section": section, "available": False, "items": [], "total": 0}

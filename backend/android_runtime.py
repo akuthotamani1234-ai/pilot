@@ -6,6 +6,7 @@ from pathlib import Path
 from selenium.common.exceptions import NoSuchElementException, StaleElementReferenceException
 
 from .android import AndroidEnvironmentError, find_unique, inspect_driver, safe_navigation_elements
+from .safety import is_link
 
 
 def device_unavailable(error):
@@ -171,7 +172,7 @@ def load_auto_contract(run_dir) -> dict | None:
     from .finalization import folder_is_linked
 
     path = Path(run_dir) / ".private" / "auto_contract.json"
-    if path.is_symlink() or folder_is_linked(path.parent) or not path.is_file():
+    if is_link(path) or folder_is_linked(path.parent) or not path.is_file():
         return None
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))

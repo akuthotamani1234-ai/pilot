@@ -28,6 +28,7 @@ import json
 from pathlib import Path
 
 from .atlassian.prerequisites import all_requirements_of, cycles
+from .safety import is_link
 
 PLAN_FILE = "dependencies.json"
 NOT_PASSING = ("Failed", "Blocked")
@@ -126,7 +127,7 @@ def write_plan(run_dir: Path, cases: list[dict]) -> dict:
 
 def read_plan(run_dir: Path) -> dict:
     path = Path(run_dir) / PLAN_FILE
-    if path.is_symlink() or not path.is_file():
+    if is_link(path) or not path.is_file():
         return {}
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -203,7 +204,7 @@ def run_view(run_dir: Path) -> dict:
         return {"available": False, "why": "This run declared no prerequisites between its test cases."}
     path = run_dir / "test_cases.json"
     cases = []
-    if not path.is_symlink() and path.is_file():
+    if not is_link(path) and path.is_file():
         try:
             cases = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):

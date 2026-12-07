@@ -24,6 +24,7 @@ from pathlib import Path
 from . import runctl
 from .config import settings
 from .human_review import withhold_unanswered
+from .safety import is_link
 from .state import QAState
 
 
@@ -149,13 +150,13 @@ def review_gate_agent(state: QAState) -> QAState:
     print(f"  [review] {len(qs)} question(s) and {len(listed)} test case(s) for you to review in the chat (or "
           f"runs/{run_dir.name}/review_request.json) - waiting up to {settings.review_timeout_s} s", flush=True)
     answers_file, deadline = run_dir / "review_answers.json", time.time() + settings.review_timeout_s
-    if run_dir.is_symlink() or answers_file.is_symlink():
+    if is_link(run_dir) or is_link(answers_file):
         answers_ready = False
     else:
         answers_ready = answers_file.is_file()
         while time.time() < deadline and not answers_ready and not runctl.stopping():
             time.sleep(1)
-            answers_ready = answers_file.is_file() and not answers_file.is_symlink()
+            answers_ready = answers_file.is_file() and not is_link(answers_file)
     if not answers_ready:
         cases, held = withhold_unanswered(cases)
         note = "Review: no answers in time - the test cases run as designed."

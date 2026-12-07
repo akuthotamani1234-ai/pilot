@@ -19,6 +19,8 @@ import json
 from collections import Counter
 from pathlib import Path
 
+from .safety import is_link
+
 GROUPS = {"links": "URL and link checks",
           "page_checks": "Page checks (each page opens, no JavaScript errors, pictures load)",
           "input_checks": "Input value checks (values typed into boxes - forms are never sent)",
@@ -203,7 +205,7 @@ def more_checks(registry: dict | None, test_dir: Path | None) -> list[dict]:
 def _run_json(path: Path):
     """JSON from this run. A linked file or folder is not read."""
     from .finalization import folder_is_linked
-    if path.is_symlink() or folder_is_linked(path.parent) or not path.is_file():
+    if is_link(path) or folder_is_linked(path.parent) or not path.is_file():
         return None
     try:
         return json.loads(path.read_text(encoding="utf-8"))

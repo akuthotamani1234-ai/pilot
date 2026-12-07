@@ -13,6 +13,7 @@ from datetime import datetime
 from pathlib import Path
 
 from .config import settings
+from .safety import is_link
 
 RECHECKABLE = ("product_defect", "rule_violation", "suspect", "assertion_failure")  # (bugs + questions, not script
 #                                                                                   problems: those need a new run)
@@ -23,7 +24,7 @@ SAFE_SETTINGS = ("allowed_hosts", "environment", "allow_actions", "test_payment"
 def _json(path: Path, default):
     path = Path(path)
     from .finalization import folder_is_linked
-    if path.is_symlink() or folder_is_linked(path.parent):
+    if is_link(path) or folder_is_linked(path.parent):
         return default
     try:
         return json.loads(path.read_text(encoding="utf-8"))

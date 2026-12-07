@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 from .android import AndroidEnvironmentError
+from .safety import is_link
 
 MODES = {"legacy", "none", "existing", "create"}
 
@@ -43,8 +44,8 @@ def initialize(session) -> None:
     from .finalization import folder_is_linked
     root = Path(session.device.stop_path.parent)
     public, private = root / "account_setup.json", root / ".private" / "auto_secrets.json"
-    if (folder_is_linked(root) or public.is_symlink() or private.is_symlink()
-            or (root / ".private").is_symlink()):
+    if (folder_is_linked(root) or is_link(public) or is_link(private)
+            or is_link(root / ".private")):
         return
     if public.is_file():
         saved = json.loads(public.read_text(encoding="utf-8"))

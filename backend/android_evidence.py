@@ -11,7 +11,7 @@ import re
 import subprocess
 from pathlib import Path
 
-from .safety import redact
+from .safety import is_link, redact
 
 LINE = re.compile(r"^\s*(?P<time>\d+\.\d+)\s+(?P<pid>\d+)\s+\d+\s+(?P<level>[VDIWEFA])\s+(?P<tag>[^:]*?)\s*:\s?(?P<message>.*)$")
 MAX_VIDEO_BYTES = 40 * 1024 * 1024
@@ -103,7 +103,7 @@ def save_log(run_dir: Path, case_id: str, lines: list[str], package: str, device
         return None
     path = run_dir / "logcat" / f"{case_id}.txt"
     path.parent.mkdir(exist_ok=True)
-    if path.is_symlink() or folder_is_linked(path.parent):
+    if is_link(path) or folder_is_linked(path.parent):
         return None
     path.write_text(redact("\n".join(kept[-400:])) + "\n", encoding="utf-8")
     return rel
@@ -136,6 +136,6 @@ def stop_recording(driver, run_dir: Path, case_id: str, keep: bool) -> str | Non
     from .finalization import write_bytes_unless_linked
     run_dir = Path(run_dir)
     path = run_dir / "videos" / f"{case_id}.mp4"
-    if run_dir.is_symlink() or not write_bytes_unless_linked(path, raw):
+    if is_link(run_dir) or not write_bytes_unless_linked(path, raw):
         return None
     return f"videos/{case_id}.mp4"

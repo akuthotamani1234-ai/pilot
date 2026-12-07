@@ -11,6 +11,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from .config import settings
+from .safety import is_link
 
 
 def enabled(local_target: bool) -> bool:
@@ -80,7 +81,7 @@ def append(run_dir: Path, name: str, data: dict) -> None:
     run = Path(run_dir)
     folder = run / "jscov"
     from .finalization import append_text_unless_linked, folder_is_linked
-    if folder_is_linked(run) or folder.is_symlink():
+    if folder_is_linked(run) or is_link(folder):
         return
     append_text_unless_linked(folder / f"{key}.jsonl", json.dumps(data) + "\n")
 
@@ -100,11 +101,11 @@ def summary(run_dir: Path, host: str) -> dict | None:
     run = Path(run_dir)
     d = run / "jscov"
     from .finalization import folder_is_linked
-    if folder_is_linked(run) or d.is_symlink() or not d.is_dir():
+    if folder_is_linked(run) or is_link(d) or not d.is_dir():
         return None
     scripts: dict[str, dict] = {}
     for f in d.glob("*.jsonl"):
-        if f.is_symlink():
+        if is_link(f):
             continue
         for line in f.read_text(encoding="utf-8", errors="replace").splitlines():
             try:

@@ -17,13 +17,13 @@ from backend.android import (
 from backend.android_accounts import reset_for_check
 from backend.android_evidence import app_problem, device_time, read_log, save_log, start_recording, stop_recording
 from backend.android_runtime import MobileRuntime, device_unavailable, read_only_case, same_screen
-from backend.safety import redact
+from backend.safety import is_link, redact
 
 
 def _load_mobile_json(path: Path):
     """JSON from this run. A link, or a folder on the way to it, is not this run's file."""
     path = Path(path)
-    if path.is_symlink() or any(parent.is_symlink() for parent in path.parents):
+    if is_link(path) or any(is_link(parent) for parent in path.parents):
         raise AndroidEnvironmentError("The Android run is a link.")
     return json.loads(path.read_text(encoding="utf-8"))
 
@@ -53,9 +53,9 @@ def _app_package():
 def _is_linked(path):
     """True when this file, or a folder on the way to it, is a link."""
     path = Path(path)
-    if path.is_symlink():
+    if is_link(path):
         return True
-    return any(parent.is_symlink() for parent in path.parents)
+    return any(is_link(parent) for parent in path.parents)
 
 
 def _session_unavailable() -> bool:
@@ -88,7 +88,7 @@ def _append(name, record):
     if not name or name in {".", ".."} or "/" in str(name) or "\\" in str(name):
         return
     path = RUN / name
-    if path.is_symlink() or any(parent.is_symlink() for parent in path.parents):
+    if is_link(path) or any(is_link(parent) for parent in path.parents):
         return
     with path.open("a", encoding="utf-8") as output:
         output.write(redact(json.dumps(record, ensure_ascii=False)) + "\n")

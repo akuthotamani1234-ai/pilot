@@ -20,6 +20,8 @@ import os
 import re
 from pathlib import Path
 
+from .safety import is_link
+
 ENV = "QA_REQUIREMENT_TESTS"
 ONLY_ENV = "QA_REQUIREMENTS_ONLY"
 ID = re.compile(r"^rq_[a-z0-9_]{1,80}$")
@@ -31,7 +33,7 @@ def load() -> list[dict]:
     handoff = os.environ.get(ENV + "_FILE", "")
     if handoff:  # (the full list, with validated automation - server._launch_run)
         path = Path(handoff)
-        if not path.is_file() or path.is_symlink() or path.parent.is_symlink() or path.parent.name != ".handoff":
+        if not path.is_file() or is_link(path) or is_link(path.parent) or path.parent.name != ".handoff":
             raise ValueError("The selected requirement tests handoff is unavailable.")
         raw = path.read_text(encoding="utf-8")
     if not raw.strip() and os.environ.get(ONLY_ENV) != "1":
@@ -401,14 +403,14 @@ def write_deferred(run_dir, deferred: list[dict], budget: int) -> None:
             f"another execution or a smaller batch.")})
     if rows:
         path.write_text(json.dumps(rows, indent=1), encoding="utf-8")
-    elif path.is_file() and not path.is_symlink():
+    elif path.is_file() and not is_link(path):
         path.unlink()
 
 
 def read_deferred(run_dir) -> dict[str, str]:
     """{requirement test case id: reason} from a run's ledger ({} when none)."""
     path = Path(run_dir) / DEFERRED_FILE
-    if not path.is_file() or path.is_symlink():
+    if not path.is_file() or is_link(path):
         return {}
     try:
         rows = json.loads(path.read_text(encoding="utf-8"))
@@ -576,7 +578,7 @@ def audit_assertions(cases, results, run_dir):
         if hit.get("file") != "test_flows_ai.py":
             continue
         path = Path(run_dir) / "generated_tests" / hit["file"]
-        if not path.is_file() or path.is_symlink() or path.parent.is_symlink():
+        if not path.is_file() or is_link(path) or is_link(path.parent):
             continue
         try:
             source = path.read_text()

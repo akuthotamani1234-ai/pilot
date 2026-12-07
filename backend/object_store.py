@@ -11,6 +11,8 @@ import shutil
 from pathlib import Path
 from urllib.parse import urlparse
 
+from .safety import is_link
+
 
 class ObjectStoreError(RuntimeError):
     pass
@@ -19,9 +21,9 @@ class ObjectStoreError(RuntimeError):
 def _root_is_linked(root: Path) -> bool:
     """True when this folder, or a folder on the way to it, is a link."""
     root = Path(root)
-    if root.is_symlink():
+    if is_link(root):
         return True
-    return any(parent.is_symlink() for parent in root.parents)
+    return any(is_link(parent) for parent in root.parents)
 
 
 class LocalObjectStore:
@@ -56,7 +58,7 @@ class LocalObjectStore:
 
     def list_keys(self, prefix: str = "") -> list[str]:
         out = []
-        if self.root.is_symlink():
+        if is_link(self.root):
             return out
 
         def walk(directory: Path) -> None:
@@ -65,7 +67,7 @@ class LocalObjectStore:
             except OSError:
                 return
             for path in children:
-                if path.is_symlink():
+                if is_link(path):
                     continue
                 if path.is_dir():
                     walk(path)
@@ -83,12 +85,12 @@ class LocalObjectStore:
         parts = [part for part in clean.split("/") if part]
         if not parts or any(part in {".", ".."} for part in parts):
             raise ObjectStoreError("invalid object key")
-        if self.root.is_symlink():
+        if is_link(self.root):
             raise ObjectStoreError("object key escapes store root")
         cursor = self.root
         for part in parts:
             cursor = cursor / part
-            if cursor.is_symlink():
+            if is_link(cursor):
                 raise ObjectStoreError("object key escapes store root")
         try:
             cursor.resolve().relative_to(self.root.resolve())

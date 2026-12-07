@@ -28,7 +28,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from ..llm import LLMError, ask_llm, extract_json, llm_enabled, load_prompt
-from ..safety import redact
+from ..safety import is_link, redact
 from ..state import QAState
 
 SEVERITY = {"http_status": "medium", "page_failed": "critical", "product_defect": "high", "console_error": "medium",
@@ -516,7 +516,7 @@ def _case_of(r: dict, cases: list[dict]) -> dict | None:
 def _save_failures(run_dir: Path, failures: list) -> None:
     from ..finalization import folder_is_linked
     path = Path(run_dir) / "failures.json"
-    if folder_is_linked(Path(run_dir)) or path.is_symlink():
+    if folder_is_linked(Path(run_dir)) or is_link(path):
         return
     path.write_text(json.dumps(failures, indent=2), encoding="utf-8")
 
@@ -528,7 +528,7 @@ def load_saved_results(run_dir: Path | str) -> list[dict]:
     if folder_is_linked(run_dir):
         return []
     final = run_dir / "results.json"
-    if final.is_file() and not final.is_symlink():
+    if final.is_file() and not is_link(final):
         try:
             data = json.loads(final.read_text(encoding="utf-8"))
             if isinstance(data, list):
@@ -540,7 +540,7 @@ def load_saved_results(run_dir: Path | str) -> list[dict]:
     paths = [run_dir / "results.jsonl", *sorted(run_dir.glob("results.gw*.jsonl")),
              *sorted(run_dir.glob("results_bg*.jsonl")), run_dir / "android_results.jsonl"]
     for path in paths:
-        if path.is_symlink() or not path.exists():
+        if is_link(path) or not path.exists():
             continue
         try:
             lines = path.read_text(encoding="utf-8").splitlines()
@@ -709,7 +709,7 @@ def ensure_findings_from_results(
     if results is None:
         results = load_saved_results(run_dir)
     cases_path = run_dir / "test_cases.json"
-    if cases is None and cases_path.is_file() and not cases_path.is_symlink():
+    if cases is None and cases_path.is_file() and not is_link(cases_path):
         try:
             loaded = json.loads(cases_path.read_text(encoding="utf-8"))
             cases = loaded if isinstance(loaded, list) else []
@@ -718,7 +718,7 @@ def ensure_findings_from_results(
     cases = cases or []
     pages = {p["url"]: p for p in (app_map or []) if p.get("url")}
     map_path = run_dir / "app_map.json"
-    if not pages and map_path.is_file() and not map_path.is_symlink():
+    if not pages and map_path.is_file() and not is_link(map_path):
         try:
             am = json.loads(map_path.read_text(encoding="utf-8"))
             pages = {p["url"]: p for p in am if isinstance(p, dict) and p.get("url")} if isinstance(am, list) else {}
@@ -727,7 +727,7 @@ def ensure_findings_from_results(
 
     existing: list[dict] = []
     path = run_dir / "failures.json"
-    if path.is_file() and not path.is_symlink():
+    if path.is_file() and not is_link(path):
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
             if isinstance(data, list):

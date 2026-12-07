@@ -4,6 +4,7 @@ import shutil
 from pathlib import Path
 
 from .finalization import read_json
+from .safety import is_link
 
 METADATA = ("app_map.json", "results.json", "test_cases.json", "crawl.json", "components.json", "registry.json",
             "execution.json", "failures.json", "login.json", "visual.json", "llm_usage.jsonl", "created.jsonl")
@@ -12,9 +13,9 @@ METADATA = ("app_map.json", "results.json", "test_cases.json", "crawl.json", "co
 def _ancestor_is_linked(path: Path) -> bool:
     """True when this folder, or a folder on the way to it, is a link."""
     path = Path(path)
-    if path.is_symlink():
+    if is_link(path):
         return True
-    return any(parent.is_symlink() for parent in path.parents)
+    return any(is_link(parent) for parent in path.parents)
 
 
 def rebuild(source: Path, destination: Path) -> dict:
@@ -31,16 +32,16 @@ def rebuild(source: Path, destination: Path) -> dict:
     destination.mkdir(parents=True, exist_ok=True)
     for name in METADATA:
         item = source / name
-        if item.is_symlink() or not item.exists():
+        if is_link(item) or not item.exists():
             continue
         shutil.copy2(item, destination / name)
     for folder in ("generated_tests", "html"):
         folder_path = source / folder
-        if folder_path.is_symlink() or not folder_path.is_dir():
+        if is_link(folder_path) or not folder_path.is_dir():
             continue
         shutil.copytree(folder_path, destination / folder, ignore=_ignore_linked)
     for path in source.glob("results*.jsonl"):
-        if path.is_symlink():
+        if is_link(path):
             continue
         shutil.copy2(path, destination / path.name)
     pages, results = read_json(source / "app_map.json", []), read_json(source / "results.json", [])
@@ -49,7 +50,7 @@ def rebuild(source: Path, destination: Path) -> dict:
         if relative_path_is_linked(source_path, str(name)):
             continue
         original = (source / name).resolve()
-        if original.is_relative_to(source) and original.is_file() and not (source_path / name).is_symlink():
+        if original.is_relative_to(source) and original.is_file() and not is_link(source_path / name):
             target = destination / original.relative_to(source)
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(original, target)
@@ -81,7 +82,7 @@ def _ignore_linked(folder, names):
     skip = {"__pycache__", ".pytest_cache"}
     base = Path(folder)
     for name in names:
-        if (base / name).is_symlink():
+        if is_link(base / name):
             skip.add(name)
     return skip
 

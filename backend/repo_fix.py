@@ -26,6 +26,7 @@ from pathlib import Path
 import requests
 
 from .codefix import del_attr, set_attr
+from .safety import is_link
 
 GH = "https://api.github.com"
 SOURCE_EXT = {".html", ".htm", ".jsx", ".tsx", ".js", ".ts", ".vue", ".svelte", ".php", ".erb", ".hbs", ".ejs",
@@ -114,7 +115,7 @@ def _source_files(root: Path) -> list[Path]:
     files = []
     for p in root.rglob("*"):
         rel = p.relative_to(root).parts
-        if p.is_file() and not p.is_symlink() and p.resolve().is_relative_to(root.resolve()) \
+        if p.is_file() and not is_link(p) and p.resolve().is_relative_to(root.resolve()) \
                 and p.suffix.lower() in SOURCE_EXT and not SKIP_DIRS.intersection(rel) \
                 and p.stat().st_size <= MAX_FILE:
             files.append(p)
@@ -133,8 +134,8 @@ def prepare(run_dir: Path, repo_url: str, token: str) -> dict:
     run_dir = Path(run_dir)
     fixes_path = run_dir / "fixes.json"
     from .finalization import folder_is_linked
-    if (folder_is_linked(run_dir) or fixes_path.is_symlink()
-            or (run_dir / "repo_fix_plan.json").is_symlink()):
+    if (folder_is_linked(run_dir) or is_link(fixes_path)
+            or is_link(run_dir / "repo_fix_plan.json")):
         raise RepoFixError("The reviewed proposal is a link, so it was not saved.")
     owner, repo = parse_repo(repo_url)
     fixes = json.loads(fixes_path.read_text(encoding="utf-8")) if fixes_path.exists() else []

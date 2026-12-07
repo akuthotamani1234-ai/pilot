@@ -204,3 +204,12 @@ def test_async_category_verifies_every_expected_item_in_the_list(browser):
     with pytest.raises(AssertionError, match="Expected list items missing"):
         ns["_check_learned"](page, [], dict(spec, revealed=["Paper", "Missing"]))
     page.close()
+
+
+def test_an_approved_cases_quoted_wording_is_evidence_but_an_ai_designed_cases_is_not():
+    code = script("page.locator('#add').click()\nexpect(page.locator('body')).to_contain_text('Sauce Labs Backpack')")
+    pages = [{"buttons": [{"selector": "#add"}]}]
+    approved = {"id": "f", "my_test": "rq_1", "expected": "the cart shows 'Sauce Labs Backpack'"}
+    designed = {"id": "f", "expected": "the cart shows 'Sauce Labs Backpack'"}
+    assert ai_grounding.grounding_problem(code, pages, gen._approved_wording([approved])) is None
+    assert "Body text is not evidence" in ai_grounding.grounding_problem(code, pages, gen._approved_wording([designed]))

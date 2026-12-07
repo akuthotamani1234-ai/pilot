@@ -3,7 +3,7 @@ import hashlib
 import json
 from pathlib import Path
 
-from .safety import redact
+from .safety import is_link, redact
 
 ADVERSE = {"failed", "error", "inconclusive"}
 
@@ -11,9 +11,9 @@ ADVERSE = {"failed", "error", "inconclusive"}
 def folder_is_linked(path: Path) -> bool:
     """True when this folder, or a folder on the way to it, is a link."""
     path = Path(path)
-    if path.is_symlink():
+    if is_link(path):
         return True
-    return any(parent.is_symlink() for parent in path.parents)
+    return any(is_link(parent) for parent in path.parents)
 
 
 def path_unless_linked(folder: Path, name: str) -> Path | None:
@@ -29,7 +29,7 @@ def path_unless_linked(folder: Path, name: str) -> Path | None:
 def write_bytes_unless_linked(path: Path, data: bytes) -> bool:
     """Write bytes at this path. A linked file or folder is left untouched."""
     path = Path(path)
-    if path.is_symlink() or folder_is_linked(path.parent):
+    if is_link(path) or folder_is_linked(path.parent):
         return False
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(data)
@@ -40,7 +40,7 @@ def copy_unless_linked(src: Path, dest: Path) -> bool:
     """Copy one real file onto another. A linked source or destination is left untouched."""
     import shutil
     src, dest = Path(src), Path(dest)
-    if folder_is_linked(src) or not src.is_file() or dest.is_symlink() or folder_is_linked(dest.parent):
+    if folder_is_linked(src) or not src.is_file() or is_link(dest) or folder_is_linked(dest.parent):
         return False
     dest.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(src, dest)
@@ -51,12 +51,12 @@ def append_text_unless_linked(path: Path, text: str) -> bool:
     """Append to a real file. A linked file or folder is left untouched."""
     path = Path(path)
     parent = path.parent
-    if path.is_symlink() or folder_is_linked(parent):
+    if is_link(path) or folder_is_linked(parent):
         return False
     try:
         if not parent.exists():
             parent.mkdir(exist_ok=True)
-        if path.is_symlink() or folder_is_linked(parent) or not parent.is_dir():
+        if is_link(path) or folder_is_linked(parent) or not parent.is_dir():
             return False
         with path.open("a", encoding="utf-8") as handle:
             handle.write(text)
@@ -80,11 +80,11 @@ def private_file(run_dir: Path, name: str) -> Path | None:
     if not name or Path(name).is_absolute() or "/" in name or "\\" in name or name in {".", ".."}:
         return None
     private = run_dir / ".private"
-    if folder_is_linked(run_dir) or private.is_symlink():
+    if folder_is_linked(run_dir) or is_link(private):
         return None
     private.mkdir(exist_ok=True)
     path = private / name
-    if path.is_symlink():
+    if is_link(path):
         return None
     return path
 
@@ -100,7 +100,7 @@ def save_login_state(run_dir: Path, write) -> bool:
 
 def _path_is_linked(path: Path) -> bool:
     path = Path(path)
-    return path.is_symlink() or folder_is_linked(path.parent)
+    return is_link(path) or folder_is_linked(path.parent)
 
 
 def read_json(path: Path, default):
@@ -128,7 +128,7 @@ def ingest_results(state: dict, *, recover: bool = True) -> list[dict]:
         if isinstance(result, dict) and result.get("nodeid"):
             rows[result["nodeid"]] = result
     for path in sorted(root.glob("results*.jsonl")):
-        if path.is_symlink():
+        if is_link(path):
             continue
         try:
             lines = path.read_text(encoding="utf-8").splitlines()
@@ -213,7 +213,7 @@ def reconcile(state: dict, *, save: bool = True, recover: bool = True) -> dict:
                             ("pending_cases.json", {"pending": pending, "completed_nodeids": sorted(
                                 r["nodeid"] for r in results)})):
             dest = root / name
-            if folder_is_linked(root) or dest.is_symlink():
+            if folder_is_linked(root) or is_link(dest):
                 continue
             dest.write_text(json.dumps(value, indent=2), encoding="utf-8")
     return recovered

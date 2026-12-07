@@ -3,7 +3,7 @@ import base64
 import json
 from pathlib import Path
 
-from .safety import redact, redact_data
+from .safety import is_link, redact, redact_data
 
 
 def read_events(root: Path, after: str = "", limit: int = 150) -> dict:
@@ -20,7 +20,7 @@ def read_events(root: Path, after: str = "", limit: int = 150) -> dict:
     events = []
     # Per-file offsets avoid skipping a late event from another worker.
     for path in sorted(root.glob("events.*.jsonl")):
-        if path.is_symlink() or folder_is_linked(path.parent):
+        if is_link(path) or folder_is_linked(path.parent):
             continue
         offset = offsets.get(path.name, 0)
         try:

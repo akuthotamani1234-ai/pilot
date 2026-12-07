@@ -35,9 +35,15 @@ ROOT = Path(__file__).resolve().parent.parent
 SECRET = "sk-phase7-raw-key-never-stored-123"
 
 
-def _workers(n, *, credential, hold, limit, budget=None, est_cost=None, execution="ex-1", ttl=60, release=True):
+def _workers(n, *, credential, hold, limit, budget=None, est_cost=None, execution="ex-1", ttl=60, release=True,
+             together=False):
+    """n worker processes reserving one AI request each. together=True: they all reserve at the same moment (a start
+    barrier) - starting a process can take longer than `hold` on a busy machine, and a worker that already finished
+    has released its reservation."""
+    start = time.time() + 8 if together else 0
     code = (
         "import sys, time; from backend.llm import coordination as co\n"
+        f"while time.time() < {start!r}:\n    time.sleep(0.005)\n"
         f"try:\n"
         f"    rid = co.reserve(provider='openai', model='m', credential={credential!r}, execution={execution!r},"
         f" est_in=10, reserved_out=10, est_cost={est_cost!r}, budget_usd={budget!r}, max_in_flight={limit},"
@@ -87,7 +93,7 @@ def test_b_separate_credentials_are_isolated():
 
 
 def test_c_simultaneous_reservations_cannot_pass_the_budget():
-    out = _workers(6, credential="openai:b", hold=0.5, limit=10, budget=1.0, est_cost=0.4)
+    out = _workers(6, credential="openai:b", hold=0.5, limit=10, budget=1.0, est_cost=0.4, together=True)
     assert out.count("done") == 2 and out.count("refused") == 4  # (0.4 + 0.4 <= 1.0 < 0.4 * 3)
 
 

@@ -19,7 +19,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from ..migrate import sqlite_path_is_linked
-from ..safety import register_secret_names, register_secret_values
+from ..safety import is_link, register_secret_names, register_secret_values
 from ..secret_store import protect, unprotect
 from .models import LOOKS_LIKE_SECRET, READ_SECRET_NAME
 
@@ -31,7 +31,7 @@ _lock = threading.Lock()
 
 def _file(path: Path | None) -> Path:
     f = Path(path) if path else DEFAULT_FILE
-    if sqlite_path_is_linked(f) or f.is_symlink():
+    if sqlite_path_is_linked(f) or is_link(f):
         raise ValueError("The credentials file is a link.")
     return f
 

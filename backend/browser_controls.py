@@ -12,6 +12,7 @@ from urllib.parse import urlparse
 
 from .data_lifecycle import production_environment
 from .env_controls import CONTROLS, action_still_blocked, enable_control
+from .safety import is_link
 
 # A fixed instant, not "now": the page must not ask the network what time it is.
 FIXED_CLOCK_ISO = "2020-01-01T00:00:00.000Z"
@@ -48,7 +49,7 @@ _CLOCK_JS = f"""(() => {{
 def _read(path: Path) -> dict | None:
     path = Path(path)
     from .finalization import folder_is_linked
-    if path.is_symlink() or folder_is_linked(path.parent):
+    if is_link(path) or folder_is_linked(path.parent):
         return None
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))

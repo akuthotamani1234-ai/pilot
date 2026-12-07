@@ -10,6 +10,7 @@ from datetime import datetime
 from pathlib import Path
 
 from .agents.change_detection import run_read_block
+from .safety import is_link
 
 WORST = ["Ready", "Ready with Risks", "Insufficient Evidence", "Not Ready"]
 
@@ -17,7 +18,7 @@ WORST = ["Ready", "Ready with Risks", "Insufficient Evidence", "Not Ready"]
 def _read(p: Path, default):
     p = Path(p)
     from .finalization import folder_is_linked
-    if p.is_symlink() or folder_is_linked(p.parent):
+    if is_link(p) or folder_is_linked(p.parent):
         return default
     try:
         return json.loads(p.read_text(encoding="utf-8"))
@@ -59,7 +60,7 @@ def merge_runs(run_dirs: list[Path], runs_dir: Path) -> Path:
     if folder_is_linked(runs_dir):
         raise ValueError("The runs folder is a link.")
     out = runs_dir / f"merged_{datetime.now():%Y%m%d_%H%M%S}"
-    if out.is_symlink() or (out / "summary.json").is_symlink() or (out / "report.html").is_symlink():
+    if is_link(out) or is_link(out / "summary.json") or is_link(out / "report.html"):
         raise ValueError("The merged report is a link.")
     out.mkdir(parents=True, exist_ok=True)
     summary = {"merged": [r["run"] for r in runs], "verdict": verdict, "runs": runs,

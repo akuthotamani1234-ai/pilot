@@ -3,13 +3,14 @@ import json
 from pathlib import Path
 
 from .android_runtime import read_only_case
+from .safety import is_link
 
 
 def records(path: Path) -> list[dict]:
     path = Path(path)
     from .finalization import folder_is_linked
     rows = []
-    if path.is_symlink() or folder_is_linked(path.parent) or not path.is_file():
+    if is_link(path) or folder_is_linked(path.parent) or not path.is_file():
         return rows
     for line in path.read_text(encoding="utf-8").splitlines():
             try:
@@ -44,7 +45,7 @@ def snapshot(root: Path) -> dict:
     root = Path(root)
     from .finalization import folder_is_linked
     cases_path = root / "test_cases.json"
-    if folder_is_linked(root) or cases_path.is_symlink():
+    if folder_is_linked(root) or is_link(cases_path):
         return {"pending": [], "completed": 0, "uncertain": [], "can_resume": False}
     cases = json.loads(cases_path.read_text(encoding="utf-8"))
     result = plan(root, cases)

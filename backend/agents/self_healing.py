@@ -27,6 +27,7 @@ from pathlib import Path
 
 from ..human_review import proposal_fields
 from ..llm import LLMError, ask_llm, extract_code, llm_enabled, load_prompt
+from ..safety import is_link
 from ..state import QAState
 from .script_generator import _ident, fix_value_expects, validate_script
 from .test_design import lean
@@ -67,8 +68,8 @@ def _file_with(selector: str, test_dir: Path, failed_file: str) -> str | None:
     from ..finalization import folder_is_linked
     if folder_is_linked(test_dir):
         return None
-    names = [failed_file] + sorted(f.name for f in test_dir.glob("steps_*.py") if not f.is_symlink()) \
-        + sorted(f.name for f in test_dir.glob("test_*.py") if not f.is_symlink())
+    names = [failed_file] + sorted(f.name for f in test_dir.glob("steps_*.py") if not is_link(f)) \
+        + sorted(f.name for f in test_dir.glob("test_*.py") if not is_link(f))
     for name in dict.fromkeys(names):
         f = test_dir / name
         if _script_is_linked(test_dir, name):
@@ -87,7 +88,7 @@ def _baseline_map(state: QAState) -> list[dict]:
         return []
     f = Path(ch["baseline_dir"], "app_map.json")
     from ..finalization import folder_is_linked
-    if f.is_symlink() or folder_is_linked(f.parent):
+    if is_link(f) or folder_is_linked(f.parent):
         return []
     try:
         return json.loads(f.read_text(encoding="utf-8")) if f.exists() else []
@@ -113,7 +114,7 @@ def _old_page(state: QAState, new_page: dict) -> dict | None:
         return None
     f = Path(ch["baseline_dir"], "app_map.json")
     from ..finalization import folder_is_linked
-    if f.is_symlink() or folder_is_linked(f.parent) or not f.exists():
+    if is_link(f) or folder_is_linked(f.parent) or not f.exists():
         return None
     old_slug = ch.get("baseline_slug", {}).get(new_page["slug"])
     return next((p for p in json.loads(f.read_text(encoding="utf-8")) if p["slug"] == old_slug), None)
@@ -337,7 +338,7 @@ def self_healing_agent(state: QAState) -> QAState:
                 "healing_log": list(state.get("healing_log") or []),
                 "unhealable": list(state.get("unhealable") or []),
                 "log": list(state.get("log") or []) + [note]}
-    if not backup_dir.is_symlink():
+    if not is_link(backup_dir):
         backup_dir.mkdir(exist_ok=True)
     rnd = state.get("heal_round", 0) + 1
     unhealable = list(state.get("unhealable", []))
@@ -489,11 +490,11 @@ def self_healing_agent(state: QAState) -> QAState:
                 unhealable.append(f["nodeid"])
                 log.append(entry)
                 continue
-            if not backup_dir.is_symlink():
+            if not is_link(backup_dir):
                 backup = backup_dir / f"{path.stem}.round{rnd}.before.py"
-                if not backup.is_symlink() and not backup.exists():
+                if not is_link(backup) and not backup.exists():
                     shutil.copy(path, backup)
-                if not backup.is_symlink():
+                if not is_link(backup):
                     entry["backup"] = backup.relative_to(run_dir).as_posix()
             path.write_text(after, encoding="utf-8")
             entry.update(proposal_fields(f.get("error") or ""))
@@ -511,7 +512,7 @@ def self_healing_agent(state: QAState) -> QAState:
         log.append(entry)
 
     log_path = run_dir / "healing_log.json"
-    if not log_path.is_symlink():
+    if not is_link(log_path):
         log_path.write_text(json.dumps(log, indent=2), encoding="utf-8")
     msg = (f"Self-healing round {rnd}: {len(to_rerun)} repair candidate(s) - they run again before anything is "
            f"called repaired; no safe repair for {len(targets) + len(tried) - len(to_rerun)}.")
@@ -658,7 +659,7 @@ def evidence_repair(state: QAState, test_dir: Path, backup_dir: Path, rnd: int) 
         path, case = test_dir / f["file"], _case_for(f["test"], cases)
         live = results[f["nodeid"]].get("live_page") or {}
         span = _function_source(path.read_text(encoding="utf-8"), f["test"]) if path.is_file() and not \
-            path.is_symlink() else None
+            is_link(path) else None
         if not case or not span:
             entry.update(status="could not heal", change="no unique linked case" if not case else "test function missing")
             log.append(entry)
@@ -698,7 +699,7 @@ def evidence_repair(state: QAState, test_dir: Path, backup_dir: Path, rnd: int) 
             print(f"  [self-healing] X {f['file']}::{f['test']} - {entry['change']}")
             log.append(entry)
             continue
-        if not backup_dir.is_symlink():
+        if not is_link(backup_dir):
             backup = backup_dir / f"{path.stem}.round{rnd}.before.py"  # (the file before this round)
             if not backup.exists():
                 shutil.copy(path, backup)

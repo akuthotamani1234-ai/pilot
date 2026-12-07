@@ -42,7 +42,7 @@ from ..release_row import (
     save_crawl_progress,
 )
 from ..run_rules import apply_discovery, priority_urls
-from ..safety import Scope, blocked_tracker_said, guard_context
+from ..safety import Scope, blocked_tracker_said, guard_context, is_link
 from ..secret_store import load_account, save_account
 from ..state import QAState
 from ..swarm import (
@@ -2205,7 +2205,7 @@ def discovery_agent(state: QAState, *, on_visit_start=None, on_inventory=None) -
     run_dir = Path(state["run_dir"])
     shots = run_dir / "screenshots"
     from ..finalization import folder_is_linked
-    if folder_is_linked(run_dir) or shots.is_symlink():
+    if folder_is_linked(run_dir) or is_link(shots):
         reason = "This run's folder is a link, so the crawl was not started."
         print(f"  [discovery] stopped before the crawl: {reason}", flush=True)
         return {

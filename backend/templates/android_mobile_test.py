@@ -6,12 +6,13 @@ from pathlib import Path
 import pytest
 
 from backend.android import create_session, inspect_driver
+from backend.safety import is_link
 
 
 def _load_mobile_json(path: Path):
     """Read one Android test file. A link is refused before the file is opened."""
     path = Path(path)
-    if path.is_symlink() or any(parent.is_symlink() for parent in path.parents):
+    if is_link(path) or any(is_link(parent) for parent in path.parents):
         raise RuntimeError("The Android test file is a link.")
     return json.loads(path.read_text(encoding="utf-8"))
 

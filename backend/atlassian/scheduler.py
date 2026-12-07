@@ -17,6 +17,8 @@ import json
 import os
 from pathlib import Path
 
+from ..safety import is_link
+
 BATCH_SIZE = max(1, int(os.environ.get("QPILOT_BATCH_SIZE", "20")))
 PRIORITY = {"high": 0, "medium": 1, "low": 2}
 
@@ -75,7 +77,7 @@ def cost_of(run_dirs: list[Path]) -> dict:
     for d in run_dirs:
         f = Path(d) / "cost.json"
         try:
-            c = json.loads(f.read_text(encoding="utf-8")) if f.is_file() and not f.is_symlink() else {}
+            c = json.loads(f.read_text(encoding="utf-8")) if f.is_file() and not is_link(f) else {}
         except (OSError, ValueError):
             c = {}
         for k in total:

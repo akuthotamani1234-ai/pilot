@@ -38,6 +38,8 @@ from collections import Counter, deque
 from datetime import UTC, datetime
 from pathlib import Path
 
+from .safety import is_link
+
 POLICY_VERSION = "evidence-1"
 LEDGER = "evidence_ledger.json"
 _WORD = re.compile(r"[a-z0-9]+")
@@ -333,7 +335,7 @@ class _Lock:
 
 def _write(path: Path, data) -> None:
     """Atomic: a reader sees the old file or the new one, never half of one."""
-    if path.is_symlink() or path.parent.is_symlink():
+    if is_link(path) or is_link(path.parent):
         return
     tmp = path.with_name(f".{path.name}.{os.getpid()}.{time.monotonic_ns()}.tmp")
     tmp.write_text(json.dumps(data, indent=1, default=str), encoding="utf-8")
@@ -341,7 +343,7 @@ def _write(path: Path, data) -> None:
 
 
 def _read(path: Path, default):
-    if not path.is_file() or path.is_symlink():
+    if not path.is_file() or is_link(path):
         return default
     try:
         return json.loads(path.read_text(encoding="utf-8"))
@@ -392,7 +394,7 @@ class History:
             self.path.parent.mkdir(parents=True, exist_ok=True)
         except OSError:
             return
-        if self.path.parent.is_symlink():
+        if is_link(self.path.parent):
             return
         at = datetime.now(UTC).isoformat()
         with _Lock(self.path):
@@ -418,7 +420,7 @@ class Ledger:
     def __init__(self, run_dir):
         self.path = Path(run_dir) / LEDGER if run_dir else None
         self.data = {"policy": POLICY_VERSION, "scopes": {}}
-        if self.path and self.path.is_file() and not self.path.is_symlink():
+        if self.path and self.path.is_file() and not is_link(self.path):
             try:
                 loaded = json.loads(self.path.read_text(encoding="utf-8"))
                 if isinstance(loaded, dict) and loaded.get("policy") == POLICY_VERSION:
@@ -489,7 +491,7 @@ class Ledger:
         self._change(scope, change)
 
     def _change(self, scope: str, change) -> None:
-        if not self.path or not self.path.parent.is_dir() or self.path.parent.is_symlink():
+        if not self.path or not self.path.parent.is_dir() or is_link(self.path.parent):
             change(self.scope(scope))
             return
         with _Lock(self.path):  # (re-read under the lock: another worker of this run may have written meanwhile)
@@ -503,6 +505,6 @@ class Ledger:
         return {k: v.get("status", "") for k, v in self.scope(scope)["items"].items()}
 
     def save(self) -> None:
-        if self.path and self.path.parent.is_dir() and not self.path.parent.is_symlink():
+        if self.path and self.path.parent.is_dir() and not is_link(self.path.parent):
             with _Lock(self.path):
                 _write(self.path, self.data)

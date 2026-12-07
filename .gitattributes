@@ -6,6 +6,10 @@
 *.cmd text eol=crlf
 *.ps1 text eol=crlf
 
+# Vendored third-party files are checked by their pinned SHA-256 (backend/a11y.py AXE_SHA256): never convert their
+# line endings - a CRLF checkout on Windows changed axe.min.js and the integrity check (rightly) refused it
+backend/vendor/** -text
+
 # Binary files: never changed by git
 *.png binary
 *.jpg binary

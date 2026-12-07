@@ -266,3 +266,26 @@ def test_pool_size_and_secrets():
         else:
             os.environ["TEST_POOL_ACCOUNTS"] = old
     assert "TEST_POOL_ACCOUNTS" in safety.clean_env({"TEST_POOL_ACCOUNTS": POOL3}, keep_test_account=True)
+
+
+def test_a_workers_liveness_is_probed_without_signalling_it():
+    """On Windows os.kill(pid, 0) terminates the process instead of probing it: the lease check must never call it
+    there (and a finished worker reads as gone, so its lease is taken over)."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("qa_pool_probe", ROOT / "backend" / "templates" / "conftest.py")
+    source = spec.loader.get_source("qa_pool_probe")
+    body = source[source.index("def _pid_alive"):source.index("def _pool_me")]
+    assert body.index('if os.name == "nt"') < body.index("os.kill(pid, 0)")
+    dead = subprocess.Popen([sys.executable, "-c", "pass"])
+    dead.wait()
+    live = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    try:
+        ns = {}
+        exec(compile("import os\n" + body, "probe", "exec"), ns)
+        assert ns["_pid_alive"](os.getpid()) is True
+        assert ns["_pid_alive"](live.pid) is True
+        assert live.poll() is None  # (probing left it running)
+        assert ns["_pid_alive"](dead.pid) is False
+    finally:
+        live.kill()
+        live.wait()

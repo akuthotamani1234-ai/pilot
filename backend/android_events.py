@@ -6,7 +6,7 @@ import uuid
 from contextlib import contextmanager
 from pathlib import Path
 
-from .safety import redact, secret_values
+from .safety import is_link, redact, secret_values
 
 
 class Timeline:
@@ -36,11 +36,11 @@ class Timeline:
         if self.stream is None:
             from .finalization import folder_is_linked
             dest = self.root / f"events.android-{os.getpid()}.jsonl"
-            if folder_is_linked(self.root) or dest.is_symlink():
+            if folder_is_linked(self.root) or is_link(dest):
                 return
             if not self.root.exists():
                 self.root.mkdir(parents=True, exist_ok=True)
-            if folder_is_linked(self.root) or dest.is_symlink() or not self.root.is_dir():
+            if folder_is_linked(self.root) or is_link(dest) or not self.root.is_dir():
                 return
             self.stream = dest.open("a", encoding="utf-8")
         # Redact free text before encoding: a short numeric secret must not turn

@@ -9,7 +9,7 @@ from pathlib import Path
 from pydantic import BaseModel, Field
 
 from .llm import LLMError, ask_structured, llm_enabled
-from .safety import redact
+from .safety import is_link, redact
 
 
 class Edit(BaseModel):
@@ -77,8 +77,8 @@ def prepare_ai(run_dir: Path, root: Path, selected: list[str]) -> dict:
         raise RepoFixError("Prepare at most five findings at once.")
     if not llm_enabled():
         raise RepoFixError("Choose an available AI provider in configuration before preparing AI changes.")
-    if (Path(run_dir).is_symlink() or (Path(run_dir) / ".private").is_symlink()
-            or (Path(run_dir) / ".private" / "repo_fix_plan.json").is_symlink()):
+    if (is_link(Path(run_dir)) or is_link(Path(run_dir) / ".private")
+            or is_link(Path(run_dir) / ".private" / "repo_fix_plan.json")):
         raise RepoFixError("The reviewed proposal is a link, so it was not saved.")
     from .finalization import folder_is_linked
     if folder_is_linked(root):
@@ -89,7 +89,7 @@ def prepare_ai(run_dir: Path, root: Path, selected: list[str]) -> dict:
     texts, count = {}, 0
     for path in paths:
         rel = path.relative_to(root).as_posix()
-        if path.is_symlink() or not path.resolve().is_relative_to(root.resolve()):
+        if is_link(path) or not path.resolve().is_relative_to(root.resolve()):
             continue
         content = path.read_text(encoding="utf-8", errors="replace")
         if len(content) > 18000 or count + len(content) > 100000:

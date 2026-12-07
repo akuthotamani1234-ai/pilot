@@ -19,6 +19,13 @@ from collections import Counter
 from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urlparse
 
+try:
+    from .safety import is_link
+except ImportError:  # (run as a script by its path: `python backend/accuracy.py ...`)
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+    from backend.safety import is_link
+
 RAN = ("Passed", "Failed", "Flaky", "Skipped", "Inconclusive")
 # query parts that never pick the page (tracking, display settings, sessions)
 NOT_THE_PAGE = re.compile(r"^(utm_\w+|gclid|fbclid|msclkid|_ga|_gl|currency|language|lang|locale|sid|phpsessid|"
@@ -31,7 +38,7 @@ LOGIN_NEEDED = re.compile(r"log ?in|sign ?in|test account", re.I)
 def _read(path: Path, default):
     path = Path(path)
     from .finalization import folder_is_linked
-    if path.is_symlink() or folder_is_linked(path.parent):
+    if is_link(path) or folder_is_linked(path.parent):
         return default
     try:
         return json.loads(path.read_text(encoding="utf-8"))
@@ -253,7 +260,7 @@ def write_report(path: Path, payload: dict) -> bool:
     """Write the accuracy numbers. A linked file or folder is left untouched."""
     path = Path(path)
     from .finalization import folder_is_linked
-    if path.is_symlink() or folder_is_linked(path.parent):
+    if is_link(path) or folder_is_linked(path.parent):
         return False
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(payload, indent=2), encoding="utf-8")

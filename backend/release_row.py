@@ -11,6 +11,7 @@ from pathlib import Path
 from .env_controls import action_still_blocked
 from .oracle import accept_expected
 from .replay_pack import make_package, replay
+from .safety import is_link
 from .swarm import control_opens_payment, is_payment_url
 
 DASHBOARD = ("discovered", "tested", "passed", "failed", "blocked", "unknown")
@@ -20,9 +21,9 @@ ROW = ("register", "inventory", "graph", "workers", "seed", "dashboard", "operat
 def _folder_is_linked(path: Path) -> bool:
     """True when this folder, or a folder on the way to it, is a link."""
     path = Path(path)
-    if path.is_symlink():
+    if is_link(path):
         return True
-    return any(parent.is_symlink() for parent in path.parents)
+    return any(is_link(parent) for parent in path.parents)
 
 
 def register_target(*, url: str, scope: str, page_budget: int, time_budget_s: int, authorized: bool) -> dict:
@@ -61,7 +62,7 @@ def load_saved_crawl(run_dir: Path) -> tuple[list[dict], list[str]]:
     if _folder_is_linked(run_dir):
         return pages, pending
     app_map = run_dir / "app_map.json"
-    if not app_map.is_symlink():
+    if not is_link(app_map):
         try:
             raw = json.loads(app_map.read_text(encoding="utf-8"))
             if isinstance(raw, list):
@@ -70,7 +71,7 @@ def load_saved_crawl(run_dir: Path) -> tuple[list[dict], list[str]]:
             pages = []
     for name in ("crawl_progress.json", "crawl.json"):
         path = run_dir / name
-        if path.is_symlink():
+        if is_link(path):
             continue
         try:
             payload = json.loads(path.read_text(encoding="utf-8"))
@@ -102,7 +103,7 @@ def save_crawl_progress(run_dir: Path, pages: list[dict], pending: list) -> None
 def read_target(run_dir: Path) -> dict | None:
     """The stored registration, or None when this run has no target file."""
     path = Path(run_dir) / "target.json"
-    if _folder_is_linked(Path(run_dir)) or path.is_symlink():
+    if _folder_is_linked(Path(run_dir)) or is_link(path):
         return None
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
@@ -152,7 +153,7 @@ def record_step(run_dir: Path, step: str, payload: dict) -> dict:
         raise ValueError(step)
     current: dict = {}
     path = run_dir / "row.json"
-    if _folder_is_linked(run_dir) or path.is_symlink():
+    if _folder_is_linked(run_dir) or is_link(path):
         return current
     if path.is_file():
         try:
@@ -173,7 +174,7 @@ def record_step(run_dir: Path, step: str, payload: dict) -> dict:
     run_dir.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(current, indent=2), encoding="utf-8")
     step_path = run_dir / f"{step}.json"
-    if not step_path.is_symlink():
+    if not is_link(step_path):
         step_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
     return current
 

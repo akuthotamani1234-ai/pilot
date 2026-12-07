@@ -15,6 +15,7 @@ import os
 import re
 import socket
 from functools import lru_cache
+from pathlib import Path
 from urllib.parse import urlparse, urlunparse
 
 METADATA_HOSTS = {"169.254.169.254", "169.254.170.2", "100.100.100.200", "fd00:ec2::254",
@@ -31,6 +32,15 @@ API_KEY_ENV = ("OPENAI_API_KEY", "GEMINI_API_KEY", "ANTHROPIC_API_KEY", "GITHUB_
 # every such variable is a secret, even one this process has never seen in a saved connection.
 ATLASSIAN_SECRET_NAME = re.compile(r"^(?:JIRA|CONFLUENCE|ATLASSIAN)_[A-Z0-9_]*(?:TOKEN|SECRET|KEY)$")
 _REGISTERED_SECRET_NAMES: set[str] = set()  # token_ref names of saved / used Atlassian connections
+
+
+def is_link(path) -> bool:
+    """A path that redirects somewhere else: a symbolic link, or a Windows directory junction (a mount-point reparse
+    point). Every "do not follow a link" check uses this - `Path.is_symlink()` alone is False for a junction, and on
+    Windows any user can create one without the symlink privilege. Other reparse points (OneDrive placeholders,
+    deduplicated files) are ordinary files and folders here: they do not redirect a path."""
+    path = Path(path)
+    return path.is_symlink() or path.is_junction()
 
 
 def register_secret_names(*names: str) -> None:

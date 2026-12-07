@@ -12,6 +12,8 @@ import os
 import sys
 from pathlib import Path
 
+from .safety import is_link
+
 ACCOUNTS = Path("accounts")
 _ENTROPY = b"agentic-qa test account v1"
 
@@ -67,7 +69,7 @@ def _account_path(folder: Path, site_key: str) -> Path | None:
     if folder_is_linked(folder):
         return None
     dest = folder / f"{key}.json"
-    if dest.is_symlink():
+    if is_link(dest):
         return None
     return dest
 
@@ -82,7 +84,7 @@ def save_account(site_key: str, account: dict, folder: Path = ACCOUNTS) -> Path 
         return None
     if not folder.exists():
         folder.mkdir(exist_ok=True)
-    if folder_is_linked(folder) or dest.is_symlink():
+    if folder_is_linked(folder) or is_link(dest):
         return None
     secret, method = protect(account["password"])
     data = {k: v for k, v in account.items() if k != "password"}

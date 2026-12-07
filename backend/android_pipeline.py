@@ -27,7 +27,7 @@ from .android import (
     validate_mobile_config,
 )
 from .android_design import normalize_screens, validate_mobile_script
-from .safety import clean_env, redact, redact_json
+from .safety import clean_env, is_link, redact, redact_json
 from .state import QAState
 
 AndroidState = QAState
@@ -56,13 +56,13 @@ def _execution_is_linked(run_dir: Path) -> bool:
         run_dir / "android_execution_unavailable.json",
         run_dir / "android_cleanup.jsonl", run_dir / "android_healing.jsonl",
     )
-    return any(path.is_symlink() for path in paths)
+    return any(is_link(path) for path in paths)
 
 
 def _save_json(path, data):
     # Keep package_name / app package ids valid; substring username redaction must not break them.
     path = Path(path)
-    if path.is_symlink() or _folder_is_linked(path.parent):
+    if is_link(path) or _folder_is_linked(path.parent):
         return
     path.write_text(redact_json(data), encoding="utf-8")
 
@@ -70,15 +70,15 @@ def _save_json(path, data):
 def _folder_is_linked(path: Path) -> bool:
     """True when this folder, or a folder on the way to it, is a link."""
     path = Path(path)
-    if path.is_symlink():
+    if is_link(path):
         return True
-    return any(parent.is_symlink() for parent in path.parents)
+    return any(is_link(parent) for parent in path.parents)
 
 
 def _remember_package(run_dir, config) -> bool:
     """Keep the discovered package on this run's private config. A link is left untouched."""
     stored = Path(run_dir) / ".private" / "android_config.json"
-    if _folder_is_linked(Path(run_dir)) or stored.is_symlink() or stored.parent.is_symlink():
+    if _folder_is_linked(Path(run_dir)) or is_link(stored) or is_link(stored.parent):
         return False
     if not stored.is_file():
         return False
@@ -106,7 +106,7 @@ def setup_agent(state):
     run_dir = _run_dir(state)
     private = run_dir / ".private"
     apk = Path(config["apk_path"]) if config.get("apk_path") else None
-    if _folder_is_linked(run_dir) or private.is_symlink() or (apk is not None and _folder_is_linked(apk)):
+    if _folder_is_linked(run_dir) or is_link(private) or (apk is not None and _folder_is_linked(apk)):
         raise AndroidEnvironmentError("The Android run is a link.")
     if apk is not None:
         try:
@@ -993,7 +993,7 @@ def discovery_agent(state):
             from .finalization import private_file
             private_contract = run_dir / ".private" / "auto_contract.json"
             contract_path = private_file(run_dir, "auto_contract.json")
-            if contract_path is not None and not private_contract.is_symlink():
+            if contract_path is not None and not is_link(private_contract):
                 contract_path.write_text(json.dumps(contract, indent=2, ensure_ascii=False), encoding="utf-8")
             _save_json(run_dir / "auto_flows.json", contract)
         _save_json(run_dir / "android_interaction.json", {**interaction, "kept": len(auto_flows)})
@@ -1143,7 +1143,7 @@ def _run_mobile_process(command, env, timeout):
 def _cleanup_worker_session(run_dir, config):
     """Close only this run's recorded session, including after forced worker termination."""
     session_file = Path(run_dir) / ".private" / "active_appium_session.json"
-    if (_folder_is_linked(session_file.parent) or session_file.is_symlink()
+    if (_folder_is_linked(session_file.parent) or is_link(session_file)
             or not session_file.is_file()):
         return ""
     try:
@@ -1199,7 +1199,7 @@ def _execute_mobile(state):
         saved_path = run_dir / ".private" / "auto_secrets.json"
         try:
             saved = {}
-            if (not saved_path.is_symlink() and not saved_path.parent.is_symlink()
+            if (not is_link(saved_path) and not is_link(saved_path.parent)
                     and saved_path.is_file()):
                 saved = json.loads(saved_path.read_text(encoding="utf-8"))
         except ValueError:
@@ -1221,13 +1221,13 @@ def _execute_mobile(state):
     from .finalization import folder_is_linked
     template = ANDROID_CONFTEST
     harness = script.parent / "conftest.py"
-    if script.parent.is_symlink() or harness.is_symlink():
+    if is_link(script.parent) or is_link(harness):
         raise AndroidEnvironmentError("The Android run is a link.")
     if folder_is_linked(template):
         raise AndroidEnvironmentError("The Android test template is a link.")
     harness.write_text(template.read_text(encoding="utf-8"), encoding="utf-8")
     junit = run_dir / "android_junit.xml"
-    if not junit.is_symlink():
+    if not is_link(junit):
         junit.unlink(missing_ok=True)
     command = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "--junitxml=" + str(junit), str(script)]
     started = time.monotonic()
@@ -1247,15 +1247,15 @@ def _execute_mobile(state):
         output = "Could not start the Appium test runner: " + str(e)
     finally:
         cleanup_error = _cleanup_worker_session(run_dir, state["config"])
-        if not inputs_path.is_symlink() and not inputs_path.parent.is_symlink():
+        if not is_link(inputs_path) and not is_link(inputs_path.parent):
             inputs_path.unlink(missing_ok=True)
     recorded = {r["id"]: r for r in [*preserved, *read_jsonl(events)]}
     if not any(case["id"] in recorded for case in pending):
         recorded.update({r["id"]: r for r in _parse_junit(junit, pending)})
     results = list(recorded.values())
     unavailable = None
-    if (unavailable_path.is_file() and not unavailable_path.is_symlink()
-            and not unavailable_path.parent.is_symlink()):
+    if (unavailable_path.is_file() and not is_link(unavailable_path)
+            and not is_link(unavailable_path.parent)):
         unavailable = json.loads(unavailable_path.read_text(encoding="utf-8"))
     from . import runctl
     stop_kind = runctl.kind()
@@ -1350,7 +1350,7 @@ def _execute_mobile(state):
 def read_jsonl(path):
     path = Path(path)
     rows = []
-    if path.is_symlink() or _folder_is_linked(path.parent) or not path.is_file():
+    if is_link(path) or _folder_is_linked(path.parent) or not path.is_file():
         return rows
     for line in path.read_text(encoding="utf-8").splitlines():
         try:

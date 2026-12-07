@@ -17,6 +17,8 @@ import threading
 import uuid
 from pathlib import Path
 
+from .safety import is_link
+
 FILE = "objective.json"
 _lock = threading.Lock()
 
@@ -140,7 +142,7 @@ def read(run_dir) -> dict:
 def _write(run_dir, data: dict) -> None:
     from .finalization import folder_is_linked
     path = _path(run_dir)
-    if folder_is_linked(path.parent) or path.is_symlink():
+    if folder_is_linked(path.parent) or is_link(path):
         return
     tmp = path.with_name(f".objective.{uuid.uuid4().hex[:8]}.tmp")
     tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")

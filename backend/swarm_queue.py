@@ -16,6 +16,7 @@ import time
 from pathlib import Path
 from uuid import uuid4
 
+from .safety import is_link
 from .swarm_protocol import has_execution_evidence
 
 SCHEMA_VERSION = 1
@@ -42,7 +43,7 @@ def queue_path_is_linked(path: str | Path) -> bool:
         if not part or part in {".", ".."}:
             return True
         cursor = cursor / part
-        if cursor.is_symlink():
+        if is_link(cursor):
             return True
         if not cursor.exists():
             return False
@@ -75,7 +76,7 @@ class DurableQueue:
         if queue_path_is_linked(self.path):
             raise ValueError("The swarm queue is a link.")
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        if self.path.is_symlink():
+        if is_link(self.path):
             raise ValueError("The swarm queue is a link.")
         self.lease_seconds = int(lease_seconds)
         self.max_attempts = int(max_attempts)

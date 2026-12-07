@@ -32,6 +32,7 @@ from pathlib import Path
 import requests
 
 from ..config import settings
+from ..safety import is_link
 from ..state import QAState
 
 # GitHub's own character sets only: an owner (letters, digits, hyphens), a repository (letters, digits, . _ -) and a
@@ -78,9 +79,9 @@ def _mask(text: str) -> str:
 def _contains_symlink(path: Path) -> bool:
     """True when this folder, or a folder on the way to it, is a link."""
     path = Path(path)
-    if path.is_symlink():
+    if is_link(path):
         return True
-    return any(parent.is_symlink() for parent in path.parents)
+    return any(is_link(parent) for parent in path.parents)
 
 
 def _path_is_linked(path: Path) -> bool:
@@ -96,7 +97,7 @@ def _path_is_linked(path: Path) -> bool:
         if not part or part in {".", ".."}:
             return True
         cursor = cursor / part
-        if cursor.is_symlink():
+        if is_link(cursor):
             return True
         if not cursor.exists():
             return False
@@ -132,7 +133,7 @@ def _download_zip(owner: str, repo: str, branch: str | None, dest: Path) -> Path
     r.raise_for_status()
     if _path_is_linked(dest) or _path_is_linked(dest.parent / f"_{repo}_zip"):
         raise RuntimeError("The project folder is a link.")
-    if dest.is_symlink():
+    if is_link(dest):
         raise RuntimeError("The project folder is a link.")
     shutil.rmtree(dest, ignore_errors=True)
     with zipfile.ZipFile(io.BytesIO(r.content)) as z:

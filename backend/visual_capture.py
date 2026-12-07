@@ -8,13 +8,15 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from .safety import is_link
+
 
 def capture_visual(run_dir: str | Path, app_map: list[dict] | None = None) -> dict:
     """Write or reuse visual.json. Existing pixel reports are left untouched."""
     from .finalization import folder_is_linked
     path = Path(run_dir)
     existing = path / "visual.json"
-    if folder_is_linked(path) or existing.is_symlink():
+    if folder_is_linked(path) or is_link(existing):
         return {
             "first_run": False, "pages": [], "changed": [], "same": [],
             "source": "discovery_screenshots", "note": "the visual report is a link",

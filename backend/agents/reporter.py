@@ -20,6 +20,7 @@ from ..apply_run import write_applied
 from ..cost import fmt_usd, write_report as write_cost_report
 from ..excel import write_workbook
 from ..page_status import page_testable
+from ..safety import is_link
 from ..state import QAState
 from ..story import headline, working_well
 from .script_generator import _ident
@@ -686,7 +687,7 @@ def compare_with_previous(state: QAState, run_dir: Path, cases: list[dict]) -> d
     for d in sorted(run_dir.parent.glob(f"{site}_*"), key=lambda p: p.name, reverse=True):
         if not re.fullmatch(rf"{re.escape(site)}_\d{{8}}_\d{{6}}", d.name):
             continue  # (another site whose name starts the same)
-        if (d.is_symlink() or not tenant_owns_run(d.name)
+        if (is_link(d) or not tenant_owns_run(d.name)
                 or run_path_is_linked(d, "summary.json", "test_cases.json")):
             continue
         if d != run_dir and d.name < run_dir.name and (d / "summary.json").is_file() and (d / "test_cases.json").is_file():
@@ -994,7 +995,7 @@ def created_records(run_dir: Path) -> dict:
     from ..finalization import folder_is_linked
     f = run_dir / "created.jsonl"
     latest = {}
-    if folder_is_linked(run_dir) or f.is_symlink():
+    if folder_is_linked(run_dir) or is_link(f):
         return {"created": 0, "deleted": 0, "left": [], "records": []}
     if f.exists():
         for line in f.read_text(encoding="utf-8", errors="replace").splitlines():
@@ -1008,7 +1009,7 @@ def created_records(run_dir: Path) -> dict:
     out = {"created": len(records), "deleted": sum(1 for r in records if r["status"] == "deleted"),
            "left": [r for r in records if r["status"] != "deleted"], "records": records}
     dest = run_dir / "created.json"
-    if records and not dest.is_symlink():
+    if records and not is_link(dest):
         dest.write_text(json.dumps(out, indent=2), encoding="utf-8")
     return out
 

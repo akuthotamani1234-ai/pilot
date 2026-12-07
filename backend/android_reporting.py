@@ -7,7 +7,7 @@ from pathlib import Path
 
 from .android_design import normalize_case
 from .android_dynamic import SAFETY_RESTRICTIONS, dynamic_summary
-from .safety import redact, redact_json
+from .safety import is_link, redact, redact_json
 
 
 def _dynamic_report(run_dir: Path, state: dict) -> dict:
@@ -15,7 +15,7 @@ def _dynamic_report(run_dir: Path, state: dict) -> dict:
     events = list((state.get("dynamic") or {}).get("events") or [])
     path = Path(run_dir) / "dynamic.json"
     from .finalization import folder_is_linked
-    if not folder_is_linked(Path(run_dir)) and not path.is_symlink() and path.is_file():
+    if not folder_is_linked(Path(run_dir)) and not is_link(path) and path.is_file():
         try:
             saved = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
@@ -521,7 +521,7 @@ def collect_healing(state: dict) -> dict:
     run_dir = Path(state["run_dir"])
     log_path = run_dir / "android_healing.jsonl"
     linked = folder_is_linked(run_dir)
-    entries = [] if linked or log_path.is_symlink() else read_jsonl(log_path)
+    entries = [] if linked or is_link(log_path) else read_jsonl(log_path)
     if not linked:
         write_text_unless_linked(run_dir, "healing_log.json", json.dumps(entries, indent=2))
     return {"healing_log": entries}

@@ -18,6 +18,8 @@ import ast
 import json
 from pathlib import Path
 
+from .safety import is_link
+
 # what a weak check talks about: the errors of the page, its status, its title
 WEAK_NAMES = {"console_errors", "new_errors", "errors", "errors_before", "bad", "broken", "js_errors", "resp",
               "response", "status", "failed", "problems"}
@@ -122,7 +124,7 @@ def analyse(test_dir: Path) -> dict[str, str]:
         return {}
     mods = {}
     for f in test_dir.glob("*.py"):
-        if f.name == "conftest.py" or f.is_symlink() or folder_is_linked(f.parent):
+        if f.name == "conftest.py" or is_link(f) or folder_is_linked(f.parent):
             continue
         try:
             tree = ast.parse(f.read_text(encoding="utf-8"))
@@ -160,7 +162,7 @@ def save(run_dir: Path) -> dict[str, str]:
     run_dir = Path(run_dir)
     from .finalization import folder_is_linked
     dest = run_dir / "strength.json"
-    if folder_is_linked(run_dir) or dest.is_symlink():
+    if folder_is_linked(run_dir) or is_link(dest):
         return {}
     data = analyse(run_dir / "generated_tests")
     dest.write_text(json.dumps(data, indent=1), encoding="utf-8")
@@ -171,7 +173,7 @@ def load(run_dir: Path) -> dict[str, str]:
     run_dir = Path(run_dir)
     path = run_dir / "strength.json"
     from .finalization import folder_is_linked
-    if folder_is_linked(run_dir) or path.is_symlink() or not path.is_file():
+    if folder_is_linked(run_dir) or is_link(path) or not path.is_file():
         return {}
     try:
         return json.loads(path.read_text(encoding="utf-8"))

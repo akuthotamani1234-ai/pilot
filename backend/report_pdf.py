@@ -9,13 +9,15 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from .safety import is_link
+
 
 def export(run_dir: Path, *, timeout_ms: int = 60000) -> dict:
     """{'ok': True, 'path': ..., 'bytes': n, 'refused_requests': n} or {'ok': False, 'why': ...}."""
     from .finalization import path_unless_linked
     run_dir = Path(run_dir)
     report = run_dir / "report.html"
-    if run_dir.is_symlink() or report.is_symlink() or not report.is_file():
+    if is_link(run_dir) or is_link(report) or not report.is_file():
         return {"ok": False, "why": "no report.html in this run (or it is a link)"}
     out = path_unless_linked(run_dir, "report.pdf")
     if out is None:
@@ -27,8 +29,11 @@ def export(run_dir: Path, *, timeout_ms: int = 60000) -> dict:
         url = route.request.url
         if url.startswith("file://"):
             try:
-                from urllib.parse import unquote, urlparse
-                target = Path(unquote(urlparse(url).path)).resolve()
+                from urllib.parse import urlparse
+                from urllib.request import url2pathname
+                # (url2pathname: '/C:/Users/...' is C:\Users\... on Windows - Path('/C:/...') was not the run folder,
+                # so the report page itself was refused there)
+                target = Path(url2pathname(urlparse(url).path)).resolve()
                 if target == root or root in target.parents:
                     return route.continue_()
             except (OSError, ValueError):

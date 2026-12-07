@@ -9,6 +9,7 @@ from pathlib import Path
 
 from .android import AndroidEnvironmentError, validate_mobile_config
 from .android_pipeline import reporter_agent
+from .safety import is_link
 
 ROOT = Path(__file__).resolve().parent.parent
 RUNS = ROOT / "runs"
@@ -23,7 +24,7 @@ def prepare_android_run(runs: Path, run_id: str) -> Path:
         raise ValueError("The runs folder is a link.")
     directory = runs / run_id
     private = directory / ".private"
-    if any(path.is_symlink() for path in (
+    if any(is_link(path) for path in (
             directory, private, private / "app.apk", private / "android_config.json", directory / "repeat.log",
             directory / "report.html", directory / "summary.json")):
         raise ValueError("The Android run is a link.")
@@ -34,9 +35,9 @@ def prepare_android_run(runs: Path, run_id: str) -> Path:
 def _path_is_linked(path: Path) -> bool:
     """True when this file, or a folder on the way to it, is a link."""
     path = Path(path)
-    if path.is_symlink():
+    if is_link(path):
         return True
-    return any(parent.is_symlink() for parent in path.parents)
+    return any(is_link(parent) for parent in path.parents)
 
 
 def _read_config(path: Path) -> tuple[dict, Path]:

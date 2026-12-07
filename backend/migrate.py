@@ -10,6 +10,8 @@ import sqlite3
 import time
 from pathlib import Path
 
+from .safety import is_link
+
 ROOT = Path(__file__).resolve().parent.parent
 MIGRATIONS = ROOT / "migrations"
 
@@ -36,7 +38,7 @@ def sqlite_path_is_linked(path: str | Path) -> bool:
         if not part or part in {".", ".."}:
             return True
         cursor = cursor / part
-        if cursor.is_symlink():
+        if is_link(cursor):
             return True
         if not cursor.exists():
             return False

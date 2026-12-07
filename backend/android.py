@@ -16,6 +16,8 @@ from urllib.parse import urlparse
 import requests
 from defusedxml import ElementTree
 
+from .safety import is_link
+
 DEFAULT_APPIUM_URL = "http://127.0.0.1:4723"
 ANDROID_EXECUTION_REVISION = 3  # explicit account policy must reach the worker unchanged
 MAX_APK_BYTES = 500 * 1024 * 1024
@@ -958,7 +960,7 @@ def capture_screenshot(driver, run_dir: Path, name: str, package_name: str | Non
         raise ValueError("Invalid evidence name")
     from .finalization import folder_is_linked
     path = run_dir / "screenshots" / (name + ".png")
-    if folder_is_linked(run_dir) or folder_is_linked(path.parent) or path.is_symlink():
+    if folder_is_linked(run_dir) or folder_is_linked(path.parent) or is_link(path):
         return None
     path.parent.mkdir(exist_ok=True)
     try:

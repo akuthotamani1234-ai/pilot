@@ -27,6 +27,8 @@ import re
 from collections import Counter
 from pathlib import Path
 
+from .safety import is_link
+
 BVA = "Boundary value analysis"
 EP = "Equivalence partitioning"
 DT = "Decision table"
@@ -193,6 +195,6 @@ def write(run_dir, cases: list[dict]) -> dict:
     from .finalization import write_text_unless_linked
     data = build(cases)
     folder = Path(run_dir)
-    if not folder.is_symlink():
+    if not is_link(folder):
         write_text_unless_linked(folder, "test_design_techniques.json", json.dumps(data, indent=2, default=str))
     return data

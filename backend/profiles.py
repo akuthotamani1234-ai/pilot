@@ -30,6 +30,8 @@ import json
 import os
 from pathlib import Path
 
+from .safety import is_link
+
 PROFILE_FILE = "execution_profile.json"
 EFFECTIVE_FILE = "effective_config.json"
 NAMES = ("quick", "standard", "thorough", "large", "custom")
@@ -171,7 +173,7 @@ def env_for(resolved: dict) -> dict[str, str]:
 
 def save(run_dir, resolved: dict) -> None:
     path = Path(run_dir) / PROFILE_FILE
-    if not path.is_symlink() and path.parent.is_dir() and not path.parent.is_symlink():
+    if not is_link(path) and path.parent.is_dir() and not is_link(path.parent):
         path.write_text(json.dumps(resolved, indent=1), encoding="utf-8")
 
 
@@ -191,6 +193,6 @@ def loaded(settings_obj, run_dir=None) -> dict:
     out["profile"] = os.environ.get("QPILOT_EXECUTION_PROFILE", "")
     if run_dir:
         path = Path(run_dir) / EFFECTIVE_FILE
-        if not path.is_symlink() and path.parent.is_dir():
+        if not is_link(path) and path.parent.is_dir():
             path.write_text(json.dumps(out, indent=1), encoding="utf-8")
     return out
