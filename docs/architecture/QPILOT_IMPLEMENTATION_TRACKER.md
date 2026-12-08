@@ -60,6 +60,16 @@ classic, crm, demo, modal, travel"**: no gate is worse than its Phase 1 baseline
 | travel | 1.0 (1.0) | 1.0 (1.0) | 1.0 (1.0) | 1.0 (1.0) | 0 (0) | 1.0 (1.0) | 0 (0) | 1.0 (1.0) | 0.0 (0.0) | 0.0 (0.0) |
 | crm | 1.0 (1.0) | 1.0 (1.0) | 1.0 (1.0) | 0.667 (0.667) | 4 (4) | 0.0 (0.0) | 4 (4) | 0.0 (0.0) | 0.0 (0.0) | 0.114 (0.114) |
 
+How each removed false defect went away (checked case by case in the kept runs):
+- classic: the same case `TC-ABF5A9DF` still runs. It is now "'Per page:' changes its value (Special Offers)": an
+  assertion about the change that was observed. It **passed** in both the clean and the buggy run. This is a genuine fix.
+- demo: the baseline case `TC-1A523F6D` ("'Search' changes the list (Shop)") is **no longer generated**. The
+  search box's submit is now observed as moving to a results page (an address change), not as an in-page list change, so
+  no learned list case is made for it. It did not turn from failed to passed. The search feature stays covered by
+  three cases that ran and passed: `TC-C4920EA0` (finds 'Ripe'), `TC-2EF5F878` (no results for a nonsense term) and
+  `TC-05B9C685` (a 500-character text). The demo false defect is removed by a correct classification, not by a
+  passing replacement of the same case.
+
 Reading: KB-1 removed the one false defect on demo and on classic. The other five sites are unchanged: Phase 2 did not
 target their remaining false defects or missed bugs (big: shop search / pagination checks; modal: modal log-in and
 the order modal, M1-M6 not caught; crm: C1-C6 not caught, 4 false defects). These stay assigned to Phase 3 gates.
