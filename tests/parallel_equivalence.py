@@ -91,9 +91,11 @@ def main() -> None:
     try:
         run, _ = run_agent(store, work / "gen", dict(site_env), account)
         report["run_dir"] = str(run)
+        print(f"generated: {run}", flush=True)
         serial, report["serial_seconds"] = execute(run, work / "serial", 1, site_env)
         report["tests"] = len(serial)
         report["serial"] = dict(Counter(serial.values()))
+        print(f"serial: {len(serial)} tests, {report['serial_seconds']}s, {report['serial']}", flush=True)
         diffs, times = [], []
         for i in range(1, a.rounds + 1):
             par, secs = execute(run, work / f"parallel_{i}", a.workers, site_env)
@@ -102,8 +104,12 @@ def main() -> None:
                 if serial.get(node) != par.get(node):
                     diffs.append({"round": i, "test": node, "serial": serial.get(node), "parallel": par.get(node)})
             print(f"round {i}: {len(par)} tests, {secs}s, differences so far {len(diffs)}", flush=True)
+            # (saved after every round: a stopped machine keeps the rounds already measured)
+            Path(a.out).write_text(json.dumps({**report, "parallel_seconds": times, "differences": diffs,
+                                               "rounds_done": i}, indent=1), encoding="utf-8")
         report["parallel_seconds"] = times
         report["differences"] = diffs
+        report["rounds_done"] = a.rounds
         report["equivalent"] = not diffs and report["tests"] > 0
         groups = run / "generated_tests" / "resource_groups.json"
         if groups.is_file():
