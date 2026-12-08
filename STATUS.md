@@ -1,5 +1,20 @@
 # Qpilot — Project Status
 
+## Intelligence roadmap Phase 2: state-aware discovery and resource-safe execution • 8 December 2026
+
+- **KB-1 closed.** An address-only change (`?limit=50`, `?q=`) is observed as `address`, never as a list change; the
+  learned-case check asserts only the kind of list change observed (other items / another order / another count).
+  The 5 baseline end-to-end failures (`test_classic_shop.py` x2, `test_accuracy.py` x2, `test_order_journey.py`) pass,
+  no test changed (one run: 60 passed).
+- **Component support** box in every report and `component_matrix.json`: each kind found with its support level, and
+  what was not tested and why; virtualized lists read "partially supported: N of M items seen".
+- **Resource groups (R4):** generated tests, including the AI's journeys, are grouped by what their own code changes;
+  read-only tests stay parallel. The parallel = serial measurement is pending (stopped twice by container restarts).
+- **S3:** result files are opened without following links (Linux race test passes; Windows pending).
+- **Default change:** the command line opens 3 items per listing by default, like the Studio (was: every item).
+  `--sample 0` or `SWARM_SAMPLE=0` keeps the old behaviour.
+- Details, evidence and limitations: `docs/architecture/QPILOT_IMPLEMENTATION_TRACKER.md`.
+
 ## Intelligence roadmap Phase 1: accuracy and reporting foundation • 7 December 2026
 
 **Where it ran.** Branch `dev/demoblaze-rca` (from `db9508c`), the Linux cloud checkout, local fixtures, no AI

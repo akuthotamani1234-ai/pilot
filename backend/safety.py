@@ -43,6 +43,41 @@ def is_link(path) -> bool:
     return path.is_symlink() or path.is_junction()
 
 
+class LinkRefused(OSError):
+    """A path became a link (or is not a plain file) between the check and the open: it is not used."""
+
+
+def open_no_follow(path, flags: int, mode: int = 0o666) -> int:
+    """os.open that never follows a link (S3). The check-then-open race is closed at the open itself:
+    - POSIX: O_NOFOLLOW makes the open fail on a link in the last component (ELOOP);
+    - every platform (Windows has no O_NOFOLLOW): AFTER the open, the opened handle must be a plain file, the path
+      must still be the same file (same device + file id as the path read without following), and neither the path
+      nor a folder on the way to it may be a link or junction (a reparse point that redirects). Otherwise the handle
+      is closed and LinkRefused is raised.
+    O_TRUNC is applied only after these checks, so a link swapped in never has its target emptied."""
+    path = Path(path)
+    trunc = flags & os.O_TRUNC
+    try:
+        fd = os.open(path, (flags & ~os.O_TRUNC) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0), mode)
+    except OSError as exc:
+        import errno
+        if exc.errno in (errno.ELOOP, getattr(errno, "EMLINK", -1)):  # (O_NOFOLLOW on a link: ELOOP; EMLINK on BSD)
+            raise LinkRefused(f"refused: {path.name} is a link") from exc
+        raise
+    try:
+        import stat as _stat
+        opened = os.fstat(fd)
+        if not _stat.S_ISREG(opened.st_mode) or is_link(path) or any(is_link(p) for p in path.parents) \
+                or not os.path.samestat(opened, os.stat(path, follow_symlinks=False)):
+            raise LinkRefused(f"refused: {path.name} is a link or not a plain file")
+        if trunc:
+            os.ftruncate(fd, 0)
+        return fd
+    except BaseException:
+        os.close(fd)
+        raise
+
+
 def register_secret_names(*names: str) -> None:
     """Treat these environment variables as secrets too (a connection's token_ref)."""
     _REGISTERED_SECRET_NAMES.update(n for n in names if isinstance(n, str) and n)

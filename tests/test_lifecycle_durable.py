@@ -433,8 +433,8 @@ def _load_cov_save():
     import os
     from pathlib import Path
     tree = ast.parse(Path("backend/templates/conftest.py").read_text(encoding="utf-8"))
-    want = {"_is_link", "_output_is_linked", "_cov_save"}
-    nodes = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in want]
+    want = {"_is_link", "_output_is_linked", "_LinkRefused", "_open_no_follow", "_cov_save"}
+    nodes = [n for n in tree.body if isinstance(n, (ast.FunctionDef, ast.ClassDef)) and n.name in want]
     ns = {"Path": Path, "json": json, "os": os}
     exec(compile(ast.Module(body=nodes, type_ignores=[]), "conftest.py", "exec"), ns)
 
@@ -496,7 +496,7 @@ def test_an_account_tag_is_not_read_through_a_link_into_another_folder(tmp_path,
     linked.symlink_to(other, target_is_directory=True)
     tree = ast.parse(Path("backend/templates/conftest.py").read_text(encoding="utf-8"))
     want = {"_is_link", "_output_is_linked", "_worker_account_tag"}
-    nodes = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in want]
+    nodes = [n for n in tree.body if isinstance(n, (ast.FunctionDef, ast.ClassDef)) and n.name in want]
     ns = {"Path": Path, "json": json, "os": os, "re": re, "RUN_DIR": linked / "runs" / "run"}
     exec(compile(ast.Module(body=nodes, type_ignores=[]), "conftest.py", "exec"), ns)
     assert ns["_worker_account_tag"]() == ""
@@ -562,7 +562,7 @@ def test_an_android_stop_note_is_not_read_through_a_link_into_another_folder(tmp
     linked.symlink_to(other, target_is_directory=True)
     tree = ast.parse(Path("backend/templates/android_conftest.py").read_text(encoding="utf-8"))
     want = {"_is_linked", "_session_unavailable", "_unavailable_note"}
-    nodes = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in want]
+    nodes = [n for n in tree.body if isinstance(n, (ast.FunctionDef, ast.ClassDef)) and n.name in want]
     ns = {"is_link": is_link, "Path": Path, "json": json, "UNAVAILABLE": linked / "runs" / "run" / "android_execution_unavailable.json"}
     exec(compile(ast.Module(body=nodes, type_ignores=[]), "android_conftest.py", "exec"), ns)
     assert ns["_session_unavailable"]() is False

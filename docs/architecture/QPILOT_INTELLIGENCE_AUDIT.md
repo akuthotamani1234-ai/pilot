@@ -49,7 +49,7 @@ Status key:
 
 ### Known baseline defects (reproduced on 3bc054c; not fixed in this branch)
 
-**KB-1. A list control whose action only changes the address is expected to change the listed items** (5 failing tests: `test_classic_shop.py` clean shop and planted bug, `test_accuracy.py` clean website and planted bugs, `test_order_journey.py` clean shop). One root cause, two halves:
+**KB-1. A list control whose action only changes the address is expected to change the listed items** (**resolved in Phase 2**: both halves fixed; the 5 tests pass unweakened - see the implementation tracker) (5 failing tests: `test_classic_shop.py` clean shop and planted bug, `test_accuracy.py` clean website and planted bugs, `test_order_journey.py` clean shop). One root cause, two halves:
 
 - Observation (`backend/observe.py`, `diff()`, the `effect = "list"` branch): an action is classified as a list effect when the items changed **or** when only the query string changed (`same_page_new_query`). Choosing "Per page: 50" on a 5-item "Special Offers" page (`?limit=50`) and pressing "Search" with an empty query (`?q=`) change the address while the listed item identities stay exactly the same.
 - Assertion (`backend/agents/script_generator.py`, `_check_learned`, the `effect == 'list'` branch, added in 3bc054c): the replay requires the set of listed item names to differ from the set before the action (`names != set(listed_before)`). For the two actions above that can never be true, so the check fails deterministically ("The listing did not change ... Both sets are equal"). Before 3bc054c a list effect fell through to the text branch, which accepted a changed address.
@@ -1233,3 +1233,12 @@ than the benchmark itself.
   the run really loaded. Unifying the command-line default changes command-line behaviour, so it is left for approval.
 - Windows: S2's `.cmd` branch and the junction checks run only there (Part G, step 3).
 - The CRM false-defect count varies by one between identical runs (one pagination false alarm per worker that meets it).
+
+## J. Phase 2 and later: implementation tracker
+
+From Phase 2 on, status, files, evidence, commits and limitations per item are kept in one place:
+[QPILOT_IMPLEMENTATION_TRACKER.md](QPILOT_IMPLEMENTATION_TRACKER.md). Phase 2 summary: R2 (typed list-change
+observation, address-only changes never a list change, re-read of pages an account action affects), the list half
+of R6 (the check asserts only the observed kind of change), R2-b (component capability matrix in every report), R4
+(resource groups from each generated test's AST; parallel = serial measurement pending), S3 (no-follow opens; Linux
+race test), and one sampling default for the command line, Studio, Jira and MCP. KB-1 is closed; KB-2 stays in Phase 3.

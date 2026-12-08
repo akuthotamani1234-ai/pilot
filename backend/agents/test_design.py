@@ -2578,10 +2578,27 @@ def site_feature_cases(pages: list[dict]) -> list[dict]:
 
 
 # ---------------------------------------------------------------- what exploring LEARNED each control does
+def _list_kind(change: dict | None) -> dict | None:
+    """The kind of list change exploring observed (observe.list_change), kept for the oracle (KB-1 / R6)."""
+    if not change:
+        return None
+    return {k: bool(change.get(k)) for k in ("identity", "order", "count")}
+
+
+def _list_expected(change: dict | None) -> str:
+    kind = _list_kind(change) or {}
+    if kind.get("identity") or not kind:
+        return "The list changes (other items are listed)"
+    if kind.get("order"):
+        return "The same items are listed in another order"
+    return "The number of listed items changes"
+
+
 LEARNED_TITLE = {
     "message": "'{name}' shows its message ('{msg}')", "navigates": "'{name}' opens {to}",
     "value": "'{name}' changes its value", "panel": "'{name}' opens its panel ({revealed})",
     "text": "'{name}' changes what the page shows", "list": "'{name}' changes the list",
+    "address": "'{name}' changes the address (same page, same items)",
     "picture": "'{name}' shows another picture", "nothing": "'{name}' gives a visible response when clicked",
     "scroll": "'{name}' moves the page (scrolls)",
 }
@@ -2699,7 +2716,8 @@ def learned_cases(pages: list[dict]) -> list[dict]:
                 expected = {"message": f"The same kind of message appears again ('{(b.get('message') or '')[:80]}')",
                             "navigates": f"It opens {to}", "value": "Its value changes, as it did while exploring",
                             "panel": "Its panel opens: " + ", ".join(b.get("revealed") or [])[:80],
-                            "text": "What the page shows changes", "list": "The list changes",
+                            "text": "What the page shows changes", "list": _list_expected(b.get("list_change")),
+                            "address": "The address changes (its query); the listed items stay as they were",
                             "picture": "Its widget shows another picture, as it did while exploring",
                             "nothing": "Something visible happens (a message, a change) - while exploring nothing did",
                             "scroll": "The page scrolls, as it did while exploring",
@@ -2724,6 +2742,7 @@ def learned_cases(pages: list[dict]) -> list[dict]:
                          "to": to, "revealed": b.get("revealed") or [], "opener": opener,
                          "openers": openers, "guest": not p.get("auth"),
                          "item_selector": (p.get("itemLinks") or {}).get("selector") if eff == "list" else None,
+                         "list_change": _list_kind(b.get("list_change")) if eff == "list" else None,
                          "pager": b.get("kind") == "next",
                          # what it showed while exploring ('Total users: 23') - not a clock / a date, which change
                          "added": [a for a in (b.get("added") or []) if a and len(a) < 120

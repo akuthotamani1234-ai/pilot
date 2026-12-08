@@ -169,3 +169,8 @@ class WorkflowContext:
 '''
 
 exec(compile(SOURCE, __name__ + ".SOURCE", "exec"), globals())  # noqa: S102 - our own constant, unit-tested
+
+
+# R4: the execution group of tests that change the signed-in account's own state (the generated tests and the
+# conftest template's pool split both use this label; the engine reads it from here)
+ACCOUNT_STATE_GROUP = "cart"

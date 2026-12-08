@@ -210,8 +210,8 @@ def test_a_test_result_does_not_follow_a_link_into_another_run(tmp_path):
     (run / ".private").symlink_to(private, target_is_directory=True)
 
     tree = ast.parse(Path("backend/templates/conftest.py").read_text(encoding="utf-8"))
-    want = {"_is_link", "_output_is_linked", "_record", "_running", "_event"}
-    nodes = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in want]
+    want = {"_is_link", "_output_is_linked", "_LinkRefused", "_open_no_follow", "_record", "_running", "_event"}
+    nodes = [n for n in tree.body if isinstance(n, (ast.FunctionDef, ast.ClassDef)) and n.name in want]
 
     class _Item:
         name = "test_secret"
@@ -296,7 +296,7 @@ def test_a_generated_test_cannot_read_through_a_link_out_of_its_run(tmp_path, mo
 
     tree = ast.parse(Path("backend/templates/conftest.py").read_text(encoding="utf-8"))
     want = {"_inside_run", "_link_escapes", "_audit"}
-    nodes = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in want]
+    nodes = [n for n in tree.body if isinstance(n, (ast.FunctionDef, ast.ClassDef)) and n.name in want]
     run = tmp_path / "run"
     run.mkdir()
     (run / "own.txt").write_text("ours", encoding="utf-8")
@@ -375,7 +375,7 @@ def test_a_saved_login_is_not_read_through_a_link_into_another_folder(tmp_path):
     linked.symlink_to(other, target_is_directory=True)
     tree = ast.parse(Path("backend/templates/conftest.py").read_text(encoding="utf-8"))
     want = {"_is_link", "_output_is_linked", "_adopt_saved_login", "_save_login"}
-    nodes = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in want]
+    nodes = [n for n in tree.body if isinstance(n, (ast.FunctionDef, ast.ClassDef)) and n.name in want]
     seen = []
 
     class _Browser:

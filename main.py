@@ -281,6 +281,9 @@ def _apply(opts: dict) -> None:
         settings.max_pages = opts["max_pages"]
     if opts.get("max_depth") is not None:
         settings.max_depth = opts["max_depth"]
+    if opts.get("sample") is not None:  # (overrides SWARM_SAMPLE; 0 = open every listed item)
+        settings.swarm_sample = max(0, opts["sample"])
+        os.environ["SWARM_SAMPLE"] = str(settings.swarm_sample)
     if opts.get("show_browser"):
         settings.headless = False
     if opts.get("start_cmd"):
@@ -348,6 +351,8 @@ def main():
                                               "(leave empty and it will ask you)")
     ap.add_argument("--max-pages", type=int, help=f"Max pages to visit (default {settings.max_pages})")
     ap.add_argument("--max-depth", type=int, help=f"How many clicks deep to go (default {settings.max_depth})")
+    ap.add_argument("--sample", type=int, metavar="N",
+                    help=f"Items opened per listing (default {settings.swarm_sample}; 0 = every listed item)")
     ap.add_argument("--show-browser", action="store_true", help="Watch the browser while it works")
     ap.add_argument("--start-cmd", help='Command to start a code project, e.g. "npm run dev -- --port {port}"')
     ap.add_argument("--port", type=int, help="Port the code project should run on")

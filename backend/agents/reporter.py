@@ -1743,7 +1743,11 @@ function copyCode(b) {{
 
     from ..page_inventory import save_inventory
     save_inventory(run_dir, app_map, reg)
-    component_link = '<section class="box"><h2>Page component inventory</h2><p><a href="components.html">Browse components by page and observed state</a> | <a href="components.json">Download inventory JSON</a></p><p>Discovery and functional verification are separate. Hidden, opaque and limited areas are identified.</p></section>'
+    # R2-b: the component capability matrix - every kind found, its support level, and what was not tested and why
+    from .. import component_matrix
+    matrix = component_matrix.build(app_map, state.get("crawl") or {})
+    _write_run_text(run_dir, "component_matrix.json", json.dumps(matrix, indent=1))
+    component_link = component_matrix.html_section(matrix, _e) + '<section class="box"><h2>Page component inventory</h2><p><a href="components.html">Browse components by page and observed state</a> | <a href="components.json">Download inventory JSON</a></p><p>Discovery and functional verification are separate. Hidden, opaque and limited areas are identified.</p></section>'
     from .. import objective as objective_mod
     request_items = objective_mod.outcomes(run_dir, cases, results)
     doc = doc.replace("</body>", _request_html(run_dir, request_items) + component_link + _api_html(run_dir) + "</body>")
@@ -1755,6 +1759,7 @@ function copyCode(b) {{
         "exploration": (state.get("crawl") or {}).get("exploration"),
         "url": state["url"], "verdict": verdict, "reasons": reasons, "gates": gates, "pages": len(app_map),
         "api": _api_counts(run_dir),
+        "component_matrix": {**matrix["totals"], "disclosed": matrix["disclosed"]},
         "objective": {"instructions": len(request_items),
                       "executed": sum(1 for i in request_items if i["status"] == "executed"),
                       "passed": sum(1 for i in request_items if i["outcome"] == "passed"),

@@ -1,9 +1,10 @@
 """Recover durable evidence before reporting, independently of optional AI analysis."""
 import hashlib
 import json
+import os
 from pathlib import Path
 
-from .safety import is_link, redact
+from .safety import LinkRefused, is_link, open_no_follow, redact
 
 ADVERSE = {"failed", "error", "inconclusive"}
 
@@ -32,8 +33,23 @@ def write_bytes_unless_linked(path: Path, data: bytes) -> bool:
     if is_link(path) or folder_is_linked(path.parent):
         return False
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(data)
+    try:
+        _write_no_follow(path, data)
+    except LinkRefused:
+        return False
     return True
+
+
+def _write_no_follow(path: Path, data: bytes, append: bool = False) -> None:
+    """Write through a no-follow open (S3): a link swapped in after the checks above is refused at the open."""
+    flags = os.O_WRONLY | os.O_CREAT | (os.O_APPEND if append else os.O_TRUNC)
+    with os.fdopen(open_no_follow(path, flags), "ab" if append else "wb") as handle:
+        handle.write(data)
+
+
+def _read_no_follow(path: Path) -> bytes:
+    with os.fdopen(open_no_follow(path, os.O_RDONLY), "rb") as handle:
+        return handle.read()
 
 
 def copy_unless_linked(src: Path, dest: Path) -> bool:
@@ -43,7 +59,12 @@ def copy_unless_linked(src: Path, dest: Path) -> bool:
     if folder_is_linked(src) or not src.is_file() or is_link(dest) or folder_is_linked(dest.parent):
         return False
     dest.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(src, dest)
+    try:
+        with os.fdopen(open_no_follow(src, os.O_RDONLY), "rb") as source, \
+                os.fdopen(open_no_follow(dest, os.O_WRONLY | os.O_CREAT | os.O_TRUNC), "wb") as target:
+            shutil.copyfileobj(source, target)  # (streamed: traces and videos can be large)
+    except LinkRefused:
+        return False
     return True
 
 
@@ -58,8 +79,7 @@ def append_text_unless_linked(path: Path, text: str) -> bool:
             parent.mkdir(exist_ok=True)
         if is_link(path) or folder_is_linked(parent) or not parent.is_dir():
             return False
-        with path.open("a", encoding="utf-8") as handle:
-            handle.write(text)
+        _write_no_follow(path, text.encode("utf-8"), append=True)
     except OSError:
         return False
     return True
@@ -70,7 +90,10 @@ def write_text_unless_linked(run_dir: Path, name: str, text: str) -> bool:
     path = path_unless_linked(Path(run_dir), name)
     if path is None:
         return False
-    path.write_text(text, encoding="utf-8")
+    try:
+        _write_no_follow(path, text.encode("utf-8"))
+    except LinkRefused:
+        return False
     return True
 
 
@@ -107,7 +130,7 @@ def read_json(path: Path, default):
     if _path_is_linked(path):
         return default
     try:
-        return json.loads(Path(path).read_text(encoding="utf-8"))
+        return json.loads(_read_no_follow(Path(path)).decode("utf-8"))
     except (OSError, ValueError):
         return default
 

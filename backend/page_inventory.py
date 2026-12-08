@@ -138,6 +138,16 @@ DOM_COMPONENTS_JS = r"""() => {
       row.column_names = [...element.querySelectorAll('th,[role=columnheader]')].slice(0, 30).map(e => clean(e.textContent));
       row.rendered_rows = element.querySelectorAll('tr,[role=row]').length;
     }
+    // R2-b: a virtualized list renders only part of its items: the total it declares (aria-rowcount, aria-setsize
+    // of its items) is larger than what is in the DOM -> 'partially supported: N of M items seen'
+    if (/^(list|listbox|grid|treegrid|table|feed|tree|data_grid|dropdown)$/.test(kind) || /^(list|listbox|grid|feed|table|tree)$/.test(row.role)) {
+      const items = [...element.querySelectorAll('[role=row],[role=option],[role=listitem],[role=treeitem],[role=article],li,tr')];
+      const sizes = items.map(e => parseInt(e.getAttribute('aria-setsize') || '0', 10)).filter(n => n > 0);
+      const declared = Math.max(parseInt(element.getAttribute('aria-rowcount') || '0', 10) || 0, ...sizes, 0);
+      if (declared > 0 && declared > items.length) {
+        row.virtualized = true; row.rendered_items = items.length; row.declared_items = declared;
+      }
+    }
     if (kind === 'canvas') row.limitation = 'Canvas pixels do not expose their internal controls as DOM elements';
     if (kind === 'web_component' && !element.shadowRoot && !element.children.length)
       row.limitation = 'Opaque custom element; closed shadow content cannot be confirmed';

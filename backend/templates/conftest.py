@@ -52,6 +52,38 @@ def _is_link(path) -> bool:
     return path.is_symlink() or path.is_junction()
 
 
+class _LinkRefused(OSError):
+    """A result file became a link between the check and the open (S3): it is not written."""
+
+
+def _open_no_follow(path, mode: str = "a"):
+    """Open a result file for writing without ever following a link (S3, the same rule as backend/safety.py
+    open_no_follow): O_NOFOLLOW where the system has it, and on every system the opened handle must still be the plain
+    file the path names, with no link or junction on the way. 'w' empties the file only after these checks."""
+    import errno
+    import stat
+    path = Path(path)
+    flags = os.O_WRONLY | os.O_CREAT | (os.O_APPEND if mode.startswith("a") else 0) \
+        | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+    try:
+        fd = os.open(path, flags, 0o666)
+    except OSError as exc:
+        if exc.errno == errno.ELOOP:
+            raise _LinkRefused(f"refused: {path.name} is a link") from exc
+        raise
+    try:
+        opened = os.fstat(fd)
+        if not stat.S_ISREG(opened.st_mode) or _output_is_linked(path) \
+                or not os.path.samestat(opened, os.stat(path, follow_symlinks=False)):
+            raise _LinkRefused(f"refused: {path.name} is a link or not a plain file")
+        if mode.startswith("w"):
+            os.ftruncate(fd, 0)
+    except BaseException:
+        os.close(fd)
+        raise
+    return os.fdopen(fd, mode) if "b" in mode else os.fdopen(fd, mode, encoding="utf-8")
+
+
 def _output_is_linked(path: Path) -> bool:
     """A result file, or a folder on the way to it, that is a link is another run's file."""
     path = Path(path)
@@ -387,10 +419,10 @@ def _running(item=None) -> None:
     if _output_is_linked(RUNNING_FILE):
         return
     try:
-        RUNNING_FILE.write_text(json.dumps({"file": Path(str(item.fspath)).name, "test": item.name,
-                                            "since": getattr(item, "_qa_t0", time.time()), "limit_s": TEST_TIMEOUT_S,
-                                            "steps": getattr(item, "_qa_steps", [])[-MAX_STEPS:]}
-                                           if item else {}), encoding="utf-8")
+        with _open_no_follow(RUNNING_FILE, "w") as f:
+            f.write(json.dumps({"file": Path(str(item.fspath)).name, "test": item.name,
+                                "since": getattr(item, "_qa_t0", time.time()), "limit_s": TEST_TIMEOUT_S,
+                                "steps": getattr(item, "_qa_steps", [])[-MAX_STEPS:]} if item else {}))
     except OSError:
         pass
 
@@ -622,7 +654,7 @@ def _event(text, status, **details):
              "nodeid": item.nodeid, "status": status, "text": _redact(text)[:500],
              "elapsed": round(time.time() - getattr(item, "_qa_t0", time.time()), 2), **details}
     try:
-        with EVENT_FILE.open("a", encoding="utf-8") as stream:
+        with _open_no_follow(EVENT_FILE) as stream:
             stream.write(_redact(json.dumps(value)) + "\n")
     except OSError as exc:
         print(f"[qa-note] Live event could not be saved: {type(exc).__name__}")
@@ -649,7 +681,8 @@ def _live_frame(page, force=False):
         LIVE_DIR.mkdir(exist_ok=True)
         data = page.screenshot(type="jpeg", quality=50, timeout=2000, animations="disabled", caret="initial")
         tmp = LIVE_DIR / f".{_LIVE_NAME}.{uuid.uuid4().hex[:8]}.tmp"
-        tmp.write_bytes(data)
+        with _open_no_follow(tmp, "wb") as f:
+            f.write(data)
         os.replace(tmp, LIVE_DIR / f"{_LIVE_NAME}.jpg")
     except Exception:
         return None
@@ -1715,11 +1748,12 @@ def _write_browser_json(b) -> None:
         finally:
             ctx.close()
         mobile = bool(VIEWPORT.get("mobile"))
-        path.write_text(json.dumps({
+        with _open_no_follow(path, "w") as f:
+            f.write(json.dumps({
             "name": BROWSER.get("name"), "engine": b.browser_type.name, "channel": BROWSER.get("channel") or "",
             "version": b.version, "user_agent": ua, "viewport": VIEWPORT,
             "mobile_emulation": mobile and b.browser_type.name != "firefox", "touch": mobile,
-            "headless": HEADLESS}, indent=2), encoding="utf-8")
+            "headless": HEADLESS}, indent=2))
     except Exception:
         pass  # (the report then says the browser is unknown)
 
@@ -2075,8 +2109,11 @@ def _qa_share(key: str, value) -> None:
     if item is None or _output_is_linked(SHARED_FILE) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,60}", str(key)):
         return
     entry = {"cases": _cases_of(item), "test": item.nodeid, "key": str(key), "value": value if isinstance(value, (bool, int, float)) else _redact(str(value)[:500])}
-    with SHARED_FILE.open("a", encoding="utf-8") as f:
-        f.write(json.dumps(entry) + "\n")
+    try:
+        with _open_no_follow(SHARED_FILE) as f:
+            f.write(json.dumps(entry) + "\n")
+    except _LinkRefused:
+        return
 
 
 def _qa_shared(key: str, default=None):
@@ -2762,8 +2799,11 @@ def _cov_save(cdp) -> None:
         d.mkdir(exist_ok=True)
         if _output_is_linked(d) or _output_is_linked(dest):
             return
-        with dest.open("a", encoding="utf-8") as f:
-            f.write(json.dumps(out) + "\n")
+        try:
+            with _open_no_follow(dest) as f:
+                f.write(json.dumps(out) + "\n")
+        except _LinkRefused:
+            return
 
 
 @pytest.fixture
@@ -2881,8 +2921,11 @@ def track_created():
         if _output_is_linked(path):
             return
         line = json.dumps({"what": what, "tag": tag, "where": where, "status": status, "time": time.time()})
-        with path.open("a", encoding="utf-8") as f:
-            f.write(line + "\n")
+        try:
+            with _open_no_follow(path) as f:
+                f.write(line + "\n")
+        except _LinkRefused:
+            return
     return record
 
 
@@ -3036,8 +3079,11 @@ def _record(entry):
     if _output_is_linked(RESULTS_FILE):
         return
     entry = {k: _redact(v) for k, v in entry.items()}  # (the test password never reaches the results)
-    with RESULTS_FILE.open("a", encoding="utf-8") as f:
-        f.write(json.dumps(entry) + "\n")
+    try:
+        with _open_no_follow(RESULTS_FILE) as f:
+            f.write(json.dumps(entry) + "\n")
+    except _LinkRefused:
+        return
 
 
 def _required_results(item) -> list[str]:

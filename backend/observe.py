@@ -4,7 +4,7 @@ For each eligible control, ONE action at a time, from a fresh page:
   snapshot (address, visible text lines, values of the boxes, listed items, shown messages, visible controls / links)
   -> act (click / choose another option / tick)  -> wait until the page settles  -> snapshot again
   -> the difference is the EVIDENCE of what the action does:
-       effect    navigates | list | message | value | panel | scroll | text | picture | nothing
+       effect    navigates | list | message | value | panel | scroll | text | address | picture | nothing
        message   what the website said (toast / status line / the browser's alert box, 'print: ...' for the print
                  dialog) and its tone: ok | error | login_needed
        scroll    the page moved ('Back to top')
@@ -230,6 +230,16 @@ FLOATING_JS = """e => { for (let a = e; a && a !== document.body; a = a.parentEl
   const p = getComputedStyle(a).position; if (p === 'fixed' || p === 'sticky') return true; } return false; }"""
 
 
+def list_change(before: dict, after: dict, moved: bool = False) -> dict:
+    """What changed in the listed items, each part recorded on its own (KB-1): `identity` (other items are listed),
+    `order` (the same items in another order), `count` (more / fewer items) and `address` (the query of the same
+    page changed). An address that changed while the same items are listed in the same order is NOT a list change."""
+    a, b = list(before.get("items") or []), list(after.get("items") or [])
+    same_page_new_query = not moved and (after.get("url") or "").split("#")[0] != (before.get("url") or "").split("#")[0]
+    return {"identity": set(a) != set(b), "order": set(a) == set(b) and a != b, "count": len(a) != len(b),
+            "address": same_page_new_query, "before": len(a), "after": len(b)}
+
+
 def diff(before: dict, after: dict, pictures_changed: bool = False) -> dict:
     """What changed between two snapshots -> the evidence of one action. `pictures_changed`: the control's own
     widget shows other pictures now (an image slider moved on)."""
@@ -249,13 +259,16 @@ def diff(before: dict, after: dict, pictures_changed: bool = False) -> dict:
     changed_links = [h for h, t in after["linkTexts"].items() if h in before["linkTexts"] and before["linkTexts"][h] != t]
     moved = _place(after["url"]) != _place(before["url"])
     same_page_new_query = not moved and after["url"].split("#")[0] != before["url"].split("#")[0]
-    list_changed = bool(after["items"] or before["items"]) and after["items"] != before["items"]
+    change = list_change(before, after, moved)
+    list_changed = change["identity"] or change["order"] or change["count"]
     # (a line inside a web component - '[shadow] Subscribed' - is its text, not a message the website showed: the
     # tests read messages from the page's message boxes, which a component's text is not)
     message = msgs[0] if msgs else next((l for l in added if tone(l) and not l.startswith("[shadow] ")), "")
     if moved:
         effect = "navigates"
-    elif list_changed or same_page_new_query:
+    elif list_changed:
+        # (only the listed items themselves: an address that changed while the same items stay listed - '?limit=50'
+        # on a 5-item page, '?q=' - is recorded as 'address' below, never as a list change)
         effect = "list"
     elif message:
         effect = "message"
@@ -267,13 +280,18 @@ def diff(before: dict, after: dict, pictures_changed: bool = False) -> dict:
         effect = "scroll"  # 'Back to top', a link to a part of the page: the page moved
     elif added or removed:
         effect = "text"
+    elif same_page_new_query:
+        effect = "address"  # the address changed (a query), nothing on the page did: a legitimate no-change outcome
     elif pictures_changed:
         effect = "picture"
     else:
         effect = "nothing"
     return {"effect": effect, "message": message[:200], "tone": tone(message), "to": after["url"] if moved else "",
-            "values": dict(list(values.items())[:6]), "list_changed": list_changed,
+            "values": dict(list(values.items())[:6]), "list_changed": list_changed, "list_change": change,
             "new_controls": new_controls[:20], "new_links": new_links[:20], "changed_links": changed_links[:10],
+            # (links shown before AND after: the page's lasting navigation - what a test-account action may have
+            # changed behind them is read again, R2, whether or not their text says so)
+            "kept_links": [h for h in after["links"] if h in set(before["links"])][:40],
             "added": added[:8], "removed": removed[:8], "state": fingerprint(after)}
 
 
@@ -886,13 +904,20 @@ class Explorer:
                 new_urls.append(h)
         if risk == "test_account":
             changed += [h for h in ev["changed_links"] if urlparse(h).hostname == host and h not in changed]
+            # R2: an account action that did something (an item added, a message) may have changed pages whose link
+            # text never says so (a link without a count): every lasting same-site link of this page is a page
+            # to read again (discovery reads each one again once, and only pages it has already read)
+            if ev["effect"] not in ("nothing", "error") and ev.get("tone") not in ("error", "login_needed"):
+                changed += [h for h in ev.get("kept_links") or [] if urlparse(h).hostname == host and h not in changed
+                            and _place(h) != _place(url)]  # (a #/route of a single-page app is its own page)
         new_state = ev["state"] not in self.states
         self.states.add(ev["state"])
         behaviour.append({"control": t["name"], "selector": t["selector"], "action": t["action"], "risk": risk,
                           "value": t.get("value"), "kind": t.get("kind") or "", "effect": ev["effect"],
                           "message": ev["message"],
                           "tone": ev["tone"], "to": ev["to"], "values": ev["values"],
-                          "list_changed": ev["list_changed"], "new_state": new_state,
+                          "list_changed": ev["list_changed"], "list_change": ev.get("list_change"),
+                          "new_state": new_state,
                           "revealed": [c.split("|")[1] for c in ev["new_controls"] if c.split("|")[1]][:8],
                           "revealed_by": t.get("revealed_by"), "added": ev["added"][:4]})
 

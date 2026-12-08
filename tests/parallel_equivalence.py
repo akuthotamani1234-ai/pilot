@@ -1,0 +1,119 @@
+"""R4 verification: the same generated suite gives the same verdicts in parallel as serially.
+
+One normal run (discovery + generation + execution) against a local benchmark site, then - with that site still
+running, so the saved login and the data are the same - its generated suite is executed again:
+  once serially (one browser), then N times in parallel (pytest-xdist, --dist loadgroup, the resource groups of R4).
+Every test's verdict (passed / failed / skipped / inconclusive / error) is compared with the serial one.
+
+    python -m tests.parallel_equivalence --site demo --rounds 10 --workers 4 --out FILE [--keep DIR]
+
+Deterministic only (no AI provider). Nothing here changes the engine; the report lists every test whose parallel
+verdict differs from its serial verdict, with the round."""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+from collections import Counter
+from pathlib import Path
+
+os.environ.setdefault("QPILOT_IGNORE_DOTENV", "1")
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from tests.accuracy_benchmark import SITE_ENV, _site, run_agent
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def _state(run: Path) -> dict:
+    def load(name, default):
+        try:
+            return json.loads((run / name).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return default
+    crawl = load("crawl.json", {})
+    return {"url": crawl.get("start_url") or "", "run_dir": str(run), "crawl": crawl,
+            "test_cases": load("test_cases.json", []), "app_map": load("app_map.json", []),
+            "login": load("login.json", {})}
+
+
+def verdicts(results_file: Path) -> dict[str, str]:
+    out = {}
+    for f in [results_file, *results_file.parent.glob(results_file.stem + ".gw*.jsonl")]:
+        if not f.is_file():
+            continue
+        for line in f.read_text(encoding="utf-8").splitlines():
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue
+            out[row["nodeid"]] = row.get("outcome") or row.get("pytest_outcome") or "?"
+    return out
+
+
+def execute(run: Path, round_dir: Path, workers: int, site_env: dict) -> tuple[dict[str, str], float]:
+    """The run's generated suite once more, results in round_dir. workers=1: serial."""
+    for k, v in site_env.items():
+        os.environ[k] = v
+    from backend.agents import executor
+    test_dir = run / "generated_tests"
+    round_dir.mkdir(parents=True, exist_ok=True)
+    results = round_dir / "results.jsonl"
+    env = executor._env(run, test_dir, results, round_dir / "shots", _state(run))
+    env.update({"HEADLESS": "true", "SLOW_MO_MS": "0", "QA_TRACES": "false"})
+    cmd = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "--tb=no", "--continue-on-collection-errors",
+           "--rootdir", str(test_dir), "-c", str(test_dir / "pytest.ini")]
+    cmd += ["-n", str(workers), "--dist", "loadgroup"] if workers > 1 else ["-p", "no:xdist"]
+    cmd.append(str(test_dir))
+    t0 = time.perf_counter()
+    r = subprocess.run(cmd, cwd=test_dir, env=env, capture_output=True, text=True, timeout=3600, check=False)
+    (round_dir / "pytest_output.txt").write_text(r.stdout[-20000:] + r.stderr[-5000:], encoding="utf-8")
+    return verdicts(results), round(time.perf_counter() - t0, 1)
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--site", default="demo")
+    ap.add_argument("--rounds", type=int, default=10)
+    ap.add_argument("--workers", type=int, default=4)
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--keep")
+    a = ap.parse_args()
+    work = Path(a.keep) if a.keep else Path(tempfile.mkdtemp(prefix="qpilot-par-"))
+    shop, account, _ = _site(a.site)
+    site_env = SITE_ENV.get(a.site, {})
+    store = shop(bugs=False).start()
+    report = {"site": a.site, "workers": a.workers, "rounds": a.rounds}
+    try:
+        run, _ = run_agent(store, work / "gen", dict(site_env), account)
+        report["run_dir"] = str(run)
+        serial, report["serial_seconds"] = execute(run, work / "serial", 1, site_env)
+        report["tests"] = len(serial)
+        report["serial"] = dict(Counter(serial.values()))
+        diffs, times = [], []
+        for i in range(1, a.rounds + 1):
+            par, secs = execute(run, work / f"parallel_{i}", a.workers, site_env)
+            times.append(secs)
+            for node in sorted(set(serial) | set(par)):
+                if serial.get(node) != par.get(node):
+                    diffs.append({"round": i, "test": node, "serial": serial.get(node), "parallel": par.get(node)})
+            print(f"round {i}: {len(par)} tests, {secs}s, differences so far {len(diffs)}", flush=True)
+        report["parallel_seconds"] = times
+        report["differences"] = diffs
+        report["equivalent"] = not diffs and report["tests"] > 0
+        groups = run / "generated_tests" / "resource_groups.json"
+        if groups.is_file():
+            report["resource_groups"] = json.loads(groups.read_text(encoding="utf-8")).get("summary")
+    finally:
+        store.stop()
+    Path(a.out).write_text(json.dumps(report, indent=1), encoding="utf-8")
+    print(json.dumps({k: v for k, v in report.items() if k != "differences"}, indent=1))
+    print(f"{len(report.get('differences', []))} difference(s); equivalent={report.get('equivalent')}")
+
+
+if __name__ == "__main__":
+    main()

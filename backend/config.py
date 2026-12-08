@@ -96,9 +96,11 @@ class Settings:
     # with your instructions: explore only the pages they name and the pages those lead to (1), or those first (0)
     objective_focus: bool = os.getenv("QA_OBJECTIVE_FOCUS", "0") == "1"
     pattern_samples: int = int(os.getenv("PATTERN_SAMPLES", "0"))  # 0 = visit every route; >0 samples each pattern
-    # Large shops: open this many products from one search or listing, and leave the rest.
-    # 0 keeps the older "visit every product link" behavior. The studio sets 3 unless Thorough is on.
-    swarm_sample: int = int(os.getenv("SWARM_SAMPLE", "0"))
+    # Large shops: open this many items from one search or listing, and leave the rest (0 = every listed item).
+    # The same default everywhere (Phase 2): the command line, the Studio, Jira and MCP runs all start from the
+    # profile default (profiles.DEFAULT_PRODUCT_SAMPLE = 3; Thorough = 0). It used to be 0 on the command line only.
+    # An explicit SWARM_SAMPLE (or `--sample N`) always wins.
+    swarm_sample: int = int(os.getenv("SWARM_SAMPLE", "3"))
     max_test_cases: int = int(os.getenv("MAX_TEST_CASES", "300"))  # test cases per run (most important first)
     # a Playwright trace (every step with snapshots) for each failing test, from the first run on; false = only on retries
     trace_failures: bool = os.getenv("TRACE_FAILURES", "true").lower() != "false"
