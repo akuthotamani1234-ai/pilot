@@ -51,7 +51,8 @@ def verdicts(results_file: Path) -> dict[str, str]:
                 row = json.loads(line)
             except ValueError:
                 continue
-            out[row["nodeid"]] = row.get("outcome") or row.get("pytest_outcome") or "?"
+            # (xdist --dist loadgroup names a grouped test 'file::test@group': the same test as 'file::test')
+            out[row["nodeid"].split("@", 1)[0]] = row.get("outcome") or row.get("pytest_outcome") or "?"
     return out
 
 
@@ -75,6 +76,25 @@ def execute(run: Path, round_dir: Path, workers: int, site_env: dict) -> tuple[d
     return verdicts(results), round(time.perf_counter() - t0, 1)
 
 
+def recompute(work: Path, out: Path) -> None:
+    """The comparison again from the saved result files of each round."""
+    report = json.loads(out.read_text(encoding="utf-8")) if out.is_file() else {}
+    serial = verdicts(work / "serial" / "results.jsonl")
+    diffs, rounds = [], sorted(work.glob("parallel_*"), key=lambda p: int(p.name.split("_")[1]))
+    for d in rounds:
+        par = verdicts(d / "results.jsonl")
+        if not par:
+            continue
+        diffs += [{"round": int(d.name.split("_")[1]), "test": n, "serial": serial.get(n), "parallel": par.get(n)}
+                  for n in sorted(set(serial) | set(par)) if serial.get(n) != par.get(n)]
+    report.update(tests=len(serial), serial=dict(Counter(serial.values())), differences=diffs,
+                  rounds_done=sum(1 for d in rounds if verdicts(d / "results.jsonl")))
+    report["equivalent"] = not diffs and report["tests"] > 0
+    out.write_text(json.dumps(report, indent=1), encoding="utf-8")
+    print(f"{report['rounds_done']} round(s), {len(serial)} tests, {len(diffs)} difference(s); "
+          f"equivalent={report['equivalent']}")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--site", default="demo")
@@ -82,8 +102,13 @@ def main() -> None:
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--out", required=True)
     ap.add_argument("--keep")
+    ap.add_argument("--recompute", action="store_true",
+                    help="compare the rounds already saved in --keep again (no browser) and rewrite --out")
     a = ap.parse_args()
     work = Path(a.keep) if a.keep else Path(tempfile.mkdtemp(prefix="qpilot-par-"))
+    if a.recompute:
+        recompute(work, Path(a.out))
+        return
     shop, account, _ = _site(a.site)
     site_env = SITE_ENV.get(a.site, {})
     if account:  # (the generated suite signs in again with the test account when its saved login ends, as in a run)
