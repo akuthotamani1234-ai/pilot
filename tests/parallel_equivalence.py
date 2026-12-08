@@ -8,6 +8,7 @@ data and the test account signs in again: what the earlier rounds added (cart qu
 otherwise be measured as a parallel difference.
 
     python -m tests.parallel_equivalence --site demo --rounds 10 --workers 4 --out FILE [--keep DIR]
+    (--reuse RUN_DIR: measure a suite generated earlier, on a site started at the address it was generated for)
 
 Deterministic only (no AI provider). Nothing here changes the engine; the report lists every test whose parallel
 verdict differs from its serial verdict, with the round."""
@@ -22,6 +23,7 @@ import tempfile
 import time
 from collections import Counter
 from pathlib import Path
+from urllib.parse import urlparse
 
 os.environ.setdefault("QPILOT_IGNORE_DOTENV", "1")
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -104,6 +106,7 @@ def main() -> None:
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--out", required=True)
     ap.add_argument("--keep")
+    ap.add_argument("--reuse", help="the run folder of a suite generated earlier by this harness (no new run)")
     ap.add_argument("--recompute", action="store_true",
                     help="compare the rounds already saved in --keep again (no browser) and rewrite --out")
     a = ap.parse_args()
@@ -115,7 +118,9 @@ def main() -> None:
     site_env = SITE_ENV.get(a.site, {})
     if account:  # (the generated suite signs in again with the test account when its saved login ends, as in a run)
         os.environ["TEST_USERNAME"], os.environ["TEST_PASSWORD"] = account
-    store = shop(bugs=False).start()
+    reuse = Path(a.reuse) if a.reuse else None
+    port = urlparse(_state(reuse)["url"]).port if reuse else 0
+    store = shop(port=port or 0, bugs=False).start()
     report = {"site": a.site, "workers": a.workers, "rounds": a.rounds, "fresh_site_each_round": True}
     from backend.agents.discovery import restore_login
     from backend.config import settings
@@ -128,11 +133,14 @@ def main() -> None:
         port = store.port
         store.stop()
         store = shop(port=port, bugs=False).start()
-        # (the run deletes its saved login when it ends, and a new site forgets old sessions: sign in, as --resume does)
+        # the run deletes its saved login when it ends, and a new site forgets old sessions: sign in, as --resume
+        # does. The previous round's saved login (this harness's own scratch copy) is cleared first - restore_login
+        # keeps a saved login it finds, and the old one is not valid on the new site.
+        (run / ".private" / "auth.json").unlink(missing_ok=True)
         return restore_login(_state(run)) or "no login needed"
 
     try:
-        run, _ = run_agent(store, work / "gen", dict(site_env), account)
+        run = reuse or run_agent(store, work / "gen", dict(site_env), account)[0]
         report["run_dir"] = str(run)
         print(f"generated: {run}", flush=True)
         report["login"] = fresh(run)
