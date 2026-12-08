@@ -1,9 +1,11 @@
 """R4 verification: the same generated suite gives the same verdicts in parallel as serially.
 
-One normal run (discovery + generation + execution) against a local benchmark site, then - with that site still
-running, so the saved login and the data are the same - its generated suite is executed again:
-  once serially (one browser), then N times in parallel (pytest-xdist, --dist loadgroup, the resource groups of R4).
-Every test's verdict (passed / failed / skipped / inconclusive / error) is compared with the serial one.
+One normal run (discovery + generation + execution) against a local benchmark site, then its generated suite is
+executed again: once serially (one browser), then N times in parallel (pytest-xdist, --dist loadgroup, the resource
+groups of R4). Every test's verdict (passed / failed / skipped / inconclusive / error) is compared with the serial one.
+Before the serial run and before every parallel round the site is restarted on the same address with its starting
+data and the test account signs in again: what the earlier rounds added (cart quantities, wishlist entries ...) would
+otherwise be measured as a parallel difference.
 
     python -m tests.parallel_equivalence --site demo --rounds 10 --workers 4 --out FILE [--keep DIR]
 
@@ -114,24 +116,34 @@ def main() -> None:
     if account:  # (the generated suite signs in again with the test account when its saved login ends, as in a run)
         os.environ["TEST_USERNAME"], os.environ["TEST_PASSWORD"] = account
     store = shop(bugs=False).start()
-    report = {"site": a.site, "workers": a.workers, "rounds": a.rounds}
+    report = {"site": a.site, "workers": a.workers, "rounds": a.rounds, "fresh_site_each_round": True}
+    from backend.agents.discovery import restore_login
+    from backend.config import settings
+    if account:
+        settings.test_username, settings.test_password = account
+
+    def fresh(run: Path) -> str:
+        """The site with its starting data again (same address), and a new sign-in: every round starts alike."""
+        nonlocal store
+        port = store.port
+        store.stop()
+        store = shop(port=port, bugs=False).start()
+        # (the run deletes its saved login when it ends, and a new site forgets old sessions: sign in, as --resume does)
+        return restore_login(_state(run)) or "no login needed"
+
     try:
         run, _ = run_agent(store, work / "gen", dict(site_env), account)
         report["run_dir"] = str(run)
-        # the run deletes its saved login when it ends: sign in again with the test account, as `--resume` does
-        from backend.agents.discovery import restore_login
-        from backend.config import settings
-        if account:
-            settings.test_username, settings.test_password = account
-        report["login"] = restore_login(_state(run)) or "no login needed"
-        print(f"login: {report['login']}", flush=True)
         print(f"generated: {run}", flush=True)
+        report["login"] = fresh(run)
+        print(f"login: {report['login']}", flush=True)
         serial, report["serial_seconds"] = execute(run, work / "serial", 1, site_env)
         report["tests"] = len(serial)
         report["serial"] = dict(Counter(serial.values()))
         print(f"serial: {len(serial)} tests, {report['serial_seconds']}s, {report['serial']}", flush=True)
         diffs, times = [], []
         for i in range(1, a.rounds + 1):
+            fresh(run)
             par, secs = execute(run, work / f"parallel_{i}", a.workers, site_env)
             times.append(secs)
             for node in sorted(set(serial) | set(par)):
