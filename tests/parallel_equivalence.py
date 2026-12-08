@@ -93,6 +93,13 @@ def main() -> None:
     try:
         run, _ = run_agent(store, work / "gen", dict(site_env), account)
         report["run_dir"] = str(run)
+        # the run deletes its saved login when it ends: sign in again with the test account, as `--resume` does
+        from backend.agents.discovery import restore_login
+        from backend.config import settings
+        if account:
+            settings.test_username, settings.test_password = account
+        report["login"] = restore_login(_state(run)) or "no login needed"
+        print(f"login: {report['login']}", flush=True)
         print(f"generated: {run}", flush=True)
         serial, report["serial_seconds"] = execute(run, work / "serial", 1, site_env)
         report["tests"] = len(serial)
