@@ -86,6 +86,8 @@ def main() -> None:
     work = Path(a.keep) if a.keep else Path(tempfile.mkdtemp(prefix="qpilot-par-"))
     shop, account, _ = _site(a.site)
     site_env = SITE_ENV.get(a.site, {})
+    if account:  # (the generated suite signs in again with the test account when its saved login ends, as in a run)
+        os.environ["TEST_USERNAME"], os.environ["TEST_PASSWORD"] = account
     store = shop(bugs=False).start()
     report = {"site": a.site, "workers": a.workers, "rounds": a.rounds}
     try:
