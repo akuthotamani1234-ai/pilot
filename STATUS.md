@@ -9,7 +9,10 @@
 - **Component support** box in every report and `component_matrix.json`: each kind found with its support level, and
   what was not tested and why; virtualized lists read "partially supported: N of M items seen".
 - **Resource groups (R4):** generated tests, including the AI's journeys, are grouped by what their own code changes;
-  read-only tests stay parallel. The parallel = serial measurement is pending (stopped twice by container restarts).
+  read-only tests stay parallel. Parallel = serial on the demo fixture: 10 rounds, 0 verdict differences.
+- **Seven-site benchmark (deterministic):** gates held on all 7 sites against the Phase 1 baselines; false defects
+  1 -> 0 on demo and on classic; big (9), modal (2) and crm (4) false defects and the modal / crm planted bugs
+  (0 caught) are unchanged and are Phase 3 targets.
 - **S3:** result files are opened without following links (Linux race test passes; Windows pending).
 - **Default change:** the command line opens 3 items per listing by default, like the Studio (was: every item).
   `--sample 0` or `SWARM_SAMPLE=0` keeps the old behaviour.

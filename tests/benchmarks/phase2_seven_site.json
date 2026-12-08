@@ -1,0 +1,203 @@
+{
+ "about": "Phase 2 all-site deterministic benchmark (--site all --ai deterministic, hermetic, serial), compared with tests/benchmarks/baselines.json by --gate: gates held for all 7 sites. Raw kept runs are not committed.",
+ "ai_mode": "deterministic",
+ "gate_check": "gates held for admin, big, classic, crm, demo, modal, travel",
+ "sites": {
+  "demo": {
+   "phase2": {
+    "page_recall": 1.0,
+    "feature_recall": 1.0,
+    "state_recall": 0.667,
+    "workflow_completion": 1.0,
+    "false_defects": 0,
+    "planted_bug_recall": 1.0,
+    "false_passes": 0,
+    "assertion_correctness": 1.0,
+    "script_invalid_rate": 0.0,
+    "scenario_contradictions": 0.0,
+    "execution_seconds": 280.86
+   },
+   "phase1": {
+    "page_recall": 1.0,
+    "feature_recall": 1.0,
+    "state_recall": 0.667,
+    "workflow_completion": 1.0,
+    "false_defects": 1,
+    "planted_bug_recall": 1.0,
+    "false_passes": 0,
+    "assertion_correctness": 1.0,
+    "script_invalid_rate": 0.0,
+    "scenario_contradictions": 0.013,
+    "execution_seconds": 257.57
+   }
+  },
+  "classic": {
+   "phase2": {
+    "page_recall": 1.0,
+    "feature_recall": 0.95,
+    "state_recall": 1.0,
+    "workflow_completion": 1.0,
+    "false_defects": 0,
+    "planted_bug_recall": 1.0,
+    "false_passes": 0,
+    "assertion_correctness": 1.0,
+    "script_invalid_rate": 0.0,
+    "scenario_contradictions": 0.0,
+    "execution_seconds": 406.76
+   },
+   "phase1": {
+    "page_recall": 1.0,
+    "feature_recall": 0.95,
+    "state_recall": 1.0,
+    "workflow_completion": 1.0,
+    "false_defects": 1,
+    "planted_bug_recall": 1.0,
+    "false_passes": 0,
+    "assertion_correctness": 1.0,
+    "script_invalid_rate": 0.0,
+    "scenario_contradictions": 0.01,
+    "execution_seconds": 381.11
+   }
+  },
+  "big": {
+   "phase2": {
+    "page_recall": 1.0,
+    "feature_recall": 0.75,
+    "state_recall": 0.5,
+    "workflow_completion": 1.0,
+    "false_defects": 9,
+    "planted_bug_recall": 1.0,
+    "false_passes": 0,
+    "assertion_correctness": 1.0,
+    "script_invalid_rate": 0.12,
+    "scenario_contradictions": 0.18,
+    "execution_seconds": 618.0
+   },
+   "phase1": {
+    "page_recall": 1.0,
+    "feature_recall": 0.75,
+    "state_recall": 0.5,
+    "workflow_completion": 1.0,
+    "false_defects": 9,
+    "planted_bug_recall": 1.0,
+    "false_passes": 0,
+    "assertion_correctness": 1.0,
+    "script_invalid_rate": 0.12,
+    "scenario_contradictions": 0.18,
+    "execution_seconds": 617.67
+   }
+  },
+  "modal": {
+   "phase2": {
+    "page_recall": 1.0,
+    "feature_recall": 0.917,
+    "state_recall": 1.0,
+    "workflow_completion": 0.333,
+    "false_defects": 2,
+    "planted_bug_recall": 0.0,
+    "false_passes": 3,
+    "assertion_correctness": 0.0,
+    "script_invalid_rate": 0.08,
+    "scenario_contradictions": 0.08,
+    "execution_seconds": 93.18
+   },
+   "phase1": {
+    "page_recall": 1.0,
+    "feature_recall": 0.917,
+    "state_recall": 1.0,
+    "workflow_completion": 0.333,
+    "false_defects": 2,
+    "planted_bug_recall": 0.0,
+    "false_passes": 3,
+    "assertion_correctness": 0.0,
+    "script_invalid_rate": 0.08,
+    "scenario_contradictions": 0.08,
+    "execution_seconds": 93.76
+   }
+  },
+  "admin": {
+   "phase2": {
+    "page_recall": 1.0,
+    "feature_recall": 0.96,
+    "state_recall": 1.0,
+    "workflow_completion": 1.0,
+    "false_defects": 0,
+    "planted_bug_recall": 1.0,
+    "false_passes": 0,
+    "assertion_correctness": 1.0,
+    "script_invalid_rate": 0.0,
+    "scenario_contradictions": 0.0,
+    "execution_seconds": 137.35
+   },
+   "phase1": {
+    "page_recall": 1.0,
+    "feature_recall": 0.96,
+    "state_recall": 1.0,
+    "workflow_completion": 1.0,
+    "false_defects": 0,
+    "planted_bug_recall": 1.0,
+    "false_passes": 0,
+    "assertion_correctness": 1.0,
+    "script_invalid_rate": 0.0,
+    "scenario_contradictions": 0.0,
+    "execution_seconds": 138.46
+   }
+  },
+  "travel": {
+   "phase2": {
+    "page_recall": 1.0,
+    "feature_recall": 1.0,
+    "state_recall": 1.0,
+    "workflow_completion": 1.0,
+    "false_defects": 0,
+    "planted_bug_recall": 1.0,
+    "false_passes": 0,
+    "assertion_correctness": 1.0,
+    "script_invalid_rate": 0.0,
+    "scenario_contradictions": 0.0,
+    "execution_seconds": 122.72
+   },
+   "phase1": {
+    "page_recall": 1.0,
+    "feature_recall": 1.0,
+    "state_recall": 1.0,
+    "workflow_completion": 1.0,
+    "false_defects": 0,
+    "planted_bug_recall": 1.0,
+    "false_passes": 0,
+    "assertion_correctness": 1.0,
+    "script_invalid_rate": 0.0,
+    "scenario_contradictions": 0.0,
+    "execution_seconds": 128.15
+   }
+  },
+  "crm": {
+   "phase2": {
+    "page_recall": 1.0,
+    "feature_recall": 1.0,
+    "state_recall": 1.0,
+    "workflow_completion": 0.667,
+    "false_defects": 4,
+    "planted_bug_recall": 0.0,
+    "false_passes": 4,
+    "assertion_correctness": 0.0,
+    "script_invalid_rate": 0.0,
+    "scenario_contradictions": 0.114,
+    "execution_seconds": 101.03
+   },
+   "phase1": {
+    "page_recall": 1.0,
+    "feature_recall": 1.0,
+    "state_recall": 1.0,
+    "workflow_completion": 0.667,
+    "false_defects": 4,
+    "planted_bug_recall": 0.0,
+    "false_passes": 4,
+    "assertion_correctness": 0.0,
+    "script_invalid_rate": 0.0,
+    "scenario_contradictions": 0.114,
+    "execution_seconds": 105.37
+   }
+  }
+ }
+}

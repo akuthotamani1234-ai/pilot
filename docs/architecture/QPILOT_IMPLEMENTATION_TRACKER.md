@@ -45,12 +45,32 @@ installation whose `.env` sets `SWARM_SAMPLE` keeps its value.
 
 ### Phase 2 benchmark (deterministic, hermetic, all sites, against the Phase 1 baselines)
 
-Pending: the all-site run (about 60 min) is recorded in a follow-up evidence commit. The Phase 1 numbers in `tests/benchmarks/baselines.json` are unchanged until then.
+One serial, hermetic run of every site, clean and with its planted bugs (`--site all --ai deterministic`, about
+55 min, no AI). The gate check (`--gate tests/benchmarks/baselines.json`) reports **"gates held for admin, big,
+classic, crm, demo, modal, travel"**: no gate is worse than its Phase 1 baseline. Evidence:
+`tests/benchmarks/phase2_seven_site.json` (raw kept runs are not committed). Phase 2 value (Phase 1 baseline):
+
+| Site | page recall | feature recall | state recall | workflow completion | false defects | planted-bug recall | false passes | assertion correctness | script invalid | scenario contradictions |
+|---|---|---|---|---|---|---|---|---|---|---|
+| demo | 1.0 (1.0) | 1.0 (1.0) | 0.667 (0.667) | 1.0 (1.0) | **0 (1)** | 1.0 (1.0) | 0 (0) | 1.0 (1.0) | 0.0 (0.0) | 0.0 (0.013) |
+| classic | 1.0 (1.0) | 0.95 (0.95) | 1.0 (1.0) | 1.0 (1.0) | **0 (1)** | 1.0 (1.0) | 0 (0) | 1.0 (1.0) | 0.0 (0.0) | 0.0 (0.01) |
+| big | 1.0 (1.0) | 0.75 (0.75) | 0.5 (0.5) | 1.0 (1.0) | 9 (9) | 1.0 (1.0) | 0 (0) | 1.0 (1.0) | 0.12 (0.12) | 0.18 (0.18) |
+| modal | 1.0 (1.0) | 0.917 (0.917) | 1.0 (1.0) | 0.333 (0.333) | 2 (2) | 0.0 (0.0) | 3 (3) | 0.0 (0.0) | 0.08 (0.08) | 0.08 (0.08) |
+| admin | 1.0 (1.0) | 0.96 (0.96) | 1.0 (1.0) | 1.0 (1.0) | 0 (0) | 1.0 (1.0) | 0 (0) | 1.0 (1.0) | 0.0 (0.0) | 0.0 (0.0) |
+| travel | 1.0 (1.0) | 1.0 (1.0) | 1.0 (1.0) | 1.0 (1.0) | 0 (0) | 1.0 (1.0) | 0 (0) | 1.0 (1.0) | 0.0 (0.0) | 0.0 (0.0) |
+| crm | 1.0 (1.0) | 1.0 (1.0) | 1.0 (1.0) | 0.667 (0.667) | 4 (4) | 0.0 (0.0) | 4 (4) | 0.0 (0.0) | 0.0 (0.0) | 0.114 (0.114) |
+
+Reading: KB-1 removed the one false defect on demo and on classic. The other five sites are unchanged: Phase 2 did not
+target their remaining false defects or missed bugs (big: shop search / pagination checks; modal: modal log-in and
+the order modal, M1-M6 not caught; crm: C1-C6 not caught, 4 false defects). These stay assigned to Phase 3 gates.
+The R2 re-read did not raise the modal shop's workflow completion (0.333 before and after). On classic, the
+buggy run still shows 1 false alarm ('Per page:' changes the list), as in the baseline. Execution time is within 10% of the
+baseline on every site (not a gate on this hardware).
 
 ### Phase 2 limitations
 - R4: parallel = serial is measured on the demo fixture only (10 rounds, 0 differences); the other fixtures are not measured in parallel.
-- R2: the re-read after an account action is unit-verified; its effect on state recall (the modal shop's non-empty
-  cart, the order modal) is measured by the benchmark, not yet run.
+- R2: the re-read after an account action is unit-verified; the benchmark shows no change in the modal shop's
+  state recall (1.0) or workflow completion (0.333): its effect on the order modal is not visible in the numbers.
 - R2-b: virtualized lists are detected only when they declare their size (`aria-rowcount` / `aria-setsize`); a list that
   declares nothing is read as an ordinary list of the items rendered. A detection by scrolling is not implemented.
 - S3: Windows (reparse-point refusal after the open) is pending on the owner's laptop (audit Part G).
