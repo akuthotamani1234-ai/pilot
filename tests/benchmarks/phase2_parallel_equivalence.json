@@ -1,0 +1,38 @@
+{
+ "site": "demo",
+ "workers": 4,
+ "rounds": 10,
+ "rounds_done": 10,
+ "fresh_site_each_round": true,
+ "tests": 206,
+ "serial": {
+  "passed": 198,
+  "inconclusive": 3,
+  "skipped": 3,
+  "failed": 2
+ },
+ "serial_seconds": 336.3,
+ "parallel_seconds": [
+  86.3,
+  86.2,
+  86.8,
+  87.8,
+  86.7,
+  87.1,
+  86.3,
+  85.5,
+  85.2,
+  85.0
+ ],
+ "differences": [],
+ "equivalent": true,
+ "resource_groups": {
+  "tests": 79,
+  "groups": {
+   "parallel": 66,
+   "declared": 13
+  }
+ },
+ "login": "signed in again with the test account before the serial run and before every round",
+ "note": "Measured with tests/parallel_equivalence.py --reuse on one generated suite; the site was restarted with its starting data before the serial run and each round. Round 1 validated: 206/206 ids on both sides, none missing or duplicated, all 13 account-state-group tests on one worker, identical verdicts."
+}

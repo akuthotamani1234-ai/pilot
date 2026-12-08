@@ -80,6 +80,32 @@ def execute(run: Path, round_dir: Path, workers: int, site_env: dict) -> tuple[d
     return verdicts(results), round(time.perf_counter() - t0, 1)
 
 
+def conditions(run: Path, site: str, workers: int) -> str:
+    """A fingerprint of what a round's verdicts depend on: the generated suite, this harness, the engine's test
+    templates, the site fixture and the worker count. Saved rounds are reused only while it is unchanged."""
+    import hashlib
+    h = hashlib.sha256(f"{site}|{workers}".encode())
+    files = sorted((run / "generated_tests").glob("*.py")) + sorted((run / "generated_tests").glob("*.ini"))
+    files += [Path(__file__), ROOT / "backend" / "templates" / "conftest.py", Path(_site_module(site))]
+    for f in files:
+        h.update(f.name.encode())
+        h.update(f.read_bytes() if f.is_file() else b"-")
+    return h.hexdigest()
+
+
+def _site_module(site: str) -> str:
+    shop = _site(site)[0]
+    shop = getattr(shop, "func", shop)  # (functools.partial for the big store)
+    return sys.modules[shop.__module__].__file__
+
+
+def complete(round_dir: Path, expected: int) -> dict[str, str] | None:
+    """A saved round's verdicts when it finished with every test (a round cut short by a restart is run again)."""
+    v = verdicts(round_dir / "results.jsonl")
+    done = round_dir / "round.json"
+    return v if v and len(v) == expected and done.is_file() else None
+
+
 def recompute(work: Path, out: Path) -> None:
     """The comparison again from the saved result files of each round."""
     report = json.loads(out.read_text(encoding="utf-8")) if out.is_file() else {}
@@ -121,7 +147,8 @@ def main() -> None:
     reuse = Path(a.reuse) if a.reuse else None
     port = urlparse(_state(reuse)["url"]).port if reuse else 0
     store = shop(port=port or 0, bugs=False).start()
-    report = {"site": a.site, "workers": a.workers, "rounds": a.rounds, "fresh_site_each_round": True}
+    report = {"site": a.site, "workers": a.workers, "rounds": a.rounds, "fresh_site_each_round": True,
+              "logins": {}}
     from backend.agents.discovery import restore_login
     from backend.config import settings
     if account:
@@ -143,16 +170,40 @@ def main() -> None:
         run = reuse or run_agent(store, work / "gen", dict(site_env), account)[0]
         report["run_dir"] = str(run)
         print(f"generated: {run}", flush=True)
-        report["login"] = fresh(run)
-        print(f"login: {report['login']}", flush=True)
-        serial, report["serial_seconds"] = execute(run, work / "serial", 1, site_env)
+        # resume: saved rounds count only when they were measured under the same conditions
+        cond, cfile = conditions(run, a.site, a.workers), work / "conditions.json"
+        saved = json.loads(cfile.read_text(encoding="utf-8")) if cfile.is_file() else {}
+        same = saved.get("fingerprint") == cond
+        cfile.parent.mkdir(parents=True, exist_ok=True)
+        cfile.write_text(json.dumps({"fingerprint": cond, "run_dir": str(run)}), encoding="utf-8")
+        report["conditions"] = cond[:16]
+        prev = json.loads(Path(a.out).read_text(encoding="utf-8")) if same and Path(a.out).is_file() else {}
+        serial = complete(work / "serial", prev.get("tests", -1)) if same else None
+        if serial:
+            report["login"], report["serial_seconds"] = prev.get("login"), prev.get("serial_seconds")
+            report["logins"] = prev.get("logins") or {}
+            print("serial: reused (same conditions)", flush=True)
+        else:
+            report["login"] = fresh(run)
+            print(f"login: {report['login']}", flush=True)
+            serial, report["serial_seconds"] = execute(run, work / "serial", 1, site_env)
+            (work / "serial" / "round.json").write_text(json.dumps({"login": report["login"]}), encoding="utf-8")
         report["tests"] = len(serial)
         report["serial"] = dict(Counter(serial.values()))
         print(f"serial: {len(serial)} tests, {report['serial_seconds']}s, {report['serial']}", flush=True)
         diffs, times = [], []
+        old_times = prev.get("parallel_seconds") or []
         for i in range(1, a.rounds + 1):
-            fresh(run)
-            par, secs = execute(run, work / f"parallel_{i}", a.workers, site_env)
+            rdir = work / f"parallel_{i}"
+            par = complete(rdir, len(serial)) if serial and same else None
+            if par and i <= len(old_times):
+                secs = old_times[i - 1]
+                print(f"round {i}: reused (same conditions)", flush=True)
+            else:
+                report["logins"][str(i)] = fresh(run)
+                par, secs = execute(run, rdir, a.workers, site_env)
+                (rdir / "round.json").write_text(json.dumps({"login": report["logins"][str(i)], "seconds": secs}),
+                                                 encoding="utf-8")
             times.append(secs)
             for node in sorted(set(serial) | set(par)):
                 if serial.get(node) != par.get(node):
