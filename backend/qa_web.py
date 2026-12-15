@@ -4,7 +4,7 @@ import json
 import os
 import time
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import urldefrag, urlsplit
 
 from .qa_contracts import contract_cases, origin, parse_contract
 from .qa_oracles import resolve_private_inputs
@@ -18,6 +18,10 @@ class BrowserContractAdapter:
             raise ValueError('These test flows target a native Android app, not a Playwright website')
         if contract.test_mode:
             raise ValueError('These flows were made by Android test mode; run them in an Android Chrome test-mode run')
+        self.surface = page
+        self.numbers = {}
+        self.marker = None
+        self.reserved = False
         self.page, self.start_url, self.contract = page, start_url, contract
         self.stop_path = Path(stop_path) if stop_path else None
         self.origins = {origin(start_url), *[origin(u) for u in contract.allowed_origins]}
@@ -30,6 +34,14 @@ class BrowserContractAdapter:
         if origin(self.page.url) not in self.origins:
             raise ValueError("The browser contract left its approved origins")
 
+        if self.contract.strict_web and urldefrag(self.page.url)[0] != self.document_url:
+            raise ValueError("The strict flow left its approved document")
+
+    @property
+    def document_url(self):
+        parsed = urlsplit(self.start_url)
+        return parsed._replace(path=parsed.path or "/", fragment="").geturl()
+
     def context(self, target):
         if target != "native":
             raise ValueError("WebView context steps belong to Android; browser flows use CSS directly")
@@ -38,7 +50,7 @@ class BrowserContractAdapter:
         self.guard()
         if locator.strategy != "css":
             raise ValueError("Browser contracts require CSS locators")
-        selected = self.page.locator(locator.value)
+        selected = self.surface.locator(locator.value)
         deadline = time.monotonic() + (0 if optional else 8)
         while True:
             self.guard()
@@ -48,7 +60,9 @@ class BrowserContractAdapter:
             self.page.wait_for_timeout(100)
         if not visible and optional:
             return None
-        if len(visible) != 1:
+        if self.contract.strict_web and len(visible) == 1 and selected.count() == 1:
+            return selected
+        if self.contract.strict_web or len(visible) != 1:
             raise ValueError("The browser locator must select exactly one visible control")
         return visible[0]
 
@@ -59,15 +73,35 @@ class BrowserContractAdapter:
             raise ValueError("Protected or submitting control")
         if action == "fill" and kind not in ("text", "textarea", "search", "number"):
             raise ValueError("Unsupported input type")
+        if action == "search":
+            if not element.evaluate("""el => /\\bsearch\\b/i.test([el.id,el.name,el.innerText,el.ariaLabel]
+                    .join(' ').replace(/[_-]/g,' ')) && (!el.form || el.form.method === 'get')"""):
+                raise ValueError("Only an identified read-only search is permitted")
         if action == "tap" and element.evaluate("e => !!e.form || !!e.closest('form')"):
             raise ValueError("Generated form submissions are unavailable")
 
     def observe_property(self, step):
         from .qa_contracts import displayed_number
         if step.action == "assert_url":
-            parts = urlsplit(self.page.url)
-            return parts.path + ("?" + parts.query if parts.query else "")
-        locator = self.page.locator(step.locator.value)
+            from playwright.sync_api import TimeoutError as PlaywrightTimeout
+
+            def route(address):
+                parts = urlsplit(address)
+                return parts.path + ("?" + parts.query if parts.query else "")
+
+            try:
+                self.page.wait_for_url(lambda address: route(address) == step.value, wait_until="commit", timeout=250)
+            except PlaywrightTimeout:
+                pass  # The runtime owns the overall assertion deadline.
+            self.guard()
+            return route(self.page.url)
+        locator = self.surface.locator(step.locator.value)
+        if step.action == "assert_items":
+            names = [" ".join(value.split()) for value in locator.all_inner_texts()]
+            if not names:
+                return None
+            return step.value if all(name == step.value for name in names) else next(
+                name for name in names if name != step.value)
         if step.action == "assert_count":
             return str(locator.count())
         element = self.find(step.locator, optional=True)
@@ -76,7 +110,7 @@ class BrowserContractAdapter:
         if element is None:
             return None
         if step.action == "assert_number":
-            return str(displayed_number(self.text(element)).normalize())
+            return format(displayed_number(self.text(element)).normalize(), "f")
         if step.action == "assert_value":
             self.validate_control(element, "read")
             return element.input_value()
@@ -97,9 +131,19 @@ class BrowserContractAdapter:
     def input_sensitive(element):
         return element.evaluate("element => ['INPUT','TEXTAREA'].includes(element.tagName)")
 
-    @staticmethod
-    def tap(element):
-        element.click(timeout=10000)
+    def reserve_action(self):
+        if self.marker and not self.reserved:
+            self.guard()
+            self.marker.touch(exist_ok=False)
+            self.reserved = True
+
+    def tap(self, element):
+        self.reserve_action()
+        if self.contract.advanced_web:
+            # The next explicit condition owns readiness after dispatch.
+            element.click(timeout=10000, no_wait_after=True)
+        else:
+            element.click(timeout=10000)
 
     def open(self, url):
         """Open a page inside the approved origins (an `open` flow step).
@@ -175,7 +219,7 @@ def _write_contract_text(run_dir, name: str, text: str) -> bool:
     return write_text_unless_linked(folder, name, text)
 
 
-def run_contracts(run_dir, url, contract_value, headless=True, completed=None, slow_mo_ms=0, on_first_page=None):
+def run_contracts(run_dir, url, contract_value, headless=True, completed=None, slow_mo_ms=0, on_first_page=None, *, workers=1, selected=None):
     if _contract_paths_linked(run_dir):
         return {"test_cases": [], "results": []}
     from playwright.sync_api import sync_playwright
@@ -196,7 +240,27 @@ def run_contracts(run_dir, url, contract_value, headless=True, completed=None, s
             tests=["test_" + case["id"]],
             script_source="contract",
         )
-    _write_contract_text(run_dir, "qa_contracts.json", contract.model_dump_json(indent=2))
+    if selected is None:
+        _write_contract_text(run_dir, "qa_contracts.json", contract.model_dump_json(indent=2))
+    if contract.strict_web and selected is None and len(cases) > 1:
+        from concurrent.futures import ThreadPoolExecutor
+        from .approved_web import pending_row
+
+        def run_one(pair):
+            case, flow = pair
+            if not flow.isolated:
+                return pending_row(case, "blocked", "Confirm independent data isolation for batch execution.")
+            return run_contracts(run_dir, url, contract, headless, slow_mo_ms=slow_mo_ms,
+                                 selected=case["id"])["results"][0]
+
+        pending = [(c, f) for c, f in zip(cases, contract.flows)
+                   if "qa_contracts.json::test_" + c["id"] not in (completed or ())]
+        with ThreadPoolExecutor(max_workers=max(1, min(workers if headless else 1, len(pending)))) as pool:
+            rows = list(pool.map(run_one, pending))
+        _write_contract_text(run_dir, "contract_results.json", json.dumps(rows, indent=2))
+        return {"test_cases": cases, "results": rows}
+    if selected:
+        cases = [case for case in cases if case["id"] == selected]
     private = resolve_private_inputs(contract)
     results = []
     from . import approved_web
@@ -211,14 +275,17 @@ def run_contracts(run_dir, url, contract_value, headless=True, completed=None, s
                     continue
                 if contract.approved_web_ids:
                     from .runctl import stopping
+                    prefix = "strict-started-" if contract.strict_web else "started-"
+                    marker = Path(run_dir) / (prefix + case["id"])
+                    if marker.exists() or marker.is_symlink():
+                        interrupted = approved_web.pending_row(case, "blocked", "Interrupted action needs reconciliation")
+                        results.append(interrupted)
+                        receipt = Path(run_dir) / ("results-" + case["id"] + ".jsonl")
+                        if not receipt.exists():
+                            _write_contract_text(run_dir, receipt.name, json.dumps(interrupted) + "\n")
+                        continue
                     if stopping() or (Path(run_dir) / "STOP").exists():
                         results.append(approved_web.pending_row(case, "not_run", "Stopped before execution"))
-                        continue
-                    marker = Path(run_dir) / ("started-" + case["id"])
-                    try:
-                        marker.touch(exist_ok=False)
-                    except FileExistsError:
-                        results.append(approved_web.pending_row(case, "blocked", "Interrupted action needs reconciliation"))
                         continue
                 started = time.monotonic()
                 record = {
@@ -234,17 +301,22 @@ def run_contracts(run_dir, url, contract_value, headless=True, completed=None, s
                     "error": "",
                 }
                 if not case["blocked"]:
-                    context = browser.new_context()
+                    context = browser.new_context(**({"service_workers": "block"} if contract.approved_web_ids else {}))
                     scope = Scope(url, [urlsplit(u).hostname for u in contract.allowed_origins])
                     guard_context(context, scope, [])
 
                     # Enforce approved origins on every navigation, before sending its request.
                     def route_request(route):
                         request = route.request
-                        if request.is_navigation_request() and origin(request.url) not in {
+                        if contract.advanced_web and request.method not in ("GET", "HEAD", "OPTIONS"):
+                            route.abort("blockedbyclient")
+                        elif request.is_navigation_request() and origin(request.url) not in {
                             origin(url),
                             *[origin(u) for u in contract.allowed_origins],
                         }:
+                            route.abort("blockedbyclient")
+                        elif (contract.strict_web and request.is_navigation_request()
+                              and request.frame.parent_frame is None and request.url != runtime.adapter.document_url):
                             route.abort("blockedbyclient")
                         else:
                             route.fallback()
@@ -254,9 +326,23 @@ def run_contracts(run_dir, url, contract_value, headless=True, completed=None, s
                     runtime = ContractRuntime(
                         BrowserContractAdapter(page, url, contract, stop_path=Path(run_dir) / "STOP"), contract.model_dump(), private
                     )
+                    if contract.approved_web_ids:
+                        runtime.adapter.marker = marker
+                        if flows[case["contract_id"]].frame:
+                            runtime.adapter.surface = page.frame_locator(flows[case["contract_id"]].frame)
                     try:
-                        from .swarm import open_guarded
-                        _response, blocked = open_guarded(page, url, timeout=20000)
+                        if contract.strict_web or contract.advanced_web:
+                            from .payment_nav import open_falling_back
+                            _response, blocked = open_falling_back(
+                                page, url, timeout=20000, wait_until="commit" if contract.advanced_web else "domcontentloaded")
+                            if contract.advanced_web:
+                                if not _response or not _response.ok:
+                                    raise ValueError("The approved page did not return a successful response")
+                                page.locator("body").wait_for(state="visible", timeout=15000)
+                            runtime.adapter.guard()
+                        else:
+                            from .swarm import open_guarded
+                            _response, blocked = open_guarded(page, url, timeout=20000)
                         if blocked:
                             raise ValueError("checkout, payment and placing an order are never tested")
                         from .live_frames import write_frame
@@ -289,13 +375,17 @@ def run_contracts(run_dir, url, contract_value, headless=True, completed=None, s
                         context.close()
                         if contract.approved_web_ids:
                             approved_web.finish(record, runtime, flows[case["contract_id"]], secrets + secret_values())
+                            if contract.strict_web and ("assertions_started_ns" not in record or (
+                                    not marker.exists() and (Path(run_dir) / "STOP").exists())):
+                                record["outcome"] = "not_run"
                 record["duration_s"] = round(time.monotonic() - started, 3)
                 results.append(record)
-                if contract.approved_web_ids:
+                if contract.approved_web_ids and record["outcome"] != "not_run":
                     _write_contract_text(run_dir, "results-" + case["id"] + ".jsonl", json.dumps(record) + "\n")
         finally:
             browser.close()
-    _write_contract_text(run_dir, "contract_results.json", redact(json.dumps(results, indent=2), secrets))
+    if selected is None:
+        _write_contract_text(run_dir, "contract_results.json", redact(json.dumps(results, indent=2), secrets))
     return {"test_cases": cases, "results": results}
 
 
@@ -324,7 +414,7 @@ def execute_pipeline_contracts(state):
                 raise ValueError("Interrupted submissions need reconciliation before resume; write contracts were not replayed.")
         return run_contracts(
             state["run_dir"], state["url"], value, headless=settings.headless,
-            completed=set(state.get("resume_completed") or []), slow_mo_ms=settings.slow_mo_ms,
+            completed=set(state.get("resume_completed") or []), slow_mo_ms=settings.slow_mo_ms, workers=settings.test_workers,
         )
     except Exception as error:
         if any(c.get("manifest_digest") for c in state.get("test_cases", [])):
@@ -338,7 +428,8 @@ def execute_pipeline_contracts(state):
             for case in planned:
                 if case["id"] in saved:
                     rows.append(saved[case["id"]])
-                elif (Path(state["run_dir"]) / ("started-" + case["id"])).exists():
+                elif any((Path(state["run_dir"]) / (prefix + case["id"])).exists()
+                         for prefix in ("started-", "strict-started-")):
                     rows.append(pending_row(case, "inconclusive", "Browser execution interrupted"))
                 else:
                     rows.append(pending_row(case, "not_run", "Browser execution unavailable"))

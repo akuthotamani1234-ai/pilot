@@ -1101,6 +1101,8 @@
         <label class="wide">Functional objectives · one scenario per line
           <textarea id="webObjectives" rows="3" maxlength="3000" placeholder='Enter "A" in "Name" then verify "Name" has value "A"'></textarea></label>
         <div id="objectiveReview" class="wide" style="white-space:pre-wrap" hidden></div>
+        <label class="tick"><input type="checkbox" id="strictScope">Strict functional verification of approved text transitions</label>
+        <label class="wide">Strict flow IDs, in order<input id="strictIds" placeholder="Comma-separated IDs or use matching instruction lines"></label>
         <label class="wide">Advanced QA contract (optional JSON)<textarea id="webContract" rows="5" maxlength="64000" placeholder="For strict runs include approved_web_ids matching your approved flows in order"></textarea></label>
         <p class="muted small">Login boxes are only needed when the login can't be found automatically.</p>
       </details>`;
@@ -1319,7 +1321,8 @@
 
   // ------------------------------------------------------------ 2) start the run
   function webRequest() {
-    if (chosen && !workflow.providerAllowed(chosen)) {
+    const strict = !!$("strictScope")?.checked;
+    if (!strict && chosen && !workflow.providerAllowed(chosen)) {
       $("aiNote").hidden = false;
       $("aiNote").textContent = "This AI provider is disabled by Privacy settings.";
       return;
@@ -1328,21 +1331,25 @@
     const val = (id) => ($(id) ? $(id).value.trim() : "");
     const problems = [];  // setup checks with a clear message (the server checks the same again)
     const accountMode = $("aiAccountMode").value;
-    if (!p) problems.push("Choose an AI engine or explicitly select Rules only.");
-    if (p && p.id === "ollama" && (!p.running || !(p.installed || []).length) && !$("aiFallback").checked)
+    if (!strict && !p) problems.push("Choose an AI engine or explicitly select Rules only.");
+    if (!strict && p && p.id === "ollama" && (!p.running || !(p.installed || []).length) && !$("aiFallback").checked)
       problems.push("Selected local AI is unavailable. Refresh after starting it, choose Rules only, or explicitly allow fallback.");
     if (accountMode === "existing" && !(val("aiUser") && $("aiPass").value))
       problems.push("Existing account: enter both username and password.");
     if (accountMode === "signup" && !$("aiSignup").checked)
       problems.push("Confirm permission to create a test account, or choose another account method.");
-    if (p && p.key_env && !p.has_key && !$("aiKey").value.trim()) problems.push(`Paste your ${p.name} API key, or choose Ollama / No AI.`);
+    if (!strict && p && p.key_env && !p.has_key && !$("aiKey").value.trim()) problems.push(`Paste your ${p.name} API key, or choose Ollama / No AI.`);
     if (!$("aiAuth").checked) problems.push("Please confirm that you own this website or have permission to test it.");
     let webContract;
     if (val("webContract")) {
       try { webContract = JSON.parse(val("webContract")); }
       catch (_) { problems.push("The QA contract must be valid JSON."); }
     }
-    if (!webContract?.approved_web_ids && p && p.id === "none" && $("myTests") && $("myTests").value.trim() && !($("myNoAiOk") && $("myNoAiOk").checked))
+    if (strict && (!webContract || (!val("myTests") && !val("strictIds"))))
+      problems.push("Strict verification requires a contract and matching instruction lines or approved IDs.");
+    if (strict && ($("myFocus")?.checked || val("webObjectives")))
+      problems.push("Choose strict verification separately from exploration and objective generation.");
+    if (!strict && !webContract?.approved_web_ids && p && p.id === "none" && $("myTests") && $("myTests").value.trim() && !($("myNoAiOk") && $("myNoAiOk").checked))
       problems.push("Your own tests need an AI to become test steps: choose an AI engine, or tick 'start anyway' under your tests.");
     if (accountMode === "public" && $("aiLoginFirst") && !($("aiPublicOk") && $("aiPublicOk").checked))
       problems.push("This website starts with a login page: choose an account method, or tick 'Test only the public pages anyway'.");
@@ -1386,6 +1393,12 @@
                    my_tests: $("myTests") ? $("myTests").value : null, review: !!($("myReview") && $("myReview").checked),
                    objective_focus: !!($("myFocus") && $("myFocus").checked) };
     if (webContract !== undefined) body.qa_contract = webContract;
+    if ($("strictScope")?.checked) {
+      body.strict_scope = true;
+      if (val("strictIds")) body.approved_flow_ids = val("strictIds").split(",").map(id => id.trim());
+      body.llm_provider = "none";
+      return body;
+    }
     if (p) {
       body.llm_provider = p.id;
       body.llm_model = p.models.length ? $("aiModel").value : "";

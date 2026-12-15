@@ -15,7 +15,8 @@ def manifest(contract, url):
         split = next((i for i, step in enumerate(steps) if not step["action"].startswith("assert_")), 0)
         cases.append({
             "instruction_id": flow.id, "case_id": "contract_" + flow.id, "objective": flow.title,
-            "setup_url": url, "preconditions": steps[:split], "actions": steps[split:-1],
+            "mode": "advanced" if contract.advanced_web else "strict" if contract.strict_web else "approved",
+            "frame": flow.frame, "isolated": flow.isolated, "setup_url": url, "preconditions": steps[:split], "actions": steps[split:-1],
             "outcome": steps[-1], "expectation_source": "Explicit user instruction" if contract.generated_web else "Owner-approved web contract",
             "assertion_ids": [f"{flow.id}:{i}" for i, step in enumerate(steps, 1)
                               if step["action"].startswith("assert_")],
@@ -59,13 +60,13 @@ def classify(record, flow):
     assertions = [(i, s) for i, s in enumerate(flow.steps, 1) if s.action.startswith("assert_")]
     for (index, step), item in zip(assertions, evidence):
         actual = item.get("actual")
-        if (item.get("assertion_id") != f"{flow.id}:{index}" or item.get("expected") != step.value
+        if (item.get("assertion_id") != f"{flow.id}:{index}" or item.get("expression", item.get("expected")) != step.value
                 or item.get("case_id") != "contract_" + flow.id or item.get("type") != step.action
                 or not item.get("timestamp_ns") or actual is None):
             return "inconclusive"
         if item.get("comparison") == "mismatch":
             return "blocked" if item["state"] == "precondition" else "failed"
-        if item.get("comparison") != "passed" or " ".join(actual.split()) != " ".join(step.value.split()):
+        if item.get("comparison") != "passed" or " ".join(actual.split()) != " ".join(item["expected"].split()):
             return "inconclusive"
     if len(evidence) != len(assertions) or record["outcome"] != "passed":
         return "inconclusive"
@@ -85,8 +86,13 @@ def finish(record, runtime, flow, secrets):
             # Only publish observed values already approved for this specific field.
             step = flow.steps[int(item["assertion_id"].split(":")[-1]) - 1]
             allowed = {s.value for s in flow.steps if s.action.startswith("assert_") and s.locator == step.locator}
+            if runtime.contract.strict_web or step.action in ("assert_number", "assert_count"):
+                allowed.add(item["actual"])
             item["actual"] = redact(item["actual"], secrets) if item["actual"] in allowed else "[redacted]"
         item["expected"] = redact(item["expected"], secrets)
+        if runtime.contract.strict_web:
+            item["observed"] = item["actual"]
+            item["status"] = item["comparison"]
 
 
 def pending_row(case, outcome, error):

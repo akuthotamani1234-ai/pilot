@@ -168,7 +168,7 @@ class Step(Model):
         # Android Chrome: open a page of the approved website, and check (then close) a browser message (alert)
         "open",
         "assert_alert",
-        "check", "uncheck", "assert_value", "assert_valid", "assert_url", "assert_number", "assert_count",
+        "capture_number", "assert_items", "check", "uncheck", "assert_value", "assert_valid", "assert_url", "assert_number", "assert_count",
     ]
     locator: Locator | None = None
     target: Locator | None = None
@@ -264,6 +264,8 @@ class Flow(Model):
     authentication: bool = False
     steps: list[Step] = Field(min_length=1, max_length=40)
     setup_flow: str | None = Field(default=None, pattern=ID)
+    frame: str | None = Field(default=None, min_length=1, max_length=500)
+    isolated: bool = False
     backend_checks: list[str] = Field(default_factory=list, max_length=10)
     timeout_s: int = Field(default=90, ge=10, le=300)
 
@@ -356,6 +358,8 @@ def origin(url):
 
 
 class Contract(Model):
+    strict_web: bool = False
+    advanced_web: bool = False
     generated_web: bool = False
     approved_web_ids: list[str] | None = Field(default=None, min_length=1, max_length=100)
     version: Literal[1] = 1
@@ -373,7 +377,16 @@ class Contract(Model):
 
     @model_validator(mode="after")
     def references(self):
-        if self.generated_web and not self.approved_web_ids:
+        if self.advanced_web and self.generated_web:
+            raise ValueError("Choose one approved execution mode")
+        if self.strict_web:
+            if not self.flows:
+                raise ValueError("Strict verification needs approved flows")
+            if self.generated_web or self.advanced_web or self.android_permissions or self.overlay_choices:
+                raise ValueError("Strict text transitions require a standalone contract")
+            if self.approved_web_ids is None:
+                self.approved_web_ids = [flow.id for flow in self.flows]
+        if (self.generated_web or self.advanced_web) and not self.approved_web_ids:
             raise ValueError("Generated scenarios require approval")
         if self.approved_web_ids is not None:
             if (self.approved_web_ids != [flow.id for flow in self.flows] or not self.test_environment
@@ -381,13 +394,31 @@ class Contract(Model):
                 raise ValueError("Strict web flows must match the approved IDs and test environment")
             for flow in self.flows:
                 steps = flow.steps
-                if self.generated_web:
+                if self.generated_web or self.advanced_web:
                     allowed = {"tap", "fill", "select", "check", "uncheck", "assert_text", "assert_url",
                                "assert_visible", "assert_enabled", "assert_value", "assert_number",
                                "assert_count", "assert_checked", "assert_valid"}
+                    if self.advanced_web:
+                        allowed.update({"capture_number", "assert_items"})
+                    variables = {}
+                    for step in steps:
+                        if step.action == "capture_number":
+                            if not re.fullmatch(r"[a-z][a-z0-9_]{0,30}", step.value or "") or step.value in variables:
+                                raise ValueError("Choose a unique numeric reference name")
+                            variables[step.value] = Decimal(1)
+                        elif step.action == "assert_number":
+                            evaluate(step.value or "", variables, validate_only=True)
+                        elif step.action == "assert_count" and not re.fullmatch(r"[0-9]{1,6}", step.value or ""):
+                            raise ValueError("Use a nonnegative item count")
+                        elif step.action in ("assert_valid", "assert_visible") and step.value not in ("true", "false"):
+                            raise ValueError("Specify true or false")
+                        elif step.action == "assert_items" and not (step.value or "").strip():
+                            raise ValueError("Specify the expected item name")
                     if (not flow.approved or flow.authentication or flow.setup_flow or flow.backend_checks
                             or not steps[-1].action.startswith("assert_")
-                            or any(s.action not in allowed or s.purpose != "navigation" or s.secret_ref
+                            or any(s.action not in allowed or (s.purpose != "navigation" and not (
+                                       self.advanced_web and s.action == "tap" and s.purpose == "test_form"))
+                                   or s.secret_ref
                                    or s.sensitive or not s.locator or s.locator.strategy != "css"
                                    or (s.action.startswith("assert_") and s.value is None) for s in steps)):
                         raise ValueError("Review the permitted steps and specify a final assertion")
@@ -399,10 +430,10 @@ class Contract(Model):
                                or s.locator.strategy != "css" for s in steps)
                         or not any(s.locator == steps[-1].locator and s.value != steps[-1].value
                                    for s in steps[:-2])):
-                    raise ValueError("Supply approved text preconditions, a navigation tap and a changed text outcome")
+                    raise ValueError("Supply approved exact text preconditions, a navigation tap and a changed text outcome")
 
-        if not self.generated_web and any(
-                s.action in {"check", "uncheck", "assert_value", "assert_valid", "assert_url", "assert_number", "assert_count"}
+        if not (self.generated_web or self.advanced_web) and any(
+                s.action in {"capture_number", "assert_items", "check", "uncheck", "assert_value", "assert_valid", "assert_url", "assert_number", "assert_count"}
                 for f in self.flows for s in f.steps):
             raise ValueError("Operation requires a reviewed web objective")
         if self.test_mode and not self.test_environment:

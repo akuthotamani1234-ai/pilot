@@ -150,8 +150,18 @@ class ContractRuntime:
                     # A missing control is a failed visibility/state assertion; an ambiguous locator
                     # remains an automation error. Keeping these separate prevents locator problems
                     # from being reported as app defects, while making missing UI real test evidence.
-                    if self.contract.generated_web and step.action in ("fill", "check", "uncheck", "select", "tap"):
-                        self.adapter.validate_control(self._find(step.locator), step.action)
+                    if (self.contract.generated_web or self.contract.advanced_web) and step.action in ("fill", "check", "uncheck", "select", "tap"):
+                        action = "search" if step.purpose == "test_form" else step.action
+                        self.adapter.validate_control(self._find(step.locator), action)
+                        if step.action != "tap":
+                            self.adapter.reserve_action()
+                    if step.action == "capture_number":
+                        source = self._find(step.locator)
+                        if self.adapter.input_sensitive(source):
+                            raise ValueError("Only public display text can supply numeric references")
+                        self.adapter.numbers[step.value] = displayed_number(self.adapter.text(source))
+                        self.steps.append({"text": f"{flow.id}: step {index} capture_number", "ok": True})
+                        continue
                     if self.contract.approved_web_ids and step.action.startswith("assert_"):
                         self.assertion = {
                             "case_id": "contract_" + flow.id, "assertion_id": f"{flow.id}:{index}",
@@ -162,14 +172,17 @@ class ContractRuntime:
                                 s.action.startswith("assert_") for s in flow.steps[:index]) else "postcondition",
                             "timestamp_ns": time.time_ns(), "comparison": "unobserved",
                         }
+                        if step.action == "assert_number":
+                            number = evaluate(step.value, self.adapter.numbers)
+                            self.assertion.update(expected=format(number.normalize(), "f"), expression=step.value)
                         self.evidence.append(self.assertion)
-                    if self.contract.generated_web and step.action.startswith("assert_") and step.action != "assert_text":
+                    if (self.contract.generated_web or self.contract.advanced_web) and step.action.startswith("assert_") and step.action != "assert_text":
                         deadline = min(self.deadline, time.monotonic() + 8)
                         while True:
                             self._budget()
                             actual = self.adapter.observe_property(step)
                             self.assertion.update(actual=actual, timestamp_ns=time.time_ns())
-                            if actual == step.value:
+                            if actual == self.assertion["expected"]:
                                 self.assertion["comparison"] = "passed"
                                 self.assertion = None
                                 self.checks += 1
@@ -268,7 +281,8 @@ class ContractRuntime:
                                                           timestamp_ns=time.time_ns())
                                 # (spaces around or doubled inside are not part of what a person reads: CartNShop's
                                 # 'Terms & Condition ' made a check 'not repeatable')
-                                if element is not None and " ".join(str(actual).split()) == " ".join(str(step.value).split()):
+                                if element is not None and (actual == step.value if self.contract.strict_web else
+                                                            " ".join(str(actual).split()) == " ".join(str(step.value).split())):
                                     break
                             except StaleElementReferenceException:
                                 pass

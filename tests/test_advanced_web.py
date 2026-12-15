@@ -1,0 +1,72 @@
+from backend.qa_web import run_contracts
+from tests.travel_site import TravelSite
+from tests.qa_contract_fixture import ContractFixture
+
+
+def step(action, selector, value=None):
+    return dict(action=action, locator={"strategy": "css", "value": selector}, value=value)
+
+
+def run(root, url, steps):
+    flow = dict(id="workflow", title="Verify the approved sequence", approved=True, steps=steps)
+    contract = dict(advanced_web=True, test_environment=True, approved_web_ids=["workflow"], flows=[flow])
+    row, = run_contracts(root, url, contract)["results"]
+    assert row["outcome"] == "passed", row
+    assert all(item["comparison"] == "passed" for item in row["contract_evidence"])
+
+
+def test_boundary_and_negative_validity(tmp_path):
+    site = TravelSite().start()
+    try:
+        steps = [step("capture_number", "#unit", "fare"), step("check", "#oneway"),
+                 step("assert_checked", "#oneway", "true"), step("assert_enabled", "#return", "false")]
+        for number in (0, 1, 9, 10):
+            steps += [step("fill", "#passengers", str(number)),
+                      step("assert_valid", "#passengers", str(1 <= number <= 9).lower())]
+        steps += [step("fill", "#passengers", "2"), step("assert_number", "#total", "fare * 2")]
+        run(tmp_path, site.url, steps)
+    finally:
+        site.stop()
+
+
+def test_collection_filter(tmp_path):
+    site = TravelSite().start()
+    try:
+        run(tmp_path, site.url + "/search?from=LHR&to=JFK",
+            [step("check", "input[name=nonstop]"), step("assert_checked", "input[name=nonstop]", "true"),
+             step("assert_items", ".flight .stops", "Non-stop")])
+    finally:
+        site.stop()
+
+
+def test_cross_page_total(tmp_path):
+    with ContractFixture(tmp_path / "state.sqlite", demo_links=True) as site:
+        run(tmp_path, site.url + "/catalog", [
+            step("assert_count", "a[href='/mug']", "1"), step("tap", "a[href='/mug']"),
+            step("assert_url", "html", "/mug"), step("capture_number", "p", "price"),
+            step("tap", "a[href='/hybrid']"), step("assert_url", "html", "/hybrid"),
+            step("assert_number", "#total", "price * 2")])
+
+
+def test_missing_prior_reference_and_empty_allowlist():
+    from backend.qa_contracts import parse_contract
+    import pytest
+
+    flow = dict(id="total", title="Verify total", approved=True,
+                steps=[step("assert_number", "#total", "missing * 2")])
+    with pytest.raises(ValueError):
+        parse_contract(dict(advanced_web=True, approved_web_ids=["total"], flows=[flow], test_environment=True))
+    with pytest.raises(ValueError):
+        parse_contract(dict(strict_web=True, test_environment=True))
+
+
+def test_unrelated_item_fails(tmp_path):
+    from backend.approved_web import classify
+    from backend.qa_contracts import Flow
+
+    flow = Flow(id="results", title="Only matching results", approved=True,
+                steps=[step("assert_items", ".item", "selected")])
+    evidence = dict(case_id="contract_results", assertion_id="results:1", expected="selected",
+                    actual="unrelated", type="assert_items", timestamp_ns=1, state="postcondition",
+                    comparison="mismatch")
+    assert classify({"outcome": "failed", "contract_evidence": [evidence]}, flow) == "failed"

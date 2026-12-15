@@ -334,6 +334,8 @@ class RunRequest(BaseModel):
     my_tests: str | None = None       # your own tests in plain English, one per line (None = keep the saved ones)
     objective_approval: str = ""
     objective_text: str = ""
+    strict_scope: bool = False
+    approved_flow_ids: list[str] | None = None
     objective_focus: bool = False     # with your own tests: explore only the pages they name (and what those lead to)
     qa_contract: dict | None = None  # explicit expected behavior; secret references only
     contract_only: bool = False      # run only the approved contract flows; no built-in site suite
@@ -3647,6 +3649,23 @@ def _launch_run(req: RunRequest, caller: str | None):
         if (req.auth_mode != "public" or not req.objective_text
                 or not hmac.compare_digest(req.objective_approval, _approval(source, req.objective_text, req.qa_contract))):
             raise HTTPException(400, "Review the generated scenarios for this exact URL before starting.")
+    if req.strict_scope:
+        if req.objective_focus or req.objective_text or not req.qa_contract:
+            raise HTTPException(400, "Choose strict verification separately and provide an approved contract.")
+        if req.auth_mode not in ("auto", "public"):
+            raise HTTPException(400, "Strict verification requires public access.")
+        try:
+            from backend.qa_contracts import parse_contract
+            contract = parse_contract({**req.qa_contract, "strict_web": True})
+            if req.approved_flow_ids is not None and req.approved_flow_ids != contract.approved_web_ids:
+                raise ValueError("Approved IDs must exactly match the requested flows")
+            if not req.approved_flow_ids and not (req.my_tests or "").strip():
+                raise ValueError("Supply instruction lines or explicit flow IDs")
+            req.qa_contract = contract.model_dump(exclude_none=True)
+        except ValueError as error:
+            raise HTTPException(400, "Invalid QA contract: " + str(error)[:500]) from error
+    elif req.approved_flow_ids is not None or (req.qa_contract or {}).get("strict_web"):
+        raise HTTPException(400, "Enable strict verification to use this approval.")
     strict_ids = (req.qa_contract or {}).get("approved_web_ids")
     if strict_ids is not None:
         req.website_only = True
