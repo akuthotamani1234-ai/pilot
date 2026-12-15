@@ -2320,6 +2320,9 @@ def test_design_agent(state: QAState) -> QAState:
             case.update(target_type="web", platform="web", url=state["url"], page="contract",
                         pages=["contract"], files=["qa_contracts.json"], tests=["test_" + case["id"]],
                         script_source="contract")
+        if contract.approved_web_ids:
+            from ..approved_web import freeze
+            freeze(contract, state["url"], state["run_dir"], cases)
         _write_cases(state["run_dir"], cases)
         write_workbook(Path(state["run_dir"]), cases)
         note = f"Contract-only design: {len(cases)} explicitly approved flow case(s); built-in site checks were not added."

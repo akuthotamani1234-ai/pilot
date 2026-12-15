@@ -201,6 +201,7 @@ def run_pipeline(state: dict | None, run_dir: Path, run_id: str, resume: bool = 
             last, start = dict(snap.values), None
             from backend.finalization import ingest_results
             recovered = ingest_results(dict(last, run_dir=str(run_dir)))
+            recovered = [row for row in recovered if row.get("outcome") != "not_run"]
             config["configurable"].setdefault("checkpoint_ns", "")
             config = graph.update_state(config, {"resuming": True, "resume_completed": [r["nodeid"] for r in recovered],
                                                 "results": recovered})

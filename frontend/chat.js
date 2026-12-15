@@ -1098,7 +1098,7 @@
         </div>
         <label class="wide">Workflows, expected results, user roles (plain words, no passwords)
           <textarea id="advReq" rows="3" placeholder="e.g. A visitor can search a product, add it to the cart and see it in the cart."></textarea></label>
-        <label class="wide">Advanced QA contract (optional JSON)<textarea id="webContract" rows="5" maxlength="64000" placeholder="Approved flows, business rules and backend checks"></textarea></label>
+        <label class="wide">Advanced QA contract (optional JSON)<textarea id="webContract" rows="5" maxlength="64000" placeholder="For strict runs include approved_web_ids matching your approved flows in order"></textarea></label>
         <p class="muted small">Login boxes are only needed when the login can't be found automatically.</p>
       </details>`;
   }
@@ -1334,7 +1334,12 @@
       problems.push("Confirm permission to create a test account, or choose another account method.");
     if (p && p.key_env && !p.has_key && !$("aiKey").value.trim()) problems.push(`Paste your ${p.name} API key, or choose Ollama / No AI.`);
     if (!$("aiAuth").checked) problems.push("Please confirm that you own this website or have permission to test it.");
-    if (p && p.id === "none" && $("myTests") && $("myTests").value.trim() && !($("myNoAiOk") && $("myNoAiOk").checked))
+    let webContract;
+    if (val("webContract")) {
+      try { webContract = JSON.parse(val("webContract")); }
+      catch (_) { problems.push("The QA contract must be valid JSON."); }
+    }
+    if (!webContract?.approved_web_ids && p && p.id === "none" && $("myTests") && $("myTests").value.trim() && !($("myNoAiOk") && $("myNoAiOk").checked))
       problems.push("Your own tests need an AI to become test steps: choose an AI engine, or tick 'start anyway' under your tests.");
     if (accountMode === "public" && $("aiLoginFirst") && !($("aiPublicOk") && $("aiPublicOk").checked))
       problems.push("This website starts with a login page: choose an account method, or tick 'Test only the public pages anyway'.");
@@ -1377,10 +1382,7 @@
                    exclude_paths: val("advExclude"), requirements: val("advReq"), record_video: $("advVideo").checked,
                    my_tests: $("myTests") ? $("myTests").value : null, review: !!($("myReview") && $("myReview").checked),
                    objective_focus: !!($("myFocus") && $("myFocus").checked) };
-    if ($("webContract") && $("webContract").value.trim()) {
-      try { body.qa_contract = JSON.parse($("webContract").value); }
-      catch (_) { $("aiNote").hidden = false; $("aiNote").textContent = "The QA contract must be valid JSON."; return; }
-    }
+    if (webContract !== undefined) body.qa_contract = webContract;
     if (p) {
       body.llm_provider = p.id;
       body.llm_model = p.models.length ? $("aiModel").value : "";

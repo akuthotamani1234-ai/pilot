@@ -167,6 +167,9 @@ def run_contracts(run_dir, url, contract_value, headless=True, completed=None, s
     _write_contract_text(run_dir, "qa_contracts.json", contract.model_dump_json(indent=2))
     private = resolve_private_inputs(contract)
     results = []
+    from . import approved_web
+    from .safety import secret_values
+    flows = {flow.id: flow for flow in contract.flows}
     secrets = list(private["secrets"].values())
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=headless, slow_mo=0 if headless else slow_mo_ms)
@@ -174,6 +177,17 @@ def run_contracts(run_dir, url, contract_value, headless=True, completed=None, s
             for case in cases:
                 if "qa_contracts.json::test_" + case["id"] in (completed or set()):
                     continue
+                if contract.approved_web_ids:
+                    from .runctl import stopping
+                    if stopping() or (Path(run_dir) / "STOP").exists():
+                        results.append(approved_web.pending_row(case, "not_run", "Stopped before execution"))
+                        continue
+                    marker = Path(run_dir) / ("started-" + case["id"])
+                    try:
+                        marker.touch(exist_ok=False)
+                    except FileExistsError:
+                        results.append(approved_web.pending_row(case, "blocked", "Interrupted action needs reconciliation"))
+                        continue
                 started = time.monotonic()
                 record = {
                     "id": case["id"],
@@ -214,7 +228,8 @@ def run_contracts(run_dir, url, contract_value, headless=True, completed=None, s
                         if blocked:
                             raise ValueError("checkout, payment and placing an order are never tested")
                         from .live_frames import write_frame
-                        write_frame(page, run_dir, "contract-browser", force=True)
+                        if not contract.approved_web_ids:
+                            write_frame(page, run_dir, "contract-browser", force=True)
                         if on_first_page is not None:
                             on_first_page()
                             on_first_page = None
@@ -223,7 +238,7 @@ def run_contracts(run_dir, url, contract_value, headless=True, completed=None, s
                             runtime.execute(case["contract_id"])
                         finally:
                             record["assertions_finished_ns"] = time.time_ns()
-                            if not runtime.sensitive:
+                            if not runtime.sensitive and not contract.approved_web_ids:
                                 write_frame(page, run_dir, "contract-browser", force=True)
                     except Exception as error:
                         record.update(
@@ -240,8 +255,12 @@ def run_contracts(run_dir, url, contract_value, headless=True, completed=None, s
                             authentication_verified=runtime.authentication_verified,
                         )
                         context.close()
+                        if contract.approved_web_ids:
+                            approved_web.finish(record, runtime, flows[case["contract_id"]], secrets + secret_values())
                 record["duration_s"] = round(time.monotonic() - started, 3)
                 results.append(record)
+                if contract.approved_web_ids:
+                    _write_contract_text(run_dir, "results-" + case["id"] + ".jsonl", json.dumps(record) + "\n")
         finally:
             browser.close()
     _write_contract_text(run_dir, "contract_results.json", redact(json.dumps(results, indent=2), secrets))
@@ -257,6 +276,11 @@ def execute_pipeline_contracts(state):
     value = path.read_text(encoding="utf-8") if path.exists() else os.environ.get("QA_CONTRACT_JSON", "")
     if not value.strip():
         return {"test_cases": [], "results": []}
+    from .approved_web import validate
+    if any(c.get("manifest_digest") for c in state.get("test_cases", [])):
+        validate(parse_contract(value), state)
+    elif "approved_web_ids" in value and parse_contract(value).approved_web_ids:
+        raise ValueError("Missing approved case manifest")
     # This is maintained framework code; arbitrary generated Python is never executed here.
     try:
         if state.get("resuming"):
@@ -271,6 +295,22 @@ def execute_pipeline_contracts(state):
             completed=set(state.get("resume_completed") or []), slow_mo_ms=settings.slow_mo_ms,
         )
     except Exception as error:
+        if any(c.get("manifest_digest") for c in state.get("test_cases", [])):
+            from .approved_web import pending_row
+            from .finalization import ingest_results
+
+            planned = state["test_cases"]
+            saved = {row.get("id"): row for row in ingest_results(state)
+                     if row.get("outcome") != "not_run"}
+            rows = []
+            for case in planned:
+                if case["id"] in saved:
+                    rows.append(saved[case["id"]])
+                elif (Path(state["run_dir"]) / ("started-" + case["id"])).exists():
+                    rows.append(pending_row(case, "inconclusive", "Browser execution interrupted"))
+                else:
+                    rows.append(pending_row(case, "not_run", "Browser execution unavailable"))
+            return {"test_cases": planned, "results": rows}
         from .android_design import normalize_case
 
         try:

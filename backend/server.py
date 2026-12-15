@@ -3591,11 +3591,18 @@ def _launch_run(req: RunRequest, caller: str | None):
     source = unwrap_link(req.source.strip().strip('"'))  # Bing / Google result link -> the real website
     if not source:
         raise HTTPException(400, "Enter a website URL, GitHub link or project folder.")
+    strict_ids = (req.qa_contract or {}).get("approved_web_ids")
+    if strict_ids is not None:
+        req.website_only = True
+        req.contract_only = True
+        req.llm_provider = "none"
+        if req.requirement_tests or req.discovery_only or req.allow_signup or req.environment == "production":
+            raise HTTPException(400, "Approved web flows require a standalone test or staging run.")
     _validate(req, source)
     # Your own tests / Jira test cases are turned into browser steps by the AI: a run that has them but no ready AI
     # would end with every one 'Not automated' (privacy local-only + a cloud LLM_PROVIDER, LLM_PROVIDER=none, Ollama
     # not running). It is refused before it starts, and such a run never falls back to rules.
-    if _has_owner_tests(req) and not req._validated_cases_only:
+    if strict_ids is None and _has_owner_tests(req) and not req._validated_cases_only:
         from backend import execution_preflight
         ai = execution_preflight.ai_status(requested_ai if requested_ai != "none" else "", req.llm_model or "",
                                            req.api_key or "")
@@ -3623,6 +3630,10 @@ def _launch_run(req: RunRequest, caller: str | None):
         from backend.qa_contracts import parse_contract
         try:
             contract = parse_contract(req.qa_contract)
+            if strict_ids is not None and (req.my_tests or "").strip():
+                instructions = [line.strip() for line in req.my_tests.splitlines() if line.strip()]
+                if instructions != [flow.title for flow in contract.flows]:
+                    raise ValueError("Instruction lines must match the approved objectives in order")
             contract_json = contract.model_dump_json()
         except ValueError as error:
             raise HTTPException(400, "Invalid QA contract: " + str(error)[:500]) from error

@@ -43,6 +43,7 @@ class ContractRuntime:
         self.private = private_inputs or {"secrets": {}, "databases": {}}
         self.checks = 0
         self.evidence = []
+        self.assertion = None
         self.steps = []
         self.sensitive = False
         self.authentication_verified = False
@@ -149,6 +150,14 @@ class ContractRuntime:
                     # A missing control is a failed visibility/state assertion; an ambiguous locator
                     # remains an automation error. Keeping these separate prevents locator problems
                     # from being reported as app defects, while making missing UI real test evidence.
+                    if self.contract.approved_web_ids and step.action == "assert_text":
+                        self.assertion = {
+                            "case_id": "contract_" + flow.id, "assertion_id": f"{flow.id}:{index}",
+                            "type": step.action, "expected": step.value, "actual": None,
+                            "state": "postcondition" if index == len(flow.steps) else "precondition",
+                            "timestamp_ns": time.time_ns(), "comparison": "unobserved",
+                        }
+                        self.evidence.append(self.assertion)
                     optional_assertion = step.action in ("assert_visible", "assert_text", "assert_enabled", "assert_checked")
                     element = self._find(step.locator, optional=optional_assertion)
                     if step.action == 'request_permission':
@@ -229,6 +238,9 @@ class ContractRuntime:
                                 if element is not None and self.adapter.input_sensitive(element):
                                     raise ValueError("Input contents cannot be asserted as report text")
                                 actual = self.adapter.text(element) if element is not None else ""
+                                if self.assertion is not None:
+                                    self.assertion.update(actual=actual if element is not None else None,
+                                                          timestamp_ns=time.time_ns())
                                 # (spaces around or doubled inside are not part of what a person reads: CartNShop's
                                 # 'Terms & Condition ' made a check 'not repeatable')
                                 if element is not None and " ".join(str(actual).split()) == " ".join(str(step.value).split()):
@@ -236,10 +248,15 @@ class ContractRuntime:
                             except StaleElementReferenceException:
                                 pass
                             if time.monotonic() >= deadline:
+                                if self.assertion is not None and element is not None:
+                                    self.assertion["comparison"] = "mismatch"
                                 detail = "control was not visible" if element is None else f"found {actual[:200]!r}"
                                 raise AssertionError(f"Expected text {step.value!r}; {detail}.")
                             time.sleep(.15)
                             element = self._find(step.locator, optional=True)
+                        if self.assertion is not None:
+                            self.assertion["comparison"] = "passed"
+                            self.assertion = None
                         self.checks += 1
                     elif step.action == "select":
                         if isinstance(self.adapter, AndroidContractAdapter) and self.adapter.active == 'native' and step.purpose != 'test_form':

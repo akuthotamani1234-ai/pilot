@@ -8,7 +8,7 @@ from urllib.parse import urlsplit
 
 
 class ContractFixture:
-    def __init__(self, database, broken=False, *, demo_links=False):
+    def __init__(self, database, broken=False, *, demo_links=False, quote_update="instant"):
         self.database, self.broken, self.requests = database, broken, []
         with sqlite3.connect(database) as connection:
             connection.execute("CREATE TABLE quotes (id INTEGER PRIMARY KEY, total INTEGER)")
@@ -53,11 +53,18 @@ class ContractFixture:
                             b'<select><option>Pickup</option><option>Local delivery</option></select></label>')
                     content_type = "text/html; charset=utf-8"
                 elif path == "/hybrid":
+                    update = "document.getElementById('message').textContent='Quote checked'"
+                    if quote_update == "replace":
+                        update = "const m=document.getElementById('message');m.replaceWith(m.cloneNode());" + update
+                    if quote_update in ("replace", "delay"):
+                        update = "setTimeout(()=>{" + update + "},250)"
+                    if quote_update == "broken" and fixture.broken:
+                        update = "document.getElementById('message').textContent='Quote ready'"
                     body = (
                         '<!doctype html><title>Hybrid quote</title><h1 id="heading">Embedded quote</h1>'
                         '<p>Quantity <span id="quantity">2</span></p><p>Unit price <span id="price">$10.00</span></p>'
                         '<p>Total <span id="total">$' + ("27" if fixture.broken else "20") + ".00</span></p>"
-                        "<button id=\"webConfirm\" onclick=\"document.getElementById('message').textContent='Quote checked'\">Check quote</button>"
+                        f'<button id="webConfirm" onclick="{update}">Check quote</button>'
                         '<p id="message">Quote ready</p>'
                     ).encode()
                     content_type = "text/html; charset=utf-8"

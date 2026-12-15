@@ -355,6 +355,7 @@ def origin(url):
 
 
 class Contract(Model):
+    approved_web_ids: list[str] | None = Field(default=None, min_length=1, max_length=100)
     version: Literal[1] = 1
     test_environment: bool = False
     allowed_origins: list[str] = Field(default_factory=list, max_length=20)
@@ -370,6 +371,21 @@ class Contract(Model):
 
     @model_validator(mode="after")
     def references(self):
+        if self.approved_web_ids is not None:
+            if (self.approved_web_ids != [flow.id for flow in self.flows] or not self.test_environment
+                    or self.rules or self.checks or self.android_package or self.test_mode or self.allowed_origins):
+                raise ValueError("Strict web flows must match the approved IDs and test environment")
+            for flow in self.flows:
+                steps = flow.steps
+                if (not flow.approved or flow.authentication or flow.setup_flow or flow.backend_checks
+                        or len(steps) < 3 or steps[-2].action != "tap" or steps[-1].action != "assert_text"
+                        or any(s.action != "assert_text" for s in steps[:-2])
+                        or any(s.purpose != "navigation" or s.sensitive or s.secret_ref or not s.locator
+                               or s.locator.strategy != "css" for s in steps)
+                        or not any(s.locator == steps[-1].locator and s.value != steps[-1].value
+                                   for s in steps[:-2])):
+                    raise ValueError("Supply approved text preconditions, a navigation tap and a changed text outcome")
+
         if self.test_mode and not self.test_environment:
             raise ValueError("Test-mode flows belong to an approved test environment")
         origins = {origin(url) for url in self.allowed_origins}

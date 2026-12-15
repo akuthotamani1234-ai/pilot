@@ -154,6 +154,8 @@ def reconcile(state: dict, *, save: bool = True, recover: bool = True) -> dict:
         return dict(state)
     results = ingest_results(state, recover=recover)
     cases = state.get("test_cases") or read_json(root / "test_cases.json", [])
+    from .approved_web import reconcile as reconcile_approved
+    results = reconcile_approved(cases, results)
     adverse = {r["nodeid"]: r for r in results if r.get("outcome") in ADVERSE}
     supplied = state.get("failures")
     failures = list(supplied if supplied is not None else read_json(root / "failures.json", []))
@@ -211,7 +213,7 @@ def reconcile(state: dict, *, save: bool = True, recover: bool = True) -> dict:
     if save:
         for name, value in (("results.json", results), ("failures.json", failures), ("test_cases.json", cases),
                             ("pending_cases.json", {"pending": pending, "completed_nodeids": sorted(
-                                r["nodeid"] for r in results)})):
+                                r["nodeid"] for r in results if r.get("outcome") != "not_run")})):
             dest = root / name
             if folder_is_linked(root) or dest.is_symlink():
                 continue

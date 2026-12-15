@@ -63,6 +63,8 @@ def _short_error(err: str | None) -> str:
 
 
 def _outcome(r: dict) -> str:
+    if r["outcome"] == "not_run":
+        return "Not run"
     if r["outcome"] == "blocked":
         return "Blocked"
     if r["outcome"] == "passed":
@@ -168,6 +170,12 @@ def case_result(case: dict, results: list[dict] | None) -> tuple[str, str]:
         if case.get("skip_reason"):  # nothing to check on this website (e.g. no pictures at all)
             return "Skipped", case["skip_reason"]
         return "Not run", "No test with this name ran (see the Test Results sheet for this page's script)."
+    if case.get("manifest_digest"):
+        if len(hits) != 1:
+            return "Inconclusive", "Ambiguous execution evidence"
+        row = hits[0]
+        if row["outcome"] in ("blocked", "not_run", "error"):
+            return ("Inconclusive" if row["outcome"] == "error" else _outcome(row)), row.get("error", "")
     outs = [_outcome(r) for r in hits]
     bad = [r for r in hits if _outcome(r) in ("Failed", "Flaky")]
     if "Failed" in outs:

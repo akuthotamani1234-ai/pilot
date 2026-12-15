@@ -715,10 +715,14 @@ def execution_agent(state: QAState) -> QAState:
         prior_results = state.get("results") or [] if state.get("resuming") else []
         results = _merge_contract_rows(prior_results, output["results"])
         cases = _merge_contract_rows(state.get("test_cases") or [], output["test_cases"]) if early else output["test_cases"]
+        if any(case.get("manifest_digest") for case in state.get("test_cases", [])):
+            from ..approved_web import reconcile
+            cases = state["test_cases"]
+            results = reconcile(cases, results)
         for case in cases:
             result = next((r for r in results if r.get("contract_id") == case.get("contract_id")), None)
             if result:
-                case["execution_status"] = {"passed": "Passed", "failed": "Failed", "blocked": "Blocked"}.get(
+                case["execution_status"] = {"passed": "Passed", "failed": "Failed", "blocked": "Blocked", "not_run": "Not run"}.get(
                     result.get("outcome"), "Inconclusive")
                 case["actual_result"] = result.get("error") or result.get("outcome", "unknown")
         run_dir = Path(state["run_dir"])

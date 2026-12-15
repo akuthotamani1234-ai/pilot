@@ -472,6 +472,9 @@ def fill_case_results(cases: list[dict], results: list[dict], failures: list[dic
         hits = case_hits(c, results)
         c["automation_status"], c["automated_by"] = automation_status(c, test_dir)
         c["execution_status"] = status
+        if c.get("manifest_digest"):
+            c["business_verified"] = status == "Passed"
+            c["functionality_status"] = "Verified" if status == "Passed" else status
         if detail:
             c["actual_result"] = detail
         elif status == "Passed":
