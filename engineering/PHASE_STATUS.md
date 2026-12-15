@@ -26,3 +26,6 @@ Implementation tested and committed locally at `255fea68a9e6dc6605cab07eb2498920
 In Studio choose public access, Rules only, an authorized test environment and URL discovery. Explicitly allow local interactions for recursive exploration. Review the proposed comparison before approving execution. The preview can be downloaded without approving a run.
 
 Local probes are limited to five attempts by default, four recursive levels by default and a 12-second scheduling window. Individual browser waits can extend elapsed time. A control is dispatched at most once during the walk. Discovery may follow one eligible detail link separately. A general crawl, site-wide release decision and exhaustive workflow coverage are outside this acceptance result.
+
+## 2026-12-16 · independent validation
+Phase 07 remains blocked on live Atlassian connections. Toolshop Studio verified three UI control relationships at 1ceb2f3. Independent linked-list additions at a873e2f have focused regression evidence only. Android inspection is exploratory and confers no later phase acceptance. See ACCEPTANCE_EVIDENCE.md for the import checklist and open gates.

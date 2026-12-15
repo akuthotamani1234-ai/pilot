@@ -14,3 +14,8 @@ Reuse the ordered executor with per-case browsers, the approved isolation flag a
 
 ## Phase 07
 Keep historical results visible. Require matching case and source versions and current analysis before counting results. Count execution outcomes from receipts rather than workflow status. Actual Jira and Confluence import and approved application trace remain required.
+
+## Independent work while Phase 07 is blocked
+Keep control state, collection behavior and imported requirement coverage separate. A matching dropdown value never verifies price ordering. An inclusive or parent checkbox does not establish sibling independence. Sample leaf siblings and require review. Use a constrained price direction check only for reviewed native controls in advanced read-only flows. Keep generic protected-action checks, explicit exploration permission, non-GET write blocking and browser isolation. Dependent controls without reproducible paths remain untested.
+
+Do not auto-authorize execution from requirement preview. Preserve the original reviewer and version boundary. Treat mobile inspection as independent evidence only.
