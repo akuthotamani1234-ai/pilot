@@ -1099,6 +1099,7 @@
         <label class="wide">Workflows, expected results, user roles (plain words, no passwords)
           <textarea id="advReq" rows="3" placeholder="e.g. A visitor can search a product, add it to the cart and see it in the cart."></textarea></label>
         <label class="tick"><input type="checkbox" id="autoProperties">Discover functional checks from the public URL</label>
+        <label class="wide">Prior run IDs for dropdown coverage (optional, comma-separated)<input id="closureRun" type="text" autocomplete="off"></label>
         <label class="tick"><input type="checkbox" id="exploreLocal">Allow up to five local UI interactions during discovery (panels, menus, pagination, selections and checkboxes outside forms)</label>
         <label class="wide">Functional objectives · one scenario per line
           <textarea id="webObjectives" rows="3" maxlength="3000" placeholder='Enter "A" in "Name" then verify "Name" has value "A"'></textarea></label>
@@ -1438,9 +1439,10 @@
         return false;
       }
       body.objective_text = objective;
+      body.closure_run = autoProperties ? $("closureRun").value.trim() : "";
       body.explore_local_states = !!(autoProperties && $("exploreLocal")?.checked);
       const key = JSON.stringify([body.source, objective, body.auth_mode, body.environment, body.explore_local_states,
-        body.max_pages, body.max_depth, body.max_interactions_per_page, body.exclude_paths]);
+        body.max_pages, body.max_depth, body.max_interactions_per_page, body.exclude_paths, body.closure_run]);
       if (reviewedObjective?.key !== key || review.hidden) {
         review.hidden = true;
         $("aiStart").disabled = true;
@@ -1478,7 +1480,10 @@
               save("inventory.html", plan.inventory_html, "text/html");
             }
           }
+          const gap = plan.model?.closure;
+          if (gap) review.append("\nPrior verified pairs " + gap.verified + "/" + gap.total + " · remaining " + gap.remaining);
           if (!plan.contract) {
+            if (gap && !gap.remaining) { note.textContent = "All sampled pairs are covered."; return false; }
             note.textContent = "No independently justified checks found. Supply a requirement to continue.";
             return false;
           }

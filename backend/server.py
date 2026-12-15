@@ -332,6 +332,7 @@ class RunRequest(BaseModel):
     exclude_paths: str | None = None  # comma-separated
     requirements: str | None = None   # business workflows / expected results / roles, in plain words
     my_tests: str | None = None       # your own tests in plain English, one per line (None = keep the saved ones)
+    closure_run: str = ""
     explore_local_states: bool = False
     objective_approval: str = ""
     objective_text: str = ""
@@ -3600,7 +3601,21 @@ def preview_objectives(req: RunRequest, authorization: str | None = Header(defau
         return candidates[index]
 
     try:
-        if req.explore_local_states and req.objective_text == AUTO:
+        if req.closure_run:
+            if req.objective_text != AUTO:
+                raise ValueError("Use public URL discovery for coverage follow-up")
+            names = [item.strip() for item in req.closure_run.split(",")]
+            if len(names) > 8:
+                raise ValueError("Choose at most eight prior runs")
+            if caller:
+                from backend.tenancy_store import assert_run_access
+                if any(not assert_run_access(principal_id=caller, run_id=name, audit=True).get("allowed") for name in names):
+                    return JSONResponse({"detail": "Run unavailable"}, status_code=403)
+            from backend.approved_web import merge_verified_options
+            from backend.web_objectives import autonomous_plan
+            prior = merge_verified_options([_run_dir(name) for name in names], req.source)
+            plan = autonomous_plan(req.source, prior=prior)
+        elif req.explore_local_states and req.objective_text == AUTO:
             from backend.web_objectives import autonomous_plan
             plan = autonomous_plan(req.source, exploration_budget=min(req.max_interactions_per_page or 5, 5),
                                    exploration_depth=req.max_depth or 4)

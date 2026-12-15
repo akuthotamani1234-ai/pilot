@@ -374,7 +374,8 @@ CANDIDATES = r"""() => {
        /^[\w -]{1,32}$/.test(o.value)&&o.value===o.value.trim()&&!/buy|delete|pay|submit|save|subscribe|account|sign|order/i.test(o.text+o.value))
        .map(o=>o.value);
      if(new Set(values).size>=2 && new Set(values).size===values.length)
-       choices.push({id:e.id, values:[values[0],values[values.length-1]]});
+       choices.push({id:e.id, values:[values[0],values[values.length-1]],
+         middle:values[Math.floor(values.length/2)],size:values.length});
    }
  }
  for (const e of list('input[id],[aria-controls][id]')) {
@@ -457,7 +458,7 @@ def property_flows(fields):
     return flows
 
 
-def autonomous_plan(url, *, exploration_budget=0, exploration_depth=4):
+def autonomous_plan(url, *, exploration_budget=0, exploration_depth=4, prior=None):
     from playwright.sync_api import sync_playwright
     from .web_state import ApplicationModel, ready
 
@@ -475,8 +476,14 @@ def autonomous_plan(url, *, exploration_budget=0, exploration_depth=4):
                 explore_scroll(page, model, limit=1)
                 candidates = page.evaluate(CANDIDATES)
             model.sample("controls")
-            flows = property_flows(candidates["fields"])
-            flows.extend(relationship_flows(candidates, model.data))
+            if prior is not None:
+                candidates["records"] = []
+                candidates["filters"] = []
+                candidates["radios"] = []
+                flows = relationship_flows(candidates, model.data, prior=prior)
+            else:
+                flows = property_flows(candidates["fields"])
+                flows.extend(relationship_flows(candidates, model.data))
             if exploration_budget:
                 from .web_state import explore_states
                 explore_states(model, exploration_budget, exploration_depth)
@@ -514,13 +521,17 @@ def autonomous_plan(url, *, exploration_budget=0, exploration_depth=4):
     return dict(model=data, contract=contract.model_dump(exclude_none=True), review=review)
 
 
-def covering_rows(domains):
+def covering_rows(domains, covered=()):
     """Greedy set cover over small, prefiltered, finite partitions."""
     from itertools import combinations, product
-    if not domains or len(domains) > 4 or any(not d or len(d) > 2 for d in domains):
-        raise ValueError("Expected one to four binary partitions")
+    if not domains or len(domains) > 4 or any(not d or len(d) > 3 for d in domains):
+        raise ValueError("Expected one to four small partitions")
     choices = {row: set(combinations(enumerate(row), min(2, len(domains)))) for row in product(*domains)}
     uncovered = set().union(*choices.values())
+    for row in covered:
+        if tuple(row) not in choices:
+            raise ValueError("Observed domains changed. Start a fresh review.")
+        uncovered -= choices[tuple(row)]
     while uncovered:
         row = max(choices, key=lambda candidate: len(choices[candidate] & uncovered))
         uncovered -= choices.pop(row)
@@ -558,7 +569,7 @@ def scenario_info(flow):
                 approval_required=True)
 
 
-def relationship_flows(candidates, model):
+def relationship_flows(candidates, model, *, prior=None):
     """Generate only from structural associations. Review precedes any execution."""
     flows = []
 
@@ -608,9 +619,23 @@ def relationship_flows(candidates, model):
 
     choices = candidates["choices"][:4]
     if choices:
-        rows = list(covering_rows([c["values"] for c in choices]))
-        model["combinations"] = dict(factors=[c["id"] for c in choices], rows=rows,
-                                     partition="first and last eligible option")
+        factors = [c["id"] for c in choices]
+        domains = [list(c["values"]) for c in choices]
+        covered = []
+        if prior is not None:
+            for field, domain in zip(choices, domains):
+                if field["middle"] not in domain:
+                    domain.append(field["middle"])
+            if prior["factors"] != factors:
+                raise ValueError("Controls changed since the approved run")
+            covered = prior["rows"]
+        rows = list(covering_rows(domains, covered))
+        model["combinations"] = dict(factors=factors, domains=domains, rows=rows,
+            available_sizes=[c.get("size", len(c["values"])) for c in choices],
+            partition="first, last and middle" if prior else "first and last eligible option")
+        if prior is not None:
+            model["closure"] = measure_pairs(model["combinations"], covered)
+            model["closure"]["baseline"] = prior
         for index, row in enumerate(rows, 1):
             steps = [step("assert_enabled", "#" + c["id"], "true") for c in choices]
             for action in ("select", "assert_value"):
@@ -618,3 +643,19 @@ def relationship_flows(candidates, model):
             emit("Approved option retention",
                  f"Retain each selected option after changing the other controls ({index}/{len(rows)})", steps)
     return flows
+
+
+def measure_pairs(target, rows):
+    from itertools import combinations, product
+    domains = target["domains"]
+    strength = min(len(domains), 2)
+    def pairs(row):
+        return set(combinations(enumerate(row), strength))
+    goals = set().union(*(pairs(row) for row in product(*domains)))
+    seen = set()
+    for row in rows:
+        if len(row) != len(domains) or any(value not in domain for value, domain in zip(row, domains)):
+            raise ValueError("Evidence outside approved partitions")
+        seen.update(pairs(row))
+    return dict(total=len(goals), verified=len(seen), remaining=len(goals - seen),
+                missing=sorted(goals - seen))

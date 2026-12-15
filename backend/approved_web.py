@@ -24,6 +24,21 @@ def manifest(contract, url):
     return json.dumps(cases, sort_keys=True, indent=2)
 
 
+def coverage_scope(contract):
+    """Group sampled tuples by property and participating controls, independent of values."""
+    groups = {}
+    mapping = {}
+    for flow in contract.flows:
+        if not flow.basis:
+            continue
+        signature = [(s.action, s.locator.value if s.locator else None) for s in flow.steps]
+        key = hashlib.sha256(json.dumps([flow.basis, signature]).encode()).hexdigest()[:16]
+        group = groups.setdefault(key, dict(property_id=key, basis=flow.basis, members=[]))
+        group["members"].append(flow.id)
+        mapping[flow.id] = group
+    return mapping
+
+
 def freeze(contract, url, root, cases):
     data = manifest(contract, url)
     digest = hashlib.sha256(data.encode()).hexdigest()
@@ -32,7 +47,13 @@ def freeze(contract, url, root, cases):
         raise ValueError("Unsafe manifest path")
     with path.open("x", encoding="utf-8") as file:
         file.write(data)
+    scopes = coverage_scope(contract)
     for case, plan in zip(cases, json.loads(data)):
+        if case["contract_id"] in scopes:
+            case["coverage_scope"] = scopes[case["contract_id"]]
+        case["expected_checks"] = [
+            [step["action"], step.get("value")] for step in
+            plan["preconditions"] + plan["actions"] + [plan["outcome"]] if step["action"].startswith("assert_")]
         case.update(manifest_digest=digest, instruction_id=plan["instruction_id"],
                     required_assertions=plan["assertion_ids"], objective=plan["objective"],
                     expected_source=plan["expectation_source"], test_data="Inputs in approved steps" if contract.generated_web or contract.advanced_web else "No values entered",
@@ -112,9 +133,35 @@ def finish(record, runtime, flow, secrets):
 
 def pending_row(case, outcome, error):
     name = "test_" + case["id"]
-    return {"id": case["id"], "contract_id": case["contract_id"], "file": "qa_contracts.json",
+    return {**({"coverage_scope": case["coverage_scope"]} if case.get("coverage_scope") else {}),
+            "id": case["id"], "contract_id": case["contract_id"], "file": "qa_contracts.json",
             "test": name, "nodeid": "qa_contracts.json::" + name, "outcome": outcome,
             "checks": 0, "error": error, "duration_s": 0}
+
+
+def consistent_pass(row, case=None):
+    evidence = row.get("contract_evidence") or []
+    if not evidence or len(evidence) != row.get("checks"):
+        return False
+    ids = [e.get("assertion_id") for e in evidence]
+    if not all(ids) or len(ids) != len(set(ids)):
+        return False
+    if case and (ids != case.get("required_assertions") or case["id"] != row.get("id")):
+        return False
+    if case and case.get("expected_checks") and case["expected_checks"] != [
+            [item.get("type"), item.get("expression", item.get("expected"))] for item in evidence]:
+        return False
+    for item in evidence:
+        actual, expected = item.get("actual"), item.get("expected")
+        if (not isinstance(actual, str) or not isinstance(expected, str) or not item.get("timestamp_ns")
+                or item.get("case_id") != row.get("id") or item.get("comparison") != "passed"
+                or not item.get("type", "").startswith("assert_")):
+            return False
+        if item.get("status") is not None and item.get("observed") != expected:
+            return False
+        if " ".join(actual.split()) != " ".join(expected.split()):
+            return False
+    return any(item.get("state") == "postcondition" for item in evidence)
 
 
 def reconcile(cases, rows):
@@ -127,11 +174,65 @@ def reconcile(cases, rows):
             results.append(pending_row(case, "not_run", "Case was not reached."))
             continue
         row = matches[0]
-        evidence = row.get("contract_evidence", [])
-        if len(matches) > 1 or (row.get("outcome") == "passed" and (
-                not evidence or row.get("checks", 0) != len(evidence) or [item.get("assertion_id") for item in evidence] != case.get("required_assertions")
-                or any(item.get("case_id") != case["id"] or item.get("comparison") != "passed"
-                       or item.get("actual") is None for item in evidence))):
+        if case.get("coverage_scope"):
+            row = dict(row, coverage_scope=case["coverage_scope"])
+        if len(matches) > 1 or (row.get("outcome") == "passed" and not consistent_pass(row, case)):
             row = pending_row(case, "inconclusive", "Missing or ambiguous assertion evidence")
         results.append(row)
     return results
+
+
+def verified_options(root, url):
+    """Credit exact tuples only from a complete, scope-matched manifest with independent readbacks."""
+    from .qa_contracts import parse_contract
+    root = Path(root)
+    contract = parse_contract(read_json(root / "qa_contracts.json", {}))
+    cases = read_json(root / "test_cases.json", [])
+    validate(contract, dict(run_dir=root, contract_only=True, test_cases=cases, url=url))
+    rows = reconcile(cases, read_json(root / "results.json", []))
+    factors, covered = [], []
+    for flow, row in zip(contract.flows, rows):
+        if flow.basis != "Approved option retention":
+            continue
+        if row["outcome"] != "passed" or classify(row, flow) != "passed":
+            raise ValueError("Resolve failed or uncertain cases before extending the sample")
+        selected = [(s.locator.value, s.value) for s in flow.steps if s.action == "select"]
+        asserted = [(s.locator.value, s.value) for s in flow.steps if s.action == "assert_value"]
+        controls = [key.removeprefix("#") for key, _ in selected]
+        if (not selected or len(set(controls)) != len(selected) or selected != asserted
+                or (factors and factors != controls)
+                or [s.action for s in flow.steps] != [a for a in ("assert_enabled", "select", "assert_value")
+                                                       for _ in controls]):
+            raise ValueError("Expected an approved selection and readback for each control")
+        factors = controls
+        covered.append([value for _, value in selected])
+    if not covered:
+        raise ValueError("No verified option combinations on this URL")
+    return dict(factors=factors, rows=covered, run=root.name)
+
+
+def merge_verified_options(roots, url):
+    if not 1 <= len(roots) <= 8:
+        raise ValueError("Choose one to eight completed runs")
+    reports = [verified_options(root, url) for root in roots]
+    factors = reports[0]["factors"]
+    if any(report["factors"] != factors for report in reports):
+        raise ValueError("Cannot combine evidence for different controls")
+    rows = list(dict.fromkeys(tuple(row) for report in reports for row in report["rows"]))
+    return dict(factors=factors, rows=rows, run=",".join(report["run"] for report in reports))
+
+
+def closure_result(model, root, url):
+    from .web_objectives import measure_pairs
+    root = Path(root)
+    names = model["closure"]["baseline"]["run"].split(",")
+    if any(Path(name).name != name or name.startswith(".") or not name for name in names):
+        raise ValueError("Invalid baseline")
+    baseline = merge_verified_options([root.parent / name for name in names], url)
+    actual = verified_options(root, url)
+    target = model["combinations"]
+    if actual["factors"] != baseline["factors"] or actual["rows"] != target["rows"]:
+        raise ValueError("Unexpected follow-up scope")
+    return dict(before=measure_pairs(target, baseline["rows"]),
+                after=measure_pairs(target, baseline["rows"] + actual["rows"]),
+                runs=[*names, actual["run"]])

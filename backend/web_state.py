@@ -228,23 +228,42 @@ def explore_scroll(page, model, limit=2):
             break
 
 
+def property_ledger(results):
+    from .approved_web import consistent_pass
+    groups = {}
+    for result in results:
+        if "observed_features" not in result and not result.get("coverage_scope"):
+            continue
+        cid = result["contract_id"]
+        scope = result.get("coverage_scope") or dict(property_id=cid, members=[cid])
+        key = "Property " + scope["property_id"]
+        group = groups.setdefault(key, dict(basis=scope.get("basis"), planned=scope["members"], cases={}))
+        evidence = result.get("contract_evidence", [])
+        passed = result["outcome"] == "passed" and consistent_pass(result)
+        status = {"passed": "Fully verified" if passed else "Inconclusive", "failed": "Failed",
+                  "blocked": "Blocked", "not_run": "Not tested"}.get(result["outcome"], "Inconclusive")
+        if cid in group["cases"] or cid not in group["planned"] or scope["members"] != group["planned"]:
+            status = "Inconclusive"
+        group["cases"][cid] = dict(status=status, reason=result.get("failure_kind") or
+            ("complete_evidence" if status == "Fully verified" else "incomplete_evidence"),
+            assertions=[e.get("assertion_id") for e in evidence if e.get("comparison") == "passed"])
+    for group in groups.values():
+        group["missing"] = sorted(set(group["planned"]) - group["cases"].keys())
+        states = {c["status"] for c in group["cases"].values()}
+        if group["missing"]:
+            states.add("Not tested")
+        group["status"] = ("Failed" if "Failed" in states else
+            "Partially verified" if len(states) > 1 and "Fully verified" in states else
+            next(status for status in ("Inconclusive", "Blocked", "Not tested", "Fully verified") if status in states))
+    return groups
+
+
 def feature_coverage(results):
-    """A verified workflow covers its stated property, never the entire containing page."""
     rows = {}
     for result in results:
-        if "observed_features" not in result:
-            continue
-        for feature, status in result["observed_features"].items():
+        for feature, status in result.get("observed_features", {}).items():
             rows.setdefault(feature, status)
-        evidence = result.get("contract_evidence", [])
-        complete = bool(evidence) and len(evidence) == result.get("checks") and all(
-            item.get("actual") is not None and item.get("comparison") == "passed" for item in evidence)
-        status = {"passed": "Fully verified" if complete else "Inconclusive", "failed": "Failed",
-                  "blocked": "Blocked", "not_run": "Not tested"}.get(result["outcome"], "Inconclusive")
-        if status == "Inconclusive" and any(item.get("comparison") == "passed" and
-                item.get("state") == "postcondition" for item in evidence) and result["outcome"] != "passed":
-            status = "Partially verified"
-        rows["Property " + result["contract_id"]] = status
+    rows.update({key: value["status"] for key, value in property_ledger(results).items()})
     return rows
 
 

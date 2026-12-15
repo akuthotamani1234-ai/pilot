@@ -240,7 +240,12 @@ def run_contracts(run_dir, url, contract_value, headless=True, completed=None, s
     contract = parse_contract(contract_value)
     from .android_design import normalize_case
 
+    from .approved_web import coverage_scope
+    scopes = coverage_scope(contract)
     cases = [normalize_case(c) for c in contract_cases(contract)]
+    for case in cases:
+        if case["contract_id"] in scopes:
+            case["coverage_scope"] = scopes[case["contract_id"]]
     for case in cases:
         case.update(
             target_type="web",
@@ -305,6 +310,7 @@ def run_contracts(run_dir, url, contract_value, headless=True, completed=None, s
                     "id": case["id"],
                     "contract_id": case["contract_id"],
                     "title": case["title"],
+                    **({"coverage_scope": case["coverage_scope"]} if case.get("coverage_scope") else {}),
                     "file": "qa_contracts.json",
                     "test": "test_" + case["id"],
                     "nodeid": "qa_contracts.json::test_" + case["id"],

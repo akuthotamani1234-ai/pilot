@@ -12,3 +12,21 @@ Source review only. No vendored components or new runtime dependencies. Links pi
 * **thombashi/allpairspy** (MIT) [LICENSE.txt](https://github.com/thombashi/allpairspy/blob/415a2d2c17196e3ace30f4eced8d3bf69b093c7e/LICENSE.txt), [allpairs.py](https://github.com/thombashi/allpairspy/blob/415a2d2c17196e3ace30f4eced8d3bf69b093c7e/allpairspy/allpairs.py), [test_allpairs.py](https://github.com/thombashi/allpairspy/blob/415a2d2c17196e3ace30f4eced8d3bf69b093c7e/tests/test_allpairs.py). Check remaining pairs and filter partial sequences (102–141). Use small deterministic set cover over already filtered finite domains.
 
 [NIST combinatorial testing](https://tsapps.nist.gov/publication/get_pdf.cfm?pub_id=918448) informs the interaction-strength limit. Pair coverage is measured over selected representatives only. It proves neither all option combinations nor higher-order correctness. See AUTONOMOUS_DISCOVERY.md for prior Playwright, Stagehand, Browser Use and Crawlee research.
+
+## Verification, scheduling and platform boundaries
+
+Read-only source inspection. Platform references are compatibility notes for later phases, not implemented mobile functionality. No code imported.
+
+* [pytest-dev/pytest](https://github.com/pytest-dev/pytest/blob/c426ed02ce1860197428a8d794dd4e1ddff2e033/src/_pytest/reports.py) — MIT. Separate call outcome from report data, reports.py 411–430.
+* [pytest-dev/pytest-xdist](https://github.com/pytest-dev/pytest-xdist/blob/eabd4522d4d06b22f1b4e490eef7ff5b8c1079bb/src/xdist/scheduler/load.py) — MIT. Distinguish collection agreement, outstanding node work and completion. Do not redistribute uncertain writes, load.py 143–164 and 216 onward.
+* [hcoles/pitest](https://github.com/hcoles/pitest/blob/16245274e3f7179b077566a44a17b20b29f5b715/pitest/src/main/java/org/pitest/mutationtest/MutationStatusTestPair.java) — Apache-2.0. Keep covering and detecting evidence distinct, MutationStatusTestPair 28–46. Evidence mutations here are offline checks only.
+* [SeleniumHQ/selenium](https://github.com/SeleniumHQ/selenium/blob/0e9dc41da8580d361e2f015563eeef1b2a66e235/py/selenium/webdriver/support/expected_conditions.py) — Apache-2.0. Visibility waits and stale element handling. Poll conditions, do not infer success from dispatch.
+* [microsoft/playwright](https://github.com/microsoft/playwright/blob/08a7125ce9e5c000980c5061c01221bb3f0cafa1/packages/playwright/src/matchers/matchers.ts) — Apache-2.0. Count and text matchers use different comparison semantics, lines 330 and 393.
+* [crawljax/crawljax](https://github.com/crawljax/crawljax/blob/5771f6161c645c75f710a8cdc14e3c6898727e06/core/src/main/java/com/crawljax/core/state/InMemoryStateFlowGraph.java) — Apache-2.0. Deduplicate graph vertices separately from edges, putIfAbsent 101–125.
+* [browserbase/stagehand](https://github.com/browserbase/stagehand/blob/8ce46540bbbb8083def25f24511fae2373dff8fd/packages/extension/understudy/a11y/snapshot/capture.ts) — MIT. Frame indexing in capture 131–135.
+* [appium/appium](https://github.com/appium/appium/blob/272a5806bab0a73af272b8fdf55c9e0b4a11726a/packages/base-driver/lib/basedriver/commands/find.ts) — Apache-2.0. Single versus multiple element lookup, lines 20–34.
+* [appium/appium-uiautomator2-driver](https://github.com/appium/appium-uiautomator2-driver/blob/12c0e321dc087aa8d11eaa43b40c915b63db5fd3/lib/commands/find.ts) — Apache-2.0. Selector transformation is strategy specific, lines 8–32.
+* [mobile-dev-inc/maestro](https://github.com/mobile-dev-inc/maestro/blob/7c7f4bc7affc80020b6fa14389fe23415c7530da/maestro-client/src/main/java/maestro/Maestro.kt) — Apache-2.0. Settle after actions, lines 134–210. Settling alone does not verify behavior.
+* [honeynet/droidbot](https://github.com/honeynet/droidbot/blob/cc4cc93cc53941ccc188c59ef45ab173e2347113/droidbot/utg.py) — MIT-style license. Effective versus ineffective transitions, lines 24–45.
+* [bytedance/Fastbot_Android](https://github.com/bytedance/Fastbot_Android/blob/d057b99115caf0c315d2b3bd6950326f3a51045c/native/model/Model.cpp) — Revised license, internal use only. Model dispatch and device agent selection, lines 39–53. No code reuse.
+* [coinse/droidagent](https://github.com/coinse/droidagent/blob/d893fe6e1eaaf410eade8ed2ab1f829a6f162e0e/droidagent/agent.py) — No root license located. Observer and memory split in agent.py 15–63. No code reuse.

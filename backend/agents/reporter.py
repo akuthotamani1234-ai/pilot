@@ -936,10 +936,11 @@ def reporter_agent(state: QAState) -> QAState:
     state = dict(state, results=results, failures=failures, test_cases=cases)
     failures = sorted(failures, key=lambda f: SEV_ORDER.get(f.get("severity"), 9))
     fill_case_results(cases, results, failures, run_dir / "generated_tests")  # results + evidence of every case
-    from ..web_state import feature_coverage
+    from ..web_state import feature_coverage, property_ledger
     properties = feature_coverage(results)
     if properties:
         _write_run_text(run_dir, "functional_coverage.json", json.dumps(properties, indent=2))
+        _write_run_text(run_dir, "property_ledger.json", json.dumps(property_ledger(results), indent=2))
     from ..requirement_tests import audit_assertions, coverage_dimensions
     audit_assertions(cases, results, run_dir)
     for case in cases:
