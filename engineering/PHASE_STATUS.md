@@ -8,9 +8,10 @@ The [master roadmap](MASTER_ROADMAP.md) controls order and names. The [gate reco
 |---|---|
 | 01 Functional execution | Preserved. Focused regression checks passed. |
 | 02 English-to-contract generation | Preserved. Focused regression checks passed. |
-| 03 Deep application discovery and state intelligence | PASS for the bounded A–H gates. Submitted for acceptance. |
-| 04 Autonomous functional scenario generation | On hold pending explicit Phase 03 acceptance. |
-| 05–12 | Not opened by this change. |
+| 03 Deep application discovery and state intelligence | PASS for the bounded A–H gates. Accepted by the user for that scope. |
+| 04 Autonomous functional scenario generation | PASS for supported finite controls, table filtering and restoration. |
+| 05 Independent verification and coverage closure | Active |
+| 06–12 | Pending |
 
 ## Commit lineage
 

@@ -15,5 +15,4 @@ The following order and names are frozen. Changes require explicit approval.
 11. Cross-platform AFCC
 12. Independent system validation and release readiness
 
-Phase 04 cannot begin before Phase 03 acceptance. See [phase status](PHASE_STATUS.md)
-and [acceptance evidence](ACCEPTANCE_EVIDENCE.md). These three files are authoritative.
+Phase 03 was accepted for its bounded scope. Continue in the order above when the current acceptance gates pass. The authoritative records are this roadmap, [status](PHASE_STATUS.md), [evidence](ACCEPTANCE_EVIDENCE.md), [research](RESEARCH_REGISTER.md) and [decisions](DECISION_LOG.md).

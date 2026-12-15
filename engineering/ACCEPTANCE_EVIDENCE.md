@@ -42,3 +42,18 @@ Focused command from the isolated checkout:
 ```sh
 ../management/.venv/bin/python -m pytest -q --tb=short tests/test_advanced_web.py tests/test_strict_web.py tests/test_approved_web.py tests/test_web_objectives.py tests/test_guided_ui.py tests/test_qa_contracts.py tests/test_phase03.py tests/test_report_clarity.py
 ```
+
+## Phase 04 · Autonomous functional scenario generation
+
+Phase 03 accepted by the user within the bounds above. Phase 04 implementation `73f6080001cca39e4648acc96bad52ca8b962665` preserves the previous generator and adds eligible radio groups, combinatorial options and table search. Live runs preceded the final preview-only decision row annotation. Evidence under `runs/phase04/` includes Studio screenshots and preview.json in ui-* and approved_cases.json, results.json, model files, test_cases.xlsx and report.html in the corresponding run folders.
+
+| Authorized URL | Studio folder | Execution folder | Assertions | Case seconds |
+|---|---|---|---:|---:|
+| https://practice.expandtesting.com/dynamic-pagination-table | ui-1797359225318044000 | practice.expandtesting.com_20261215_235710 | 8 | 4.546 |
+| https://practice.expandtesting.com/form-validation | ui-1797359246998078000 | practice.expandtesting.com_20261215_235731 | 4 | 4.531 |
+| https://www.selenium.dev/selenium/web/web-form.html | ui-1797359265443629000 | www.selenium.dev_20261215_235748 | 6 | 3.849 |
+| https://practice.expandtesting.com/dropdown | ui-1797359281833880000 | practice.expandtesting.com_20261215_235806 | 16 | 16.066 |
+
+Seven generated cases passed through real Studio in Chromium. The four behavioral targets were table filter exclusion and restoration, required text validity for A versus empty, native radio exclusivity and reversal, and four combinations across two dropdowns. The table term Mathematics came from a visible cell. No submission or login. Case seconds exclude discovery and setup outside the cases. Zero inference calls/tokens/cost. No site-wide release conclusion.
+
+Focused tests passed 89/89 in 60.26s using the Phase 03 command plus tests/test_phase04.py. Six Phase 04 unit checks passed separately. Numeric endpoint and outside-range partitions were exercised on the existing test fixture. No live numeric-range claim. Live option representatives used first/last eligible values, with all four pairs. The generator excludes unsupported constraints and ambiguous/sensitive targets. Review approves the filter and retention semantics. These relationships do not establish all business rules or application-wide recall.
