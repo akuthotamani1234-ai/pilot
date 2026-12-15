@@ -52,6 +52,38 @@ class BrowserContractAdapter:
             raise ValueError("The browser locator must select exactly one visible control")
         return visible[0]
 
+    def validate_control(self, element, action):
+        from .qa_contracts import protected
+        kind = element.evaluate("e => e.type || e.localName")
+        if protected(self.identity(element)) or kind in ("password", "file", "hidden", "reset"):
+            raise ValueError("Protected or submitting control")
+        if action == "fill" and kind not in ("text", "textarea", "search", "number"):
+            raise ValueError("Unsupported input type")
+        if action == "tap" and element.evaluate("e => !!e.form || !!e.closest('form')"):
+            raise ValueError("Generated form submissions are unavailable")
+
+    def observe_property(self, step):
+        from .qa_contracts import displayed_number
+        if step.action == "assert_url":
+            parts = urlsplit(self.page.url)
+            return parts.path + ("?" + parts.query if parts.query else "")
+        locator = self.page.locator(step.locator.value)
+        if step.action == "assert_count":
+            return str(locator.count())
+        element = self.find(step.locator, optional=True)
+        if step.action == "assert_visible":
+            return str(element is not None).lower()
+        if element is None:
+            return None
+        if step.action == "assert_number":
+            return str(displayed_number(self.text(element)).normalize())
+        if step.action == "assert_value":
+            self.validate_control(element, "read")
+            return element.input_value()
+        if step.action == "assert_valid":
+            return str(element.evaluate("e => e.validity.valid")).lower()
+        return str(self.checked(element) if step.action == "assert_checked" else self.enabled(element)).lower()
+
     def assert_screen(self, title):
         assert self.page.title().casefold() == title.casefold(), "The expected page title was not reached."
 

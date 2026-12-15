@@ -150,14 +150,37 @@ class ContractRuntime:
                     # A missing control is a failed visibility/state assertion; an ambiguous locator
                     # remains an automation error. Keeping these separate prevents locator problems
                     # from being reported as app defects, while making missing UI real test evidence.
-                    if self.contract.approved_web_ids and step.action == "assert_text":
+                    if self.contract.generated_web and step.action in ("fill", "check", "uncheck", "select", "tap"):
+                        self.adapter.validate_control(self._find(step.locator), step.action)
+                    if self.contract.approved_web_ids and step.action.startswith("assert_"):
                         self.assertion = {
                             "case_id": "contract_" + flow.id, "assertion_id": f"{flow.id}:{index}",
                             "type": step.action, "expected": step.value, "actual": None,
-                            "state": "postcondition" if index == len(flow.steps) else "precondition",
+                            "source": "Explicit user instruction" if self.contract.generated_web else "Approved requirement",
+                            "state": "precondition" if any(not s.action.startswith("assert_")
+                                                           for s in flow.steps[index:]) and all(
+                                s.action.startswith("assert_") for s in flow.steps[:index]) else "postcondition",
                             "timestamp_ns": time.time_ns(), "comparison": "unobserved",
                         }
                         self.evidence.append(self.assertion)
+                    if self.contract.generated_web and step.action.startswith("assert_") and step.action != "assert_text":
+                        deadline = min(self.deadline, time.monotonic() + 8)
+                        while True:
+                            self._budget()
+                            actual = self.adapter.observe_property(step)
+                            self.assertion.update(actual=actual, timestamp_ns=time.time_ns())
+                            if actual == step.value:
+                                self.assertion["comparison"] = "passed"
+                                self.assertion = None
+                                self.checks += 1
+                                break
+                            if time.monotonic() >= deadline:
+                                if actual is not None:
+                                    self.assertion["comparison"] = "mismatch"
+                                raise AssertionError("Approved property did not hold")
+                            time.sleep(.15)
+                        self.steps.append({"text": f"{flow.id}: step {index} {step.action}", "ok": True})
+                        continue
                     optional_assertion = step.action in ("assert_visible", "assert_text", "assert_enabled", "assert_checked")
                     element = self._find(step.locator, optional=optional_assertion)
                     if step.action == 'request_permission':
@@ -217,6 +240,8 @@ class ContractRuntime:
                             self.adapter.tap(element, refind=lambda locator=step.locator: self._find(locator))
                         else:
                             self.adapter.tap(element)
+                    elif step.action in ("check", "uncheck"):
+                        element.set_checked(step.action == "check", timeout=5000)
                     elif step.action == "fill":
                         self.sensitive = True  # Filled forms never enter screenshots or model input.
                         value = self.private["secrets"][step.secret_ref] if step.secret_ref else step.value

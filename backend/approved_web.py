@@ -12,12 +12,13 @@ def manifest(contract, url):
     cases = []
     for flow in contract.flows:
         steps = flow.model_dump(exclude_none=True)["steps"]
+        split = next((i for i, step in enumerate(steps) if not step["action"].startswith("assert_")), 0)
         cases.append({
             "instruction_id": flow.id, "case_id": "contract_" + flow.id, "objective": flow.title,
-            "setup_url": url, "preconditions": steps[:-2], "actions": steps[-2:-1],
-            "outcome": steps[-1], "expectation_source": "Owner-approved web contract",
+            "setup_url": url, "preconditions": steps[:split], "actions": steps[split:-1],
+            "outcome": steps[-1], "expectation_source": "Explicit user instruction" if contract.generated_web else "Owner-approved web contract",
             "assertion_ids": [f"{flow.id}:{i}" for i, step in enumerate(steps, 1)
-                              if step["action"] == "assert_text"],
+                              if step["action"].startswith("assert_")],
         })
     return json.dumps(cases, sort_keys=True, indent=2)
 
@@ -33,10 +34,10 @@ def freeze(contract, url, root, cases):
     for case, plan in zip(cases, json.loads(data)):
         case.update(manifest_digest=digest, instruction_id=plan["instruction_id"],
                     required_assertions=plan["assertion_ids"], objective=plan["objective"],
-                    expected_source=plan["expectation_source"], test_data="No values entered",
+                    expected_source=plan["expectation_source"], test_data="Inputs in approved steps" if contract.generated_web else "No values entered",
                     preconditions=[step["value"] for step in plan["preconditions"]],
-                    steps=["Check the approved preconditions", "Click the approved control",
-                           "Verify the expected text transition"])
+                    steps=[step["action"] for step in plan["preconditions"] + plan["actions"] + [plan["outcome"]]],
+                    test_data_ref="Approved contract steps")
 
 
 def validate(contract, state):
@@ -55,15 +56,15 @@ def validate(contract, state):
 
 def classify(record, flow):
     evidence = record.get("contract_evidence", [])
-    assertions = [(i, s) for i, s in enumerate(flow.steps, 1) if s.action == "assert_text"]
+    assertions = [(i, s) for i, s in enumerate(flow.steps, 1) if s.action.startswith("assert_")]
     for (index, step), item in zip(assertions, evidence):
         actual = item.get("actual")
         if (item.get("assertion_id") != f"{flow.id}:{index}" or item.get("expected") != step.value
-                or item.get("case_id") != "contract_" + flow.id or item.get("type") != "assert_text"
+                or item.get("case_id") != "contract_" + flow.id or item.get("type") != step.action
                 or not item.get("timestamp_ns") or actual is None):
             return "inconclusive"
         if item.get("comparison") == "mismatch":
-            return "failed" if index == len(flow.steps) else "blocked"
+            return "blocked" if item["state"] == "precondition" else "failed"
         if item.get("comparison") != "passed" or " ".join(actual.split()) != " ".join(step.value.split()):
             return "inconclusive"
     if len(evidence) != len(assertions) or record["outcome"] != "passed":
@@ -83,7 +84,7 @@ def finish(record, runtime, flow, secrets):
         if item["actual"] is not None:
             # Only publish observed values already approved for this specific field.
             step = flow.steps[int(item["assertion_id"].split(":")[-1]) - 1]
-            allowed = {s.value for s in flow.steps if s.action == "assert_text" and s.locator == step.locator}
+            allowed = {s.value for s in flow.steps if s.action.startswith("assert_") and s.locator == step.locator}
             item["actual"] = redact(item["actual"], secrets) if item["actual"] in allowed else "[redacted]"
         item["expected"] = redact(item["expected"], secrets)
 

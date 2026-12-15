@@ -1098,6 +1098,9 @@
         </div>
         <label class="wide">Workflows, expected results, user roles (plain words, no passwords)
           <textarea id="advReq" rows="3" placeholder="e.g. A visitor can search a product, add it to the cart and see it in the cart."></textarea></label>
+        <label class="wide">Functional objectives · one scenario per line
+          <textarea id="webObjectives" rows="3" maxlength="3000" placeholder='Enter "A" in "Name" then verify "Name" has value "A"'></textarea></label>
+        <div id="objectiveReview" class="wide" style="white-space:pre-wrap" hidden></div>
         <label class="wide">Advanced QA contract (optional JSON)<textarea id="webContract" rows="5" maxlength="64000" placeholder="For strict runs include approved_web_ids matching your approved flows in order"></textarea></label>
         <p class="muted small">Login boxes are only needed when the login can't be found automatically.</p>
       </details>`;
@@ -1396,6 +1399,7 @@
     return body;
   }
 
+  let reviewedObjective;
   async function startRun(options = {}) {
     // options.here: started from the assistant panel ("Run it here") - the same settings and checks, no MCP client
     if (options.here) {
@@ -1403,6 +1407,40 @@
     } else if (!await standardReady()) return false;
     const body = webRequest();
     if (!body) return false;
+    const objective = $("webObjectives")?.value.trim();
+    if (objective) {
+      const note = $("aiNote");
+      const review = $("objectiveReview");
+      note.hidden = false;
+      if (body.my_tests?.trim() || body.qa_contract || body.requirements || body.objective_focus) {
+        note.textContent = "Use functional objectives separately from other instructions and contracts.";
+        return false;
+      }
+      body.objective_text = objective;
+      const key = JSON.stringify([body.source, objective, body.auth_mode, body.environment]);
+      if (reviewedObjective?.key !== key || review.hidden) {
+        review.hidden = true;
+        $("aiStart").disabled = true;
+        note.textContent = "Reading the approved page…";
+        try {
+          const response = await fetch("/api/web-objectives", {method:"POST",
+            headers:{"Content-Type":"application/json","X-Agentic-QA":"1"}, body:JSON.stringify(body)});
+          const plan = await response.json();
+          if (!response.ok) { note.textContent = plan.detail; return false; }
+          reviewedObjective = {key, plan};
+          review.textContent = plan.review.map(item => item.steps.join("\n")).join("\n\n");
+          review.hidden = false;
+          note.textContent = "Review every action and expected value. Select Start again to approve and execute.";
+          $("aiStart").textContent = "Approve and run scenarios";
+        } catch { note.textContent = "The preview could not be loaded."; }
+        finally { $("aiStart").disabled = false; }
+        return false;
+      }
+      body.qa_contract = reviewedObjective.plan.contract;
+      body.objective_approval = reviewedObjective.plan.approval;
+      body.llm_provider = "none";
+      reviewedObjective = undefined;
+    }
     const p = (providers || []).find((x) => x.id === chosen);
     savePrefs({ providerChoiceVersion: 2, provider: chosen, model: body.llm_model || "", pages: body.max_pages,
                 crawlPrefsVersion: CRAWL_PREFS_VERSION, watch: body.show_browser,

@@ -332,6 +332,8 @@ class RunRequest(BaseModel):
     exclude_paths: str | None = None  # comma-separated
     requirements: str | None = None   # business workflows / expected results / roles, in plain words
     my_tests: str | None = None       # your own tests in plain English, one per line (None = keep the saved ones)
+    objective_approval: str = ""
+    objective_text: str = ""
     objective_focus: bool = False     # with your own tests: explore only the pages they name (and what those lead to)
     qa_contract: dict | None = None  # explicit expected behavior; secret references only
     contract_only: bool = False      # run only the approved contract flows; no built-in site suite
@@ -3553,6 +3555,54 @@ def _validate(req: RunRequest, source: str) -> None:
     _require_registered_target(req, url)
 
 
+import hmac
+import secrets as objective_secrets
+
+_objective_key = objective_secrets.token_bytes(32)
+
+
+def _approval(source, text, contract):
+    payload = json.dumps([source, text, contract], sort_keys=True).encode()
+    return hmac.digest(_objective_key, payload, "sha256").hex()
+
+
+@app.post("/api/web-objectives")
+def preview_objectives(req: RunRequest, authorization: str | None = Header(default=None),
+                       x_qa_token: str | None = Header(default=None, alias="X-QA-Token")):
+    caller = _signed_in_reader(authorization, x_qa_token, "run.write")
+    if isinstance(caller, JSONResponse):
+        return caller
+    from backend.web_objectives import compile_objectives, observe
+    from backend.config import settings
+    req.website_only = True
+    _validate(req, req.source)
+    if req.auth_mode != "public" or req.environment == "production" or not req.objective_text.strip():
+        raise HTTPException(400, "Choose public access and an authorized test or staging page.")
+    model = req.llm_model if req.llm_provider == "ollama" else ""
+    if model:
+        _privacy_provider("ollama", req.privacy_mode)
+
+    def suggest(target, candidates):
+        labels = [c["name"] for c in candidates]
+        response = local_ai_request("POST", settings.ollama_url.rstrip("/") + "/api/generate",
+            json={"model": model, "stream": False, "format": "json",
+                  "prompt": "Choose the zero-based index of the matching control or -1. Return JSON with index. "
+                            + json.dumps([target, labels])}, timeout=15)
+        index = json.loads(response.json()["response"])["index"]
+        if type(index) is not int or not 0 <= index < len(labels):
+            raise ValueError("Unresolved control. Specify its exact label.")
+        return candidates[index]
+
+    try:
+        plan = compile_objectives(req.source, req.objective_text, observe(req.source), suggest if model else None)
+    except (ValueError, ArithmeticError) as error:
+        raise HTTPException(400, str(error)[:300]) from None
+    except Exception:
+        raise HTTPException(400, "Observation or local model unavailable. Check the approved page and model.") from None
+    plan["approval"] = _approval(req.source, req.objective_text, plan["contract"])
+    return plan
+
+
 @app.post("/api/runs")
 def start_run(
     req: RunRequest,
@@ -3591,6 +3641,12 @@ def _launch_run(req: RunRequest, caller: str | None):
     source = unwrap_link(req.source.strip().strip('"'))  # Bing / Google result link -> the real website
     if not source:
         raise HTTPException(400, "Enter a website URL, GitHub link or project folder.")
+    if req.objective_text and not (req.qa_contract or {}).get("generated_web"):
+        raise HTTPException(400, "Generate and review your objectives before execution.")
+    if (req.qa_contract or {}).get("generated_web"):
+        if (req.auth_mode != "public" or not req.objective_text
+                or not hmac.compare_digest(req.objective_approval, _approval(source, req.objective_text, req.qa_contract))):
+            raise HTTPException(400, "Review the generated scenarios for this exact URL before starting.")
     strict_ids = (req.qa_contract or {}).get("approved_web_ids")
     if strict_ids is not None:
         req.website_only = True

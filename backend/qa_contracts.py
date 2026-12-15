@@ -168,6 +168,7 @@ class Step(Model):
         # Android Chrome: open a page of the approved website, and check (then close) a browser message (alert)
         "open",
         "assert_alert",
+        "check", "uncheck", "assert_value", "assert_valid", "assert_url", "assert_number", "assert_count",
     ]
     locator: Locator | None = None
     target: Locator | None = None
@@ -355,6 +356,7 @@ def origin(url):
 
 
 class Contract(Model):
+    generated_web: bool = False
     approved_web_ids: list[str] | None = Field(default=None, min_length=1, max_length=100)
     version: Literal[1] = 1
     test_environment: bool = False
@@ -371,12 +373,25 @@ class Contract(Model):
 
     @model_validator(mode="after")
     def references(self):
+        if self.generated_web and not self.approved_web_ids:
+            raise ValueError("Generated scenarios require approval")
         if self.approved_web_ids is not None:
             if (self.approved_web_ids != [flow.id for flow in self.flows] or not self.test_environment
                     or self.rules or self.checks or self.android_package or self.test_mode or self.allowed_origins):
                 raise ValueError("Strict web flows must match the approved IDs and test environment")
             for flow in self.flows:
                 steps = flow.steps
+                if self.generated_web:
+                    allowed = {"tap", "fill", "select", "check", "uncheck", "assert_text", "assert_url",
+                               "assert_visible", "assert_enabled", "assert_value", "assert_number",
+                               "assert_count", "assert_checked", "assert_valid"}
+                    if (not flow.approved or flow.authentication or flow.setup_flow or flow.backend_checks
+                            or not steps[-1].action.startswith("assert_")
+                            or any(s.action not in allowed or s.purpose != "navigation" or s.secret_ref
+                                   or s.sensitive or not s.locator or s.locator.strategy != "css"
+                                   or (s.action.startswith("assert_") and s.value is None) for s in steps)):
+                        raise ValueError("Review the permitted steps and specify a final assertion")
+                    continue
                 if (not flow.approved or flow.authentication or flow.setup_flow or flow.backend_checks
                         or len(steps) < 3 or steps[-2].action != "tap" or steps[-1].action != "assert_text"
                         or any(s.action != "assert_text" for s in steps[:-2])
@@ -386,6 +401,10 @@ class Contract(Model):
                                    for s in steps[:-2])):
                     raise ValueError("Supply approved text preconditions, a navigation tap and a changed text outcome")
 
+        if not self.generated_web and any(
+                s.action in {"check", "uncheck", "assert_value", "assert_valid", "assert_url", "assert_number", "assert_count"}
+                for f in self.flows for s in f.steps):
+            raise ValueError("Operation requires a reviewed web objective")
         if self.test_mode and not self.test_environment:
             raise ValueError("Test-mode flows belong to an approved test environment")
         origins = {origin(url) for url in self.allowed_origins}
