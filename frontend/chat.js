@@ -1442,6 +1442,10 @@
           if (!response.ok) { note.textContent = plan.detail; return false; }
           reviewedObjective = {key, plan};
           review.textContent = plan.review.map(item => item.steps.join("\n")).join("\n\n");
+          if (plan.model) {
+            review.textContent += "\n\nObserved pages: " + plan.model.pages.join(" → ") +
+              "\nDistinct observed states: " + Object.keys(plan.model.states).length;
+          }
           review.hidden = false;
           note.textContent = "Review every action and expected value. Select Start again to approve and execute.";
           $("aiStart").textContent = "Approve and run scenarios";

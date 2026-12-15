@@ -6,20 +6,63 @@ from urllib.parse import urlsplit
 
 from .qa_contracts import evaluate, parse_contract, protected
 from .safety import Scope, guard_context
-from .swarm import open_guarded
 
 
-def observe(url):
+def public_context(browser, url):
+    from .qa_contracts import origin
+    from .swarm import is_payment_url
+
+    context = browser.new_context(service_workers="block")
+    guard_context(context, Scope(url, []), [])
+
+    def gate(route):
+        r = route.request
+        if r.method not in ("GET", "HEAD", "OPTIONS") or (r.is_navigation_request() and
+                (not r.url.startswith(("http:", "https:")) or origin(r.url) != origin(url) or is_payment_url(r.url))):
+            route.abort()
+        else:
+            route.fallback()
+
+    context.route("**/*", gate)
+    return context
+
+
+def observe(url, *, model_out=None, scroll=False, link=None):
     from playwright.sync_api import sync_playwright
 
     with sync_playwright() as pw:
         browser = pw.chromium.launch()
         try:
-            context = browser.new_context(service_workers="block")
-            guard_context(context, Scope(url, []), [])
+            context = public_context(browser, url)
             page = context.new_page()
-            response, blocked = open_guarded(page, url, timeout=15000)
-            if blocked or not response or not response.ok or page.url.rstrip("/") != url.rstrip("/"):
+            from .web_state import ApplicationModel, ready, explore_scroll
+            model = ApplicationModel(page, url)
+            ready(page, url)
+            model.sample("initial")
+            if link:
+                from .qa_contracts import origin
+                from .swarm import is_payment_url
+                anchor = page.get_by_role("link", name=link, exact=True)
+                anchor.wait_for(state="visible", timeout=12000)
+                ref, address, scripted = anchor.evaluate("e=>[e.getAttribute('href'),e.href,!!e.onclick||!!e.target||e.hasAttribute('download')]")
+                if (scripted or not re.fullmatch(r"/?[\w/.-]+", ref or "") or ".." in ref or
+                        origin(address) != origin(url) or protected(link + " " + address) or is_payment_url(address) or
+                        re.search(r"login|logout|sign[-_ ]?(in|up|out)|account|unsubscribe|cart", address, re.I)):
+                    raise ValueError("Choose a public, read-only destination")
+                selector = f'a[href="{ref}"]'
+                if page.locator(selector).count() != 1:
+                    raise ValueError("Ambiguous destination")
+                ready(page, address)
+                if page.url != address:
+                    raise ValueError("Review the redirected destination separately")
+                model.sample("follow link")
+                model.data["relationships"] = [dict(source="observed", relation="link destination",
+                    selector=selector, path=urlsplit(address).path)]
+            if scroll:
+                explore_scroll(page, model)
+            if model_out is not None:
+                model_out.update(model.data)
+            if not link and page.url.rstrip("/") != url.rstrip("/"):
                 raise ValueError("Use the exact accessible public page URL.")
             return page.evaluate("""() => {
               const controls = [];
@@ -39,6 +82,10 @@ def observe(url):
               return controls;
             }""")
         finally:
+            for active in browser.contexts:
+                for tab in active.pages:
+                    tab.close()
+                active.close()
             browser.close()
 
 
@@ -142,3 +189,140 @@ def parse_clause(clause):
             second = str(evaluate(second, {}).normalize())
         return action, first, second
     raise ValueError("Unresolved instruction. Quote each control and literal, separate steps with then, and specify the expected result.")
+
+
+# Match a named record to its nearest unambiguous read-only link and displayed amount.
+# Resolve selectors structurally, never select an amount by its expected value.
+RECORD = r"""([name, action]) => {
+ const visible=e=>!!e.getClientRects().length && getComputedStyle(e).visibility==='visible';
+ const text=e=>e.innerText?.trim().replace(/\s+/g,' ');
+ function path(el,root) {
+   const parts=[];
+   while(el&&el!==root&&el.parentElement) {
+     const siblings=[...el.parentElement.children].filter(s=>s.localName===el.localName);
+     parts.unshift(el.localName+(siblings.length>1?':nth-of-type('+(siblings.indexOf(el)+1)+')':''));
+     el=el.parentElement;
+   }
+   return parts.join(' > ');
+ }
+ const hits=[];
+ const matches=e=>text(e)===name || (e.localName==='a' && e.title===name && /(?:…|\.\.\.)$/.test(text(e)));
+ for(const label of [...document.querySelectorAll('h1,h2,h3,h4,h5,p,strong,span,a,td')].slice(0,3000)) {
+   if(!visible(label)||!matches(label)||label.querySelector('a')) continue;
+   for(let box=label.parentElement;box && box!==document.body;box=box.parentElement) {
+     const links=action?[...box.querySelectorAll('a[href]')].filter(e=>visible(e)&&(text(e)===action||(action===name&&matches(e)))):[];
+     if(action && links.length!==1) continue;
+     const amounts=[...box.querySelectorAll('h1,h2,h3,h4,h5,p,strong,span,td,b')].filter(e=>
+       visible(e)&&!e.children.length&&/^(?:\p{Sc}|[A-Za-z]{1,3}\.?)\s*\d[\d,.]*$/u.test(text(e)));
+     if(!amounts.length) continue;
+     const nearby=amounts.filter(e=>e.parentElement===label.parentElement);
+     const amount=nearby.length===1?nearby[0]:(amounts.length===1?amounts[0]:null);
+     if(!amount) break;
+     const link=links[0];
+     let root=path(box,document);
+     if(link) {
+       const ref=link.getAttribute('href');
+       if(!/^\/?[\w/.-]+$/.test(ref)||ref.includes("..")||link.origin!==location.origin||link.onclick||link.target||link.hasAttribute('download')) continue;
+       const selector='a[href="'+ref+'"]';
+       if(document.querySelectorAll(selector).length<1) continue;
+       root=box.localName+':has(> '+path(link,box).replace(/a(:nth-of-type\(\d+\))?$/,selector)+')';
+       if(document.querySelectorAll(root).length!==1) continue;
+     }
+     if(link && hits.some(hit=>hit.url===link.href && hit.display===text(amount))) break;
+     hits.push({truncated:text(label)!==name,display:text(amount),name:root+' > '+path(label,box), amount:root+' > '+path(amount,box),
+                link:link?root+' > '+path(link,box):null, url:link?.href});
+     break;
+   }
+ }
+ return hits;
+}"""
+
+
+def discover_objective(url, text, suggest=None):
+    from playwright.sync_api import sync_playwright, TimeoutError
+    from .web_state import ApplicationModel, ready
+    from .qa_contracts import origin
+    from .swarm import is_payment_url
+
+    match = re.fullmatch(r'(?:open|click) "([^"]+)" for "([^"]+)" then verify (?:the )?same name and price\.?', text.strip(), re.I)
+    direct = re.fullmatch(r'open "([^"]+)" then verify (?:the )?same name and price\.?', text.strip(), re.I)
+    if direct:
+        match = (direct[1], direct[1])
+    if not match:
+        model = {}
+        nav = re.fullmatch(r'open "([^"]+)" then ((?:verify|expect) [^\n]+)', text.strip(), re.I)
+        controls = observe(url, model_out=model, link=nav[1] if nav else None)
+        plan = compile_objectives(url, nav[2] if nav else text, controls, suggest)
+        if nav:
+            edge = model["relationships"][0]
+            flow, = plan["contract"]["flows"]
+            if any(not step["action"].startswith("assert_") for step in flow["steps"]):
+                raise ValueError("Only verification may follow a public link")
+            flow["title"] = text.strip()
+            flow["steps"][:0] = [
+                dict(action="tap", locator=dict(strategy="css", value=edge["selector"])),
+                dict(action="assert_url", locator=dict(strategy="css", value="html"), value=edge["path"])]
+            plan["contract"].pop("generated_web")
+            plan["contract"]["advanced_web"] = True
+            plan["contract"] = parse_contract(plan["contract"]).model_dump(exclude_none=True)
+            plan["review"][0]["steps"].insert(0, f'Open "{nav[1]}" and confirm {edge["path"]}')
+        return dict(plan, model=model)
+    action, name = match if direct else match.groups()
+    if (action != name and not re.match(r'^(view|details|show|read|open)\b', action, re.I)) or protected(action):
+        raise ValueError("Only public detail links may be observed")
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        try:
+            context = public_context(browser, url)
+
+            page = context.new_page()
+            model = ApplicationModel(page, url)
+            records = []
+            address = url
+            for label in (action, None):
+                ready(page, address)
+                if label is None and page.url != address:
+                    raise ValueError("Review the redirected destination separately")
+                model.sample("document")
+                for attempt in range(3):
+                    try:
+                        page.get_by_text(name, exact=True).or_(page.get_by_title(name, exact=True)).first.wait_for(state="visible", timeout=8000)
+                        break
+                    except TimeoutError:
+                        if attempt == 2:
+                            raise
+                        page.mouse.wheel(0, 800)
+                        model.sample("scroll")
+                hits = page.evaluate(RECORD, [name, label])
+                if len(hits) != 1:
+                    raise ValueError("Unable to resolve a unique record and displayed price")
+                records.append(hits[0])
+                model.sample("record visible")
+                if label:
+                    address = hits[0]["url"]
+                    if (origin(address) != origin(url) or protected(address) or is_payment_url(address) or address == url
+                            or re.search(r"login|logout|sign[-_ ]?(in|up|out)|account|unsubscribe|cart", address, re.I)):
+                        raise ValueError("Unavailable destination")
+            source, target = records
+            model.data["relationships"] = [dict(source="inferred", relation="record to detail",
+                                                  action=action, fields=["name", "price"])]
+        finally:
+            for active in browser.contexts:
+                for tab in active.pages:
+                    tab.close()
+                active.close()
+            browser.close()
+    steps = [dict(action=op, locator=dict(strategy="css", value=selector), value=value)
+             for op, selector, value in [
+                 ("assert_title" if source["truncated"] else "assert_text", source["name"], name),
+                 ("capture_title" if source["truncated"] else "capture_text", source["name"], "name"),
+                 ("capture_number", source["amount"], "price"), ("tap", source["link"], None),
+                 ("assert_url", "html", urlsplit(address).path), ("assert_same", target["name"], "name"),
+                 ("assert_number", target["amount"], "price")]]
+    flow = dict(id="compare_record", title=text.strip(), approved=True, steps=steps)
+    contract = parse_contract(dict(test_environment=True, advanced_web=True, flows=[flow],
+                                   approved_web_ids=[flow["id"]]))
+    return dict(contract=contract.model_dump(exclude_none=True), model=model.data,
+                review=[dict(id=flow["id"], steps=[f'Confirm "{name}" and capture its name and price',
+                        f'Follow "{action}" to {urlsplit(address).path}',
+                        'Verify the destination, then compare the displayed name and price to the original.'])])

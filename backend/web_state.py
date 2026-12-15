@@ -1,6 +1,7 @@
 """Bounded, public browser observations. Never store field values or request bodies."""
 from hashlib import sha256
 import json
+import re
 import time
 from urllib.parse import urlsplit
 
@@ -76,7 +77,8 @@ class ApplicationModel:
 
     def response(self, response):
         kind = response.request.resource_type
-        if kind in ("document", "xhr", "fetch") and len(self.data["network"]) < 60 and origin(response.url) == self.origin:
+        if (kind in ("document", "xhr", "fetch") and len(self.data["network"]) < 60
+                and response.url.startswith(("https:", "http:")) and origin(response.url) == self.origin):
             self.data["network"].append(dict(kind=kind, status=response.status,
                                              ms=int((time.monotonic()-self.start)*1000)))
 
@@ -101,6 +103,12 @@ class ApplicationModel:
             frames.append(snapshot)
         if not frames:
             return
+        for frame in frames:
+            for control in frame["components"]:
+                if control["kind"] in ("dialog", "menu", "tab", "disclosure", "pagination", "form"):
+                    item = control["kind"] + " interaction unverified"
+                    if item not in self.data["unknown"]:
+                        self.data["unknown"].append(item)
         key = digest([route, frames])
         if route not in self.data["pages"]:
             self.data["pages"].append(route)
@@ -115,8 +123,36 @@ class ApplicationModel:
     def finish(self, flow, record):
         verified = record["outcome"] == "passed" and record["checks"] > 0
         assertions = [item["assertion_id"] for item in record["contract_evidence"] if item["comparison"]=="passed"]
+        self.data["relationships"] = []
+        captures = {}
+        for index, step in enumerate(flow.steps, 1):
+            if step.action.startswith("capture_"):
+                captures[step.value] = index
+            if step.action in ("assert_same", "assert_number"):
+                for name in re.findall(r"[a-z][a-z0-9_]*", step.value):
+                    if name in captures:
+                        ref = f"{flow.id}:{index}"
+                        self.data["relationships"].append(dict(capture=captures[name], assertion=ref,
+                            variable=name, source="verified" if ref in assertions else "inferred"))
         self.data["workflows"].append(dict(id=flow.id, source="verified" if verified else "observed",
             features=[s.action for s in flow.steps], preconditions=[e["assertion_id"] for e in
             record["contract_evidence"] if e["state"]=="precondition"], evidence=assertions))
         if not verified:
             self.data["unknown"].append("Workflow outcome unverified")
+
+
+def explore_scroll(page, model, limit=2):
+    """Observe lazy rendering without interpreting growth as a passing assertion."""
+    from playwright.sync_api import TimeoutError as BrowserTimeout
+    for _ in range(min(3, limit)):
+        before = model.sample("before scroll")
+        height, count = page.evaluate("()=>[document.documentElement.scrollHeight,document.links.length]")
+        page.mouse.wheel(0, height)
+        try:
+            page.wait_for_function("([h,n]) => document.documentElement.scrollHeight > h && document.links.length > n",
+                                   arg=[height, count], timeout=8000)
+        except BrowserTimeout:
+            model.data["unknown"].append("No further scroll growth observed within budget")
+        after = model.sample("scroll")
+        if after == before:
+            break

@@ -35,7 +35,7 @@ def freeze(contract, url, root, cases):
     for case, plan in zip(cases, json.loads(data)):
         case.update(manifest_digest=digest, instruction_id=plan["instruction_id"],
                     required_assertions=plan["assertion_ids"], objective=plan["objective"],
-                    expected_source=plan["expectation_source"], test_data="Inputs in approved steps" if contract.generated_web else "No values entered",
+                    expected_source=plan["expectation_source"], test_data="Inputs in approved steps" if contract.generated_web or contract.advanced_web else "No values entered",
                     preconditions=[step["value"] for step in plan["preconditions"]],
                     steps=[step["action"] for step in plan["preconditions"] + plan["actions"] + [plan["outcome"]]],
                     test_data_ref="Approved contract steps")
@@ -91,7 +91,9 @@ def finish(record, runtime, flow, secrets):
         record["failure_kind"] = "assertion_mismatch"
     for item in runtime.evidence:
         if item["type"] == "assert_same":
-            item["expected"] = item["actual"] = "[redacted]" if item["actual"] is not None else None
+            item["expected"] = "[redacted]"
+            if item["actual"] is not None:
+                item["actual"] = "[redacted]"
             continue
         if item["comparison"] != "passed":
             item["reason"] = record["error"]
@@ -127,7 +129,7 @@ def reconcile(cases, rows):
         row = matches[0]
         evidence = row.get("contract_evidence", [])
         if len(matches) > 1 or (row.get("outcome") == "passed" and (
-                not evidence or row.get("checks", len(evidence)) != len(evidence) or [item.get("assertion_id") for item in evidence] != case["required_assertions"]
+                not evidence or row.get("checks", 0) != len(evidence) or [item.get("assertion_id") for item in evidence] != case.get("required_assertions")
                 or any(item.get("case_id") != case["id"] or item.get("comparison") != "passed"
                        or item.get("actual") is None for item in evidence))):
             row = pending_row(case, "inconclusive", "Missing or ambiguous assertion evidence")

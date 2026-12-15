@@ -156,12 +156,13 @@ class ContractRuntime:
                         self.adapter.validate_control(self._find(step.locator), action)
                         if step.action != "tap":
                             self.adapter.reserve_action()
-                    if step.action in ("capture_number", "capture_text"):
+                    if step.action in ("capture_number", "capture_text", "capture_title"):
                         source = self._find(step.locator)
                         if self.adapter.input_sensitive(source):
                             raise ValueError("Only public display text can supply numeric references")
-                        if step.action == "capture_text":
-                            texts[step.value] = " ".join(self.adapter.text(source).split())
+                        if step.action in ("capture_text", "capture_title"):
+                            raw = source.get_attribute("title") if step.action == "capture_title" else self.adapter.text(source)
+                            texts[step.value] = " ".join((raw or "").split())
                             if not texts[step.value]:
                                 raise ValueError("Empty reference text")
                         else:

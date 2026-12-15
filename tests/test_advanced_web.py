@@ -70,3 +70,38 @@ def test_unrelated_item_fails(tmp_path):
                     actual="unrelated", type="assert_items", timestamp_ns=1, state="postcondition",
                     comparison="mismatch")
     assert classify({"outcome": "failed", "contract_evidence": [evidence]}, flow) == "failed"
+
+
+def test_observation_is_not_verification(tmp_path):
+    from backend.approved_web import reconcile, pending_row
+    from backend.agents.reporter import decide_verdict, fill_case_results
+    case = dict(id="contract_empty", contract_id="empty", tests=["test_contract_empty"],
+                files=["qa_contracts.json"], page="contract", manifest_digest="m", required_assertions=["empty:1"])
+    row = pending_row(case, "passed", "")
+    assert reconcile([case], [row])[0]["outcome"] == "inconclusive"
+    fill_case_results([case], [row], [], tmp_path)
+    assert not case["business_verified"]
+    assert decide_verdict(dict(test_cases=[case], results=[row],
+                               app_map=[dict(url="https://example.org/", status=200)]))[0] == "Insufficient Evidence"
+
+
+def test_typed_capture_scope():
+    import pytest
+    from backend.qa_contracts import parse_contract
+    for op, assertion in (("capture_number", "assert_same"), ("capture_text", "assert_number")):
+        flow = dict(id="typed", title="Reject incorrect type", approved=True,
+                    steps=[step(op, "p", "ref"), step(assertion, "h1", "ref")])
+        with pytest.raises(ValueError):
+            parse_contract(dict(advanced_web=True, test_environment=True, approved_web_ids=["typed"], flows=[flow]))
+
+
+def test_same_route_state_evidence(tmp_path):
+    import json
+    site = TravelSite().start()
+    try:
+        run(tmp_path, site.url, [step("check", "#oneway"), step("assert_enabled", "#return", "false")])
+        data = json.loads((tmp_path / "model-contract_workflow.json").read_text())
+        assert len(data["pages"]) == 1 and len(data["states"]) >= 2
+        assert data["transitions"] and data["workflows"][0]["source"] == "verified"
+    finally:
+        site.stop()

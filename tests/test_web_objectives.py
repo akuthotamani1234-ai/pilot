@@ -26,3 +26,13 @@ def test_selection(tmp_path):
         plan = compile_objectives(url, 'Select "Local delivery" from "Delivery method" then verify "Delivery method" has value "Local delivery"', observe(url))
         row, = run_contracts(tmp_path, url, plan["contract"])["results"]
         assert row["outcome"] == "passed", row
+
+
+def test_public_detail_discovery(tmp_path):
+    from backend.web_objectives import discover_objective
+    with ContractFixture(tmp_path / "db", demo_links=True) as site:
+        url = site.url + "/catalog"
+        plan = discover_objective(url, 'Open "Delivery options" then verify "Delivery method" is enabled')
+        assert plan["model"]["pages"] == ["/catalog", "/delivery"]
+        row, = run_contracts(tmp_path, url, plan["contract"])["results"]
+        assert row["outcome"] == "passed" and row["checks"] == 2

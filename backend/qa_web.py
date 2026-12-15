@@ -116,9 +116,11 @@ class BrowserContractAdapter:
             return str(element is not None).lower()
         if element is None:
             return None
-        if step.action == "assert_same":
+        if step.action in ("assert_same", "assert_title"):
             if self.input_sensitive(element):
                 raise ValueError("Cannot compare input contents")
+            if step.action == "assert_title":
+                return element.get_attribute("title")
             return " ".join(self.text(element).split())
         if step.action == "assert_number":
             return format(displayed_number(self.text(element)).normalize(), "f")
@@ -346,7 +348,7 @@ def run_contracts(run_dir, url, contract_value, headless=True, completed=None, s
                             from .web_state import ApplicationModel, ready
                             runtime.adapter.model = ApplicationModel(page, url)
                             first = flows[case["contract_id"]].steps[0]
-                            target = first.locator.value if first.action in ("assert_text", "fill", "tap", "capture_text", "capture_number") else None
+                            target = first.locator.value if first.action in ("assert_text", "assert_title", "fill", "tap", "capture_text", "capture_number") else None
                             ready(page, url, target)
                             blocked = False
                             runtime.adapter.guard()
@@ -387,6 +389,8 @@ def run_contracts(run_dir, url, contract_value, headless=True, completed=None, s
                             live_steps=runtime.steps,
                             authentication_verified=runtime.authentication_verified,
                         )
+                        if getattr(runtime.adapter, "model", None):
+                            page.close()
                         context.close()
                         if contract.approved_web_ids:
                             approved_web.finish(record, runtime, flows[case["contract_id"]], secrets + secret_values())

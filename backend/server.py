@@ -3574,7 +3574,7 @@ def preview_objectives(req: RunRequest, authorization: str | None = Header(defau
     caller = _signed_in_reader(authorization, x_qa_token, "run.write")
     if isinstance(caller, JSONResponse):
         return caller
-    from backend.web_objectives import compile_objectives, observe
+    from backend.web_objectives import discover_objective
     from backend.config import settings
     req.website_only = True
     _validate(req, req.source)
@@ -3596,7 +3596,7 @@ def preview_objectives(req: RunRequest, authorization: str | None = Header(defau
         return candidates[index]
 
     try:
-        plan = compile_objectives(req.source, req.objective_text, observe(req.source), suggest if model else None)
+        plan = discover_objective(req.source, req.objective_text, suggest if model else None)
     except (ValueError, ArithmeticError) as error:
         raise HTTPException(400, str(error)[:300]) from None
     except Exception:
@@ -3643,9 +3643,9 @@ def _launch_run(req: RunRequest, caller: str | None):
     source = unwrap_link(req.source.strip().strip('"'))  # Bing / Google result link -> the real website
     if not source:
         raise HTTPException(400, "Enter a website URL, GitHub link or project folder.")
-    if req.objective_text and not (req.qa_contract or {}).get("generated_web"):
+    if req.objective_text and not any((req.qa_contract or {}).get(k) for k in ("generated_web", "advanced_web")):
         raise HTTPException(400, "Generate and review your objectives before execution.")
-    if (req.qa_contract or {}).get("generated_web"):
+    if req.objective_text or (req.qa_contract or {}).get("generated_web"):
         if (req.auth_mode != "public" or not req.objective_text
                 or not hmac.compare_digest(req.objective_approval, _approval(source, req.objective_text, req.qa_contract))):
             raise HTTPException(400, "Review the generated scenarios for this exact URL before starting.")
