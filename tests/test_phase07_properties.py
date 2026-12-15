@@ -41,3 +41,17 @@ def test_native_state_includes_control_changes():
         return stable_fingerprint(dict(elements=[dict(resource_id="control", **fields)]))
     for field in ("checked", "selected", "enabled", "expanded"):
         assert key(**{field: True}) != key(**{field: False})
+
+
+def test_linked_filters_require_positive_negative_and_restoration_checks():
+    candidates = dict(choices=[], radios=[], filters=[dict(id="matches", term="Alpha", isList=True)],
+                      memberships=[dict(field="#choice", body="#matches", attribute="data-brand", value="a")])
+    flows = relationship_flows(candidates, {})
+    assert len(flows) == 2
+    parse_contract(dict(advanced_web=True, test_environment=True, flows=flows, approved_web_ids=[f["id"] for f in flows]))
+    for flow in flows:
+        steps = flow["steps"]
+        excluded = next(i for i, s in enumerate(steps) if s["action"] == "assert_count")
+        assert steps[excluded]["value"] == "0" and ":not(" in steps[excluded]["locator"]["value"]
+        assert steps[excluded + 1]["action"] == "assert_visible"
+        assert steps[-1]["action"] == "assert_same"

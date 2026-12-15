@@ -349,7 +349,7 @@ AUTO = "Discover public functional properties"
 CANDIDATES = r"""() => {
  const visible=e=>e.getClientRects().length && getComputedStyle(e).visibility==='visible';
  const list=q=>[...document.querySelectorAll(q)].slice(0,500).filter(visible);
- const fields=[], records=[], filters=[], choices=[], radios=[], sorts=[], facets=[], pages=[], lines=[];
+ const fields=[], records=[], filters=[], choices=[], radios=[], sorts=[], facets=[], pages=[], lines=[], memberships=[];
  const safeId=s=>/^[a-zA-Z][\w-]{0,60}$/.test(s);
  const safe=e=>!e.disabled && !e.matches(':disabled') && !e.closest('[contenteditable],[role=dialog]') &&
    !/pay|account|address|password|token|secret|consent|terms|cart|order|delete|login|subscribe|save|agree|permission|register|submit|remove|billing|shipping/i.test(
@@ -423,16 +423,29 @@ CANDIDATES = r"""() => {
       !/^\p{Sc}\s*\d+(\.\d{1,2})?$/u.test(total)||price[0]!==total[0]) continue;
    lines.push(indexes.map(i=>'#'+t.id+' tbody tr:first-child td:nth-child('+(i+1)+')'));
  }
+ for(const e of list('input[type=checkbox][aria-controls][id]')){
+   const id=e.getAttribute('aria-controls'), target=document.getElementById(id);
+   if(!safeId(id)||!safeId(e.id)||!safe(e)||e.checked||e.form||e.closest('form')||e.onclick||e.onchange||
+      !target?.matches('ul,ol')||!visible(target)||!/^\w[\w-]{0,40}$/.test(e.value)||
+      !/^(brand|category)$/i.test(e.name)||document.querySelectorAll('#'+id).length!==1||
+      document.querySelectorAll('#'+e.id).length!==1||!/^filter\b/i.test(e.ariaLabel||'')) continue;
+   const attribute='data-'+e.name.toLowerCase();
+   const values=[...target.children].filter(visible).map(row=>row.matches('li')?row.getAttribute(attribute):null);
+   if(values.every(Boolean)&&values.includes(e.value)&&values.some(x=>x!==e.value))
+     memberships.push({field:'#'+e.id,body:'#'+id,attribute,value:e.value});
+ }
  for(const e of list('input[type=search][aria-controls]')) {
    const id=e.getAttribute('aria-controls'), t=document.getElementById(id);
-   if(!safe(e)||e.form||e.readOnly||!safeId(id)||!t?.matches('table')||!visible(t)||
+   if(!safe(e)||e.form||e.readOnly||!safeId(id)||!t?.matches('table,ul,ol')||!visible(t)||
       document.querySelectorAll('input[type=search][aria-controls="'+id+'"]').length!==1) continue;
-   const rows=[...t.querySelectorAll('tbody tr')].filter(visible);
+   const isList=t.matches('ul,ol');
+   if(isList && !/\b(filter|contains)\b/i.test(e.ariaLabel||e.placeholder||'')) continue;
+   const rows=[...t.querySelectorAll(isList?':scope > li':'tbody tr')].filter(visible);
    if(rows.length<2||rows.length>100) continue;
-   const cells=[...rows[0].cells].reverse();
+   const cells=isList?[rows[0]]:[...rows[0].cells].reverse();
    const term=cells.map(c=>c.innerText.trim()).find(v=>/^[A-Za-z]{4,24}$/.test(v) &&
         rows.some(r=>!r.innerText.toLowerCase().includes(v.toLowerCase())));
-   if(term) filters.push({id,term});
+   if(term) filters.push({id,term,isList});
  }
  for(const e of list('select[id],input[type=radio][id]')) {
    if(!safeId(e.id)||!safe(e)||document.querySelectorAll('#'+e.id).length!==1) continue;
@@ -485,7 +498,7 @@ CANDIDATES = r"""() => {
      break;
    }
  }
- return {fields:fields.slice(0,25),records:records.slice(0,12),filters,choices,radios,sorts,facets,pages,lines};
+ return {fields:fields.slice(0,25),records:records.slice(0,12),filters,choices,radios,sorts,facets,pages,lines,memberships};
 }"""
 
 
@@ -681,6 +694,18 @@ def relationship_flows(candidates, model, *, prior=None):
         flows.append(dict(id="relation_" + key, basis=basis, title=title, steps=steps, approved=True))
 
     if prior is None:
+        for link in candidates.get("memberships", []):
+            field, body = link["field"], link["body"]
+            rows = body + " > li:visible"
+            match = f'[{link["attribute"]}="{link["value"]}"]'
+            positive = f":nth-match({rows}{match}, 1)"
+            other = rows + f":not({match})"
+            emit("Approved filter and restoration property", "Filter linked items by declared metadata and restore the list", [
+                step("assert_checked", field, "false"), step("assert_visible", positive, "true"),
+                step("assert_visible", f":nth-match({other}, 1)", "true"), step("capture_text", body, "original"),
+                step("check", field), step("assert_checked", field, "true"), step("assert_count", other, "0"),
+                step("assert_visible", positive, "true"), step("uncheck", field),
+                step("assert_checked", field, "false"), step("assert_same", body, "original")])
         for nav in candidates.get("pages", []):
             root, n = nav["root"], nav["n"]
             current = root + " [aria-current=page]"
@@ -715,18 +740,20 @@ def relationship_flows(candidates, model, *, prior=None):
                 step("check", right), step("assert_checked", left, "true"), step("assert_checked", right, "true"),
                 step("uncheck", left), step("assert_checked", right, "true"),
                 step("uncheck", right), step("assert_checked", left, "false"), step("assert_checked", right, "false")])
-            model.setdefault("unknown", []).append("Filter membership requires independently attributable result metadata")
+            gap = "Filter membership requires independently attributable result metadata"
+            if gap not in model.setdefault("unknown", []):
+                model["unknown"].append(gap)
 
     for table in candidates["filters"][:1]:
         term = table["term"]
         field = f'input[type=search][aria-controls="{table["id"]}"]'
-        body = "#" + table["id"] + " tbody"
-        rows = body + " tr:visible"
+        body = "#" + table["id"] + ("" if table.get("isList") else " tbody")
+        rows = body + (" > li:visible" if table.get("isList") else " tr:visible")
         matching = rows + f':has-text("{term}")'
         other = rows + f':not(:has-text("{term}"))'
         # At least one witness must survive, and a known nonmatch must disappear.
         emit("Approved filter and restoration property",
-             f'Filter the linked table by "{term}", exclude unrelated rows, then restore the original view', [
+             f'Filter the linked collection by "{term}", exclude unrelated rows, then restore the original view', [
                  step("assert_value", field, ""),
                  step("assert_visible", f":nth-match({matching}, 1)", "true"),
                  step("assert_visible", f":nth-match({other}, 1)", "true"),
