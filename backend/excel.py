@@ -173,8 +173,9 @@ def case_result(case: dict, results: list[dict] | None) -> tuple[str, str]:
     if case.get("manifest_digest"):
         if len(hits) != 1:
             return "Inconclusive", "Ambiguous execution evidence"
-        row = hits[0]
-        if row["outcome"] in ("blocked", "not_run", "error"):
+        from .approved_web import reconcile
+        row = reconcile([case], hits)[0] if case.get("required_assertions") else hits[0]
+        if row["outcome"] in ("blocked", "not_run", "error", "inconclusive"):
             return ("Inconclusive" if row["outcome"] == "error" else _outcome(row)), row.get("error", "")
     outs = [_outcome(r) for r in hits]
     bad = [r for r in hits if _outcome(r) in ("Failed", "Flaky")]

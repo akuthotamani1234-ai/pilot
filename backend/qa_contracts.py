@@ -168,7 +168,7 @@ class Step(Model):
         # Android Chrome: open a page of the approved website, and check (then close) a browser message (alert)
         "open",
         "assert_alert",
-        "capture_number", "assert_items", "check", "uncheck", "assert_value", "assert_valid", "assert_url", "assert_number", "assert_count",
+        "capture_text", "assert_same", "capture_number", "assert_items", "check", "uncheck", "assert_value", "assert_valid", "assert_url", "assert_number", "assert_count",
     ]
     locator: Locator | None = None
     target: Locator | None = None
@@ -399,13 +399,18 @@ class Contract(Model):
                                "assert_visible", "assert_enabled", "assert_value", "assert_number",
                                "assert_count", "assert_checked", "assert_valid"}
                     if self.advanced_web:
-                        allowed.update({"capture_number", "assert_items"})
-                    variables = {}
+                        allowed.update({"capture_text", "assert_same", "capture_number", "assert_items"})
+                    variables, texts = {}, set()
                     for step in steps:
-                        if step.action == "capture_number":
-                            if not re.fullmatch(r"[a-z][a-z0-9_]{0,30}", step.value or "") or step.value in variables:
+                        if step.action in ("capture_number", "capture_text"):
+                            if not re.fullmatch(r"[a-z][a-z0-9_]{0,30}", step.value or "") or step.value in variables or step.value in texts:
                                 raise ValueError("Choose a unique numeric reference name")
-                            variables[step.value] = Decimal(1)
+                            if step.action == "capture_text":
+                                texts.add(step.value)
+                            else:
+                                variables[step.value] = Decimal(1)
+                        elif step.action == "assert_same" and step.value not in texts:
+                            raise ValueError("Reference a previous display text capture")
                         elif step.action == "assert_number":
                             evaluate(step.value or "", variables, validate_only=True)
                         elif step.action == "assert_count" and not re.fullmatch(r"[0-9]{1,6}", step.value or ""):
@@ -433,7 +438,7 @@ class Contract(Model):
                     raise ValueError("Supply approved exact text preconditions, a navigation tap and a changed text outcome")
 
         if not (self.generated_web or self.advanced_web) and any(
-                s.action in {"capture_number", "assert_items", "check", "uncheck", "assert_value", "assert_valid", "assert_url", "assert_number", "assert_count"}
+                s.action in {"capture_text", "assert_same", "capture_number", "assert_items", "check", "uncheck", "assert_value", "assert_valid", "assert_url", "assert_number", "assert_count"}
                 for f in self.flows for s in f.steps):
             raise ValueError("Operation requires a reviewed web objective")
         if self.test_mode and not self.test_environment:

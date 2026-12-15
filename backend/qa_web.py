@@ -80,6 +80,13 @@ class BrowserContractAdapter:
         if action == "tap" and element.evaluate("e => !!e.form || !!e.closest('form')"):
             raise ValueError("Generated form submissions are unavailable")
 
+    def observe_state(self, assertion):
+        try:
+            self.guard()
+            self.model.sample(assertion, assertion)
+        except Exception:
+            self.model.data["unknown"].append("State unavailable at " + assertion)
+
     def observe_property(self, step):
         from .qa_contracts import displayed_number
         if step.action == "assert_url":
@@ -109,6 +116,10 @@ class BrowserContractAdapter:
             return str(element is not None).lower()
         if element is None:
             return None
+        if step.action == "assert_same":
+            if self.input_sensitive(element):
+                raise ValueError("Cannot compare input contents")
+            return " ".join(self.text(element).split())
         if step.action == "assert_number":
             return format(displayed_number(self.text(element)).normalize(), "f")
         if step.action == "assert_value":
@@ -331,14 +342,18 @@ def run_contracts(run_dir, url, contract_value, headless=True, completed=None, s
                         if flows[case["contract_id"]].frame:
                             runtime.adapter.surface = page.frame_locator(flows[case["contract_id"]].frame)
                     try:
-                        if contract.strict_web or contract.advanced_web:
+                        if contract.advanced_web or contract.generated_web:
+                            from .web_state import ApplicationModel, ready
+                            runtime.adapter.model = ApplicationModel(page, url)
+                            first = flows[case["contract_id"]].steps[0]
+                            target = first.locator.value if first.action in ("assert_text", "fill", "tap", "capture_text", "capture_number") else None
+                            ready(page, url, target)
+                            blocked = False
+                            runtime.adapter.guard()
+                            runtime.adapter.model.sample("initial")
+                        elif contract.strict_web:
                             from .payment_nav import open_falling_back
-                            _response, blocked = open_falling_back(
-                                page, url, timeout=20000, wait_until="commit" if contract.advanced_web else "domcontentloaded")
-                            if contract.advanced_web:
-                                if not _response or not _response.ok:
-                                    raise ValueError("The approved page did not return a successful response")
-                                page.locator("body").wait_for(state="visible", timeout=15000)
+                            _response, blocked = open_falling_back(page, url, timeout=20000)
                             runtime.adapter.guard()
                         else:
                             from .swarm import open_guarded
@@ -375,6 +390,10 @@ def run_contracts(run_dir, url, contract_value, headless=True, completed=None, s
                         context.close()
                         if contract.approved_web_ids:
                             approved_web.finish(record, runtime, flows[case["contract_id"]], secrets + secret_values())
+                            model = getattr(runtime.adapter, "model", None)
+                            if model:
+                                model.finish(flows[case["contract_id"]], record)
+                                _write_contract_text(run_dir, "model-" + case["id"] + ".json", json.dumps(model.data, indent=2))
                             if contract.strict_web and ("assertions_started_ns" not in record or (
                                     not marker.exists() and (Path(run_dir) / "STOP").exists())):
                                 record["outcome"] = "not_run"

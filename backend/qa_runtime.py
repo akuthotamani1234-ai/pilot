@@ -85,6 +85,7 @@ class ContractRuntime:
             raise ValueError("This flow and its test environment must be approved")
         if flow.setup_flow:
             self._flow(flow.setup_flow)
+        texts = {}
         for index, step in enumerate(flow.steps, 1):
             with self.timeline.action(step.model_dump(), index, flow.id):
                 self._budget()
@@ -155,12 +156,17 @@ class ContractRuntime:
                         self.adapter.validate_control(self._find(step.locator), action)
                         if step.action != "tap":
                             self.adapter.reserve_action()
-                    if step.action == "capture_number":
+                    if step.action in ("capture_number", "capture_text"):
                         source = self._find(step.locator)
                         if self.adapter.input_sensitive(source):
                             raise ValueError("Only public display text can supply numeric references")
-                        self.adapter.numbers[step.value] = displayed_number(self.adapter.text(source))
-                        self.steps.append({"text": f"{flow.id}: step {index} capture_number", "ok": True})
+                        if step.action == "capture_text":
+                            texts[step.value] = " ".join(self.adapter.text(source).split())
+                            if not texts[step.value]:
+                                raise ValueError("Empty reference text")
+                        else:
+                            self.adapter.numbers[step.value] = displayed_number(self.adapter.text(source))
+                        self.steps.append({"text": f"{flow.id}: step {index} {step.action}", "ok": True})
                         continue
                     if self.contract.approved_web_ids and step.action.startswith("assert_"):
                         self.assertion = {
@@ -175,6 +181,8 @@ class ContractRuntime:
                         if step.action == "assert_number":
                             number = evaluate(step.value, self.adapter.numbers)
                             self.assertion.update(expected=format(number.normalize(), "f"), expression=step.value)
+                        if step.action == "assert_same":
+                            self.assertion.update(expected=texts[step.value], expression=step.value)
                         self.evidence.append(self.assertion)
                     if (self.contract.generated_web or self.contract.advanced_web) and step.action.startswith("assert_") and step.action != "assert_text":
                         deadline = min(self.deadline, time.monotonic() + 8)
@@ -184,6 +192,8 @@ class ContractRuntime:
                             self.assertion.update(actual=actual, timestamp_ns=time.time_ns())
                             if actual == self.assertion["expected"]:
                                 self.assertion["comparison"] = "passed"
+                                if getattr(self.adapter, "model", None):
+                                    self.adapter.observe_state(self.assertion["assertion_id"])
                                 self.assertion = None
                                 self.checks += 1
                                 break
@@ -295,6 +305,8 @@ class ContractRuntime:
                             element = self._find(step.locator, optional=True)
                         if self.assertion is not None:
                             self.assertion["comparison"] = "passed"
+                            if getattr(self.adapter, "model", None):
+                                self.adapter.observe_state(self.assertion["assertion_id"])
                             self.assertion = None
                         self.checks += 1
                     elif step.action == "select":

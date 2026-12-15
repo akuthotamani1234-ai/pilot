@@ -125,6 +125,18 @@ def _quality_gates(state: QAState) -> list[dict]:
             "This is not a claim that every possible URL, control, feature or business workflow was reached.",
             mandatory=False))
 
+    approved = [c for c in state.get("test_cases", []) if c.get("manifest_digest")]
+    if approved:
+        from ..approved_web import reconcile
+        rows = reconcile(approved, results)
+        if any(r["outcome"] not in ("passed", "failed") for r in rows):
+            gates.append(_gate("approved_evidence", "Approved assertions completed", "missing",
+                               "One or more approved workflows lack conclusive assertion evidence."))
+        if not any(r.get("checks") or any(e.get("comparison") == "mismatch" for e in
+                   r.get("contract_evidence", [])) for r in rows):
+            gates.append(_gate("tests_ran", "Tests were executed", "missing", "No approved assertions completed."))
+            return gates
+
     # execution evidence
     answered = [r for r in results if r["outcome"] in ("passed", "failed", "error", "inconclusive")]
     if not answered:

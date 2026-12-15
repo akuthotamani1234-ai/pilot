@@ -68,7 +68,7 @@ def classify(record, flow):
             return "blocked" if item["state"] == "precondition" else "failed"
         if item.get("comparison") != "passed" or " ".join(actual.split()) != " ".join(item["expected"].split()):
             return "inconclusive"
-    if len(evidence) != len(assertions) or record["outcome"] != "passed":
+    if not assertions or len(evidence) != len(assertions) or record["outcome"] != "passed":
         return "inconclusive"
     return "passed"
 
@@ -79,7 +79,20 @@ def finish(record, runtime, flow, secrets):
         record["error"] = "Required assertion evidence was incomplete or automation failed."
     elif record["outcome"] != "passed":
         record["error"] = "Observed text differs from the approved value."
+    if record["outcome"] == "inconclusive":
+        error = record.get("exception_type")
+        if error == "AccessRestricted":
+            record.update(outcome="blocked", failure_kind="access_restriction", error="Access restricted")
+        elif error in ("TimeoutError", "ConnectionError") or "assertions_started_ns" not in record:
+            record.update(failure_kind="environment", error="Document or target readiness unavailable")
+        else:
+            record["failure_kind"] = "automation"
+    elif record["outcome"] == "failed":
+        record["failure_kind"] = "assertion_mismatch"
     for item in runtime.evidence:
+        if item["type"] == "assert_same":
+            item["expected"] = item["actual"] = "[redacted]" if item["actual"] is not None else None
+            continue
         if item["comparison"] != "passed":
             item["reason"] = record["error"]
         if item["actual"] is not None:
@@ -114,7 +127,7 @@ def reconcile(cases, rows):
         row = matches[0]
         evidence = row.get("contract_evidence", [])
         if len(matches) > 1 or (row.get("outcome") == "passed" and (
-                [item.get("assertion_id") for item in evidence] != case["required_assertions"]
+                not evidence or row.get("checks", len(evidence)) != len(evidence) or [item.get("assertion_id") for item in evidence] != case["required_assertions"]
                 or any(item.get("case_id") != case["id"] or item.get("comparison") != "passed"
                        or item.get("actual") is None for item in evidence))):
             row = pending_row(case, "inconclusive", "Missing or ambiguous assertion evidence")
