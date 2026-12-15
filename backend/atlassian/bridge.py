@@ -1196,3 +1196,37 @@ def accountability(db, tenant: str) -> dict:
         "note": "Requirement coverage counts criteria with a PASSED test; a case that was not run, not automated or "
                 "blocked never counts as covered."}
     return {"summary": summary, "requirements": rows}
+
+
+def preview_web_contract(db, tenant: str, case_id: str, url: str, controls: list[dict]) -> dict:
+    """Compile explicit reviewed steps against observed controls. No dispatch or coverage credit."""
+    from ..web_objectives import compile_objectives, normalize, parse_clause
+
+    refresh(db, tenant)
+    case = get_case(db, tenant, case_id)
+    if not case or case["status"] not in ("approved", "ready") or not case["criterion_ids"]:
+        raise ValueError("A current approved case with source criteria is required")
+    analysis = store.get_analysis(db, tenant, case["requirement_id"])
+    if not analysis or an.stale(db, tenant, analysis):
+        raise ValueError("Refresh the source analysis before mapping controls")
+    if not set(case["criterion_ids"]).issubset({c.id for c in analysis.requirement.criteria}):
+        raise ValueError("Unresolved source criteria")
+    if not case.get("expected") or not case.get("steps"):
+        raise ValueError("Specify explicit actions and an observable expectation")
+    clauses = list(dict.fromkeys([*case["steps"], case["expected"], *case.get("assertions", [])]))
+    for clause in clauses:
+        if re.search(r"[;\r\n]|\s+then\s+", clause, re.I):
+            raise ValueError("Use one reviewed clause per step")
+        action, target, _ = parse_clause(clause)
+        if clause in [case["expected"], *case.get("assertions", [])] and not action.startswith("assert_"):
+            raise ValueError("Expected outcomes must be assertions")
+        if target and not any(normalize(target) in (normalize(c["name"]), normalize(c["id"])) for c in controls):
+            raise ValueError("No exact observed control for this criterion")
+    preview = compile_objectives(url, " then ".join(clauses), controls)
+    flow, = preview["contract"]["flows"]
+    return dict(preview=preview, approval_required=True, preconditions=case["preconditions"],
+                trace=dict(requirement=case["requirement_id"], criteria=case["criterion_ids"],
+                           case_id=case_id, case_version=case["version"], source_version=case["source_version"],
+                           sources=analysis.source_versions, flow_id=flow["id"],
+                           assertions=[f'{flow["id"]}:{i}' for i, step in enumerate(flow["steps"], 1)
+                                       if step["action"].startswith("assert_")]))

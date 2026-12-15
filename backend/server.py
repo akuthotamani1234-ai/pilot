@@ -3618,7 +3618,7 @@ def preview_objectives(req: RunRequest, authorization: str | None = Header(defau
             plan = autonomous_plan(req.source, prior=prior)
         elif req.explore_local_states and req.objective_text == AUTO:
             from backend.web_objectives import autonomous_plan
-            plan = autonomous_plan(req.source, exploration_budget=min(req.max_interactions_per_page or 5, 5),
+            plan = autonomous_plan(req.source, exploration_budget=req.max_interactions_per_page or 5,
                                    exploration_depth=req.max_depth or 4)
         else:
             plan = discover_objective(req.source, req.objective_text, suggest if model else None)

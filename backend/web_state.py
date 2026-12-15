@@ -66,7 +66,7 @@ SNAPSHOT = r"""(pick) => {
      }
      if(pick && pick.index===id) return probe===pick.action && key===pick.key ? e : null;
      out.push({kind,tag,key,probe,risky,open:tag==='details'||tag==='dialog'?e.open:null,
-       content:e.matches('table,[role=tabpanel],[role=list],[aria-live],[role=dialog]')?
+       content:e.matches('a[href]:has(h5),a[href]:has(h4),table,[role=tabpanel],[role=list],[aria-live],[role=dialog]')?
          (e.innerText||'').slice(0,1500).replace(/\b\d{1,2}:\d{2}(:\d{2})?\b/g,''):null,
        shadow:root!==document,visible:!!e.getClientRects().length&&getComputedStyle(e).visibility==='visible',
        valid:e.willValidate?e.validity.valid:null,enabled:!e.disabled&&e.getAttribute('aria-disabled')!=='true',required:!!e.required,
@@ -267,7 +267,7 @@ def feature_coverage(results):
     return rows
 
 
-def explore_states(model, budget=5, depth=4):
+def explore_states(model, budget=5, depth=4, observe=None):
     """Walk a bounded path through live states. Never replay an uncertain action."""
     from playwright.sync_api import Error
     from .qa_contracts import protected
@@ -279,7 +279,12 @@ def explore_states(model, budget=5, depth=4):
     dispatched = set()
     actions = graph.setdefault("exploration", [])
     relations = graph.setdefault("relationships", [])
-    deadline = time.monotonic() + 12
+    if not 1 <= budget <= 100 or depth < 1:
+        raise ValueError("Invalid exploration budget")
+    seconds = max(1, budget * 2.4)
+    deadline = time.monotonic() + seconds
+    families = set()
+    reached_depth = False
     start = page.url
 
     def local_only(route):
@@ -290,10 +295,16 @@ def explore_states(model, budget=5, depth=4):
             route.fallback()
 
     def walk(state, remaining):
-        if state in visited or not state or remaining <= 0:
+        nonlocal reached_depth
+        if remaining <= 0:
+            reached_depth = True
+            return
+        if state in visited or not state:
             return
         visited.add(state)
-        while len(actions) < min(8, budget) and time.monotonic() < deadline:
+        if observe:
+            observe()
+        while len(actions) < budget and time.monotonic() < deadline:
             available = [c for c in model.candidates if (state, c[0]) not in tried and c[0] not in dispatched]
             if not available:
                 if not actions and page.evaluate("document.documentElement.scrollHeight > innerHeight"):
@@ -302,7 +313,13 @@ def explore_states(model, budget=5, depth=4):
                         walk(model.previous, remaining - 1)
                 break
             priorities = ["dismiss", "expand", "reveal", "select", "check", "paginate"]
-            name, frame, spec = min(available, key=lambda c: priorities.index(c[2]["action"]))
+            def family(candidate):
+                _, frame, spec = candidate
+                return (frame.url, spec["action"], spec["key"])
+            # Prefer a newly reachable control family to another sibling checkbox.
+            name, frame, spec = min(available, key=lambda c: (
+                family(c) in families, priorities.index(c[2]["action"]), c[0]))
+            families.add(family((name, frame, spec)))
             tried.add((state, name))
             feature = graph["features"][name]
             event = dict(before=state, feature=name, action=spec["action"], source="observed")
@@ -336,6 +353,10 @@ def explore_states(model, budget=5, depth=4):
                     if page.url != start:
                         raise AccessRestricted("Unexpected navigation during local exploration")
                     after = model.sample(name)
+                    if after != state and spec["action"] in ("check", "select", "paginate"):
+                        # Rebind candidates after the dependent collection has repainted.
+                        page.wait_for_timeout(250)
+                        after = model.sample("dependent controls")
                     if after != state or time.monotonic() >= until:
                         break
                     page.wait_for_timeout(100)
@@ -362,8 +383,11 @@ def explore_states(model, budget=5, depth=4):
 
     page.context.route("**/*", local_only)
     try:
-        walk(model.sample("exploration"), min(depth, 6))
+        walk(model.sample("exploration"), min(depth, budget))
     finally:
         page.context.unroute("**/*", local_only)
     graph["visited"] = sorted(visited | set(graph["states"]))
-    graph["limits"] = dict(actions=min(8, budget), depth=min(depth, 6), seconds=12)
+    graph["limits"] = dict(actions=budget, depth=min(depth, budget), seconds=seconds)
+    graph["termination"] = ("action_budget" if len(actions) >= budget else "time_budget"
+                            if time.monotonic() >= deadline else "depth_budget" if reached_depth else "frontier_exhausted")
+    graph["control_families_probed"] = len(families)

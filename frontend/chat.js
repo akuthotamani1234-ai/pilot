@@ -1101,7 +1101,7 @@
         <label class="tick"><input type="checkbox" id="autoProperties">Discover functional checks from the public URL</label>
         <label class="tick"><input type="checkbox" id="parallelLocal">I confirm independent data and permission for two concurrent local control cases (turn off Watch for parallel execution)</label>
         <label class="wide">Prior run IDs for dropdown coverage (optional, comma-separated)<input id="closureRun" type="text" autocomplete="off"></label>
-        <label class="tick"><input type="checkbox" id="exploreLocal">Allow up to five local UI interactions during discovery (panels, menus, pagination, selections and checkboxes outside forms)</label>
+        <label class="tick"><input type="checkbox" id="exploreLocal">Allow local UI interactions within the selected action and depth budgets during discovery (panels, menus, pagination, selections and checkboxes outside forms)</label>
         <label class="wide">Functional objectives · one scenario per line
           <textarea id="webObjectives" rows="3" maxlength="3000" placeholder='Enter "A" in "Name" then verify "Name" has value "A"'></textarea></label>
         <div id="objectiveReview" class="wide" style="white-space:pre-wrap" hidden></div>

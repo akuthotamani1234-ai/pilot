@@ -349,11 +349,80 @@ AUTO = "Discover public functional properties"
 CANDIDATES = r"""() => {
  const visible=e=>e.getClientRects().length && getComputedStyle(e).visibility==='visible';
  const list=q=>[...document.querySelectorAll(q)].slice(0,500).filter(visible);
- const fields=[], records=[], filters=[], choices=[], radios=[];
+ const fields=[], records=[], filters=[], choices=[], radios=[], sorts=[], facets=[], pages=[], lines=[];
  const safeId=s=>/^[a-zA-Z][\w-]{0,60}$/.test(s);
  const safe=e=>!e.disabled && !e.matches(':disabled') && !e.closest('[contenteditable],[role=dialog]') &&
    !/pay|account|address|password|token|secret|consent|terms|cart|order|delete|login|subscribe|save|agree|permission|register|submit|remove|billing|shipping/i.test(
      [e.id,e.name,e.getAttribute('aria-label'),e.labels?.[0]?.innerText].join(' '));
+ for(const e of list('select[aria-label],select[id],select[name]')) {
+   if(!safe(e)||e.multiple||e.hasAttribute('onchange')) continue;
+   if(e.form && (e.form.method!=='get'||e.form.hasAttribute('action')||e.form.onsubmit||
+      e.form.querySelector('input,textarea,button,[type=submit]'))) continue;
+   const attr=['aria-label','id','name'].find(k=>/^sort(?:[ _-]?by)?$/i.test(e.getAttribute(k)||''));
+   if(!attr) continue;
+   const selector='select['+attr+'="'+e.getAttribute(attr)+'"]';
+   if(document.querySelectorAll(selector).length!==1) continue;
+   const options=[...e.options].filter(o=>!o.disabled&&!o.parentElement.disabled);
+   const pair=['asc','desc'].map(d=>options.filter(o=>
+      new RegExp('^price[,_ -]'+d+'$','i').test(o.value) &&
+      (d==='asc'?/price.*(low.*high|asc)/i:/price.*(high.*low|desc)/i).test(o.text)));
+   if(!pair.every(x=>x.length===1)) continue;
+   const prices=[...document.querySelectorAll('a[href] :is(span,b,strong,p)')].filter(n=>
+      visible(n)&&!n.children.length&&/^\p{Sc}\s*\d+(?:\.\d{1,2})?$/u.test(n.innerText.trim()));
+   let items=null;
+   if(prices.length>1 && new Set(prices.map(n=>n.closest('a').parentElement)).size===1){
+     for(const key of ['itemprop','data-testid','data-test','class']){
+       const v=prices[0].getAttribute(key);
+       if(!v||!safeId(v)) continue;
+       const q='a[href] ['+key+'="'+v+'"]';
+       const nodes=[...document.querySelectorAll(q)];
+       if(nodes.length===prices.length&&nodes.every((n,i)=>n===prices[i])) {items=q;break;}
+     }
+   }
+   sorts.push({selector,values:pair.map(x=>x[0].value),items});
+ }
+ const groups=new Map();
+ for(const e of list('input[type=checkbox][name]')){
+   if(!safe(e)||e.checked||e.form||e.closest('form')||e.onclick||e.onchange||
+      !/^(category|brand|filter|facet)(?:[_-]?id)?$/i.test(e.name)||!safeId('x'+e.value)) continue;
+   const q='input[type=checkbox][name="'+e.name+'"][value="'+e.value+'"]';
+   if(document.querySelectorAll(q).length!==1) continue;
+   const row=e.closest('label')?.parentElement || e.parentElement;
+   if(!row||row.querySelectorAll('input').length!==1||e.hasAttribute('aria-controls')) continue;
+   if(!groups.has(row.parentElement)) groups.set(row.parentElement,new Map());
+   const siblings=groups.get(row.parentElement);
+   if(!siblings.has(e.name)) siblings.set(e.name,[]);
+   siblings.get(e.name).push(q);
+ }
+ const sampled=new Set();
+ for(const siblings of groups.values()) for(const [name, group] of siblings){
+   if(group.length>=2 && !sampled.has(name)) {facets.push(group.slice(0,2));sampled.add(name);}
+ }
+ for(const nav of list('nav[aria-label],[role=navigation][aria-label]')){
+   const label=nav.getAttribute('aria-label');
+   if(!/^(pagination|pages|page navigation)$/i.test(label)) continue;
+   const root='[aria-label="'+label+'"]';
+   if(document.querySelectorAll(root).length!==1) continue;
+   const current=nav.querySelector('[aria-current=page]');
+   if(!current||!/^\d{1,5}$/.test(current.innerText.trim())) continue;
+   const n=Number(current.innerText.trim());
+   const next=[...nav.querySelectorAll('button[type=button]')].filter(b=>safe(b)&&!b.form&&!b.onclick &&
+     b.getClientRects().length && b.getAttribute('aria-disabled')!=='true' &&
+     b.innerText.trim()===String(n+1));
+   if(next.length===1) pages.push({root,n});
+ }
+ for(const t of list('table[id]')){
+   if(!safeId(t.id)||document.querySelectorAll('#'+t.id).length!==1) continue;
+   const headers=[...t.querySelectorAll('thead th')].map(h=>h.innerText.trim().toLowerCase());
+   const indexes=['quantity','unit price','line subtotal'].map(h=>headers.indexOf(h));
+   if(headers.length!==3||indexes.includes(-1)||new Set(headers).size!==headers.length) continue;
+   const row=t.querySelector('tbody tr');
+   if(!row||row.cells.length!==headers.length||row.querySelector('input,[colspan],[rowspan]')) continue;
+   const [qty,price,total]=indexes.map(i=>row.cells[i].innerText.trim());
+   if(!/^[1-9]\d*$/.test(qty)||!/^\p{Sc}\s*\d+(\.\d{1,2})?$/u.test(price)||
+      !/^\p{Sc}\s*\d+(\.\d{1,2})?$/u.test(total)||price[0]!==total[0]) continue;
+   lines.push(indexes.map(i=>'#'+t.id+' tbody tr:first-child td:nth-child('+(i+1)+')'));
+ }
  for(const e of list('input[type=search][aria-controls]')) {
    const id=e.getAttribute('aria-controls'), t=document.getElementById(id);
    if(!safe(e)||e.form||e.readOnly||!safeId(id)||!t?.matches('table')||!visible(t)||
@@ -397,6 +466,12 @@ CANDIDATES = r"""() => {
    if(records.length>=12) break;
    const action=a.innerText.trim().replace(/\s+/g,' ');
    if(!action||a.origin!==location.origin||a.target||a.onclick||a.hasAttribute('download')) continue;
+   const heading=a.querySelector('h1,h2,h3,h4,h5,h6');
+   if(heading && visible(heading) && heading.innerText.trim().length<=75 &&
+      /\p{Sc}\s*\d/u.test(action)) {
+     records.push([action,heading.innerText.trim()]);
+     continue;
+   }
    for(let b=a.parentElement, i=0;b&&i<5;b=b.parentElement,i++) {
      if(b.querySelectorAll('a[href]').length>10) break;
      const labels=[...b.querySelectorAll('p,h1,h2,h3,h4,h5,strong,span,b')].filter(visible);
@@ -410,7 +485,7 @@ CANDIDATES = r"""() => {
      break;
    }
  }
- return {fields:fields.slice(0,25),records:records.slice(0,12),filters,choices,radios};
+ return {fields:fields.slice(0,25),records:records.slice(0,12),filters,choices,radios,sorts,facets,pages,lines};
 }"""
 
 
@@ -472,6 +547,20 @@ def autonomous_plan(url, *, exploration_budget=0, exploration_depth=4, prior=Non
             page.locator("a[href],input,[aria-controls],button,select").first.wait_for(state="attached", timeout=10000)
             candidates = page.evaluate(CANDIDATES)
             if not any(candidates.values()):
+                import time
+                deadline = time.monotonic() + 4
+                while not any(candidates.values()) and time.monotonic() < deadline:
+                    page.wait_for_timeout(200)
+                    candidates = page.evaluate(CANDIDATES)
+            if candidates.get("sorts") and not candidates["records"]:
+                # Allow asynchronously rendered collections to arrive after their controls.
+                from playwright.sync_api import TimeoutError as BrowserTimeout
+                try:
+                    page.locator("a[href] :is(h2,h3,h4,h5,h6)").first.wait_for(timeout=4000)
+                except BrowserTimeout:
+                    pass
+                candidates = page.evaluate(CANDIDATES)
+            if not any(candidates.values()):
                 from .web_state import explore_scroll
                 explore_scroll(page, model, limit=1)
                 candidates = page.evaluate(CANDIDATES)
@@ -486,7 +575,17 @@ def autonomous_plan(url, *, exploration_budget=0, exploration_depth=4, prior=Non
                 flows.extend(relationship_flows(candidates, model.data))
             if exploration_budget:
                 from .web_state import explore_states
-                explore_states(model, exploration_budget, exploration_depth)
+                def discover_more():
+                    current = page.evaluate(CANDIDATES)
+                    # Only initial-state controls can be replayed without a path.
+                    for group, controls in current.items():
+                        for control in controls:
+                            if control not in candidates[group]:
+                                model.data.setdefault("dependent_candidates", {}).setdefault(
+                                    hashlib.sha256(repr(control).encode()).hexdigest()[:16],
+                                    dict(group=group, state=model.previous, status="Not tested",
+                                         reason="requires reviewed interaction path"))
+                explore_states(model, exploration_budget, exploration_depth, observe=discover_more)
             detail = None
             for action, name in candidates["records"]:
                 if protected(action) or protected(name) or any(c in action+name for c in '"\r\n'):
@@ -513,6 +612,7 @@ def autonomous_plan(url, *, exploration_budget=0, exploration_depth=4, prior=Non
         detail["contract"]["flows"][0]["basis"] = "Approved cross-page consistency"
         flows.extend(detail["contract"]["flows"])
         review.extend(detail["review"])
+    data["unknown"] = list(dict.fromkeys(data["unknown"]))
     data["scenarios"] = [scenario_info(f) for f in flows]
     if not flows:
         return dict(model=data, review=[], contract=None)
@@ -540,7 +640,7 @@ def covering_rows(domains, covered=()):
 
 def describe_step(step):
     selector = step["locator"]["value"]
-    label = "linked search field" if selector.startswith("input[") else selector.lstrip("#")
+    label = "linked search field" if selector.startswith("input[type=search]") else selector.lstrip("#")
     if "tbody" in selector:
         label = "nonmatching rows" if ":not(:has-text" in selector else "result rows"
     value = step.get("value")
@@ -579,6 +679,43 @@ def relationship_flows(candidates, model, *, prior=None):
     def emit(basis, title, steps):
         key = hashlib.sha256(repr(steps).encode()).hexdigest()[:14]
         flows.append(dict(id="relation_" + key, basis=basis, title=title, steps=steps, approved=True))
+
+    if prior is None:
+        for nav in candidates.get("pages", []):
+            root, n = nav["root"], nav["n"]
+            current = root + " [aria-current=page]"
+            button = root + f' button[type=button]:text-is("{n+1}")'
+            emit("Declared control relationship", "Move the current page marker to the requested adjacent page", [
+                step("assert_text", current, str(n)), step("assert_enabled", button, "true"),
+                step("tap", button), step("assert_text", current, str(n+1))])
+        for qty, price, total in candidates.get("lines", []):
+            emit("Reviewed line arithmetic", "Check undiscounted line subtotal against quantity times unit price", [
+                step("assert_visible", qty, "true"), step("capture_number", qty, "quantity"),
+                step("capture_number", price, "unit"), step("assert_number", total, "quantity * unit")])
+        for sort in candidates.get("sorts", []):
+            field = sort["selector"]
+            low, high = sort["values"]
+            steps = [step("assert_enabled", field, "true")]
+            for value in (low, high, low):
+                steps.extend([step("select", field, value), step("assert_value", field, value)])
+            emit("Reviewed price sort direction", "Price sort control retains ascending, descending and restored selection", steps)
+            if sort["items"]:
+                steps = [step("assert_enabled", field, "true")]
+                for value, direction in ((low, "ascending"), (high, "descending")):
+                    steps.extend([step("select", field, value), step("assert_value", field, value),
+                                  step("assert_order", sort["items"] + ":visible", direction)])
+                emit("Declared numeric ordering", "Visible prices follow both declared sort directions", steps)
+            else:
+                model.setdefault("unknown", []).append("Price order unverified: missing unambiguous repeated price cells")
+        for left, right in candidates.get("facets", []):
+            group = re.search(r'name="([\w-]+)"', left).group(1)
+            emit("Independent checkbox states", f"Check sibling {group} filters independently and restore both", [
+                step("assert_checked", left, "false"), step("assert_checked", right, "false"),
+                step("check", left), step("assert_checked", left, "true"),
+                step("check", right), step("assert_checked", left, "true"), step("assert_checked", right, "true"),
+                step("uncheck", left), step("assert_checked", right, "true"),
+                step("uncheck", right), step("assert_checked", left, "false"), step("assert_checked", right, "false")])
+            model.setdefault("unknown", []).append("Filter membership requires independently attributable result metadata")
 
     for table in candidates["filters"][:1]:
         term = table["term"]

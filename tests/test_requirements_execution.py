@@ -547,3 +547,27 @@ def test_missing_case_is_idempotent_reviewable_and_scoped(api):
     assert api.client.post("/api/requirements/executions/preflight", json=payload, headers=api.H).json()["case_ids"] == [case["id"]]
     payload["scope"]["requirements"] = ["QPL-77"]
     assert api.client.post("/api/requirements/executions/preflight", json=payload, headers=api.H).json()["case_ids"] == []
+
+
+def test_reviewed_criterion_contract_preview_has_versioned_trace(db, paths):
+    put_story(db)
+    analysed(db, paths, accept=1)
+    bridge.generate(db, "t1", "QPL-2")
+    cid = "TC-QPL-2-1"
+    bridge.edit_case(db, "t1", cid, dict(steps=['Click "Details"'],
+                     expected='Verify "Heading" is "Details"', assertions=[]), "editor")
+    controls = [dict(id=key, name=key, selector="#" + key, tag="button", unique=True)
+                for key in ("Details", "Heading")]
+    def preview():
+        return bridge.preview_web_contract(db, "t1", cid, "https://shop.test", controls)
+    with pytest.raises(ValueError):
+        preview()
+    bridge.approve_case(db, "t1", cid, "reviewer")
+    proposal = preview()
+    trace = proposal["trace"]
+    assert trace["case_version"] == 2 and trace["source_version"] == 1 and trace["criteria"]
+    assert proposal["approval_required"] and trace["assertions"] == [trace["flow_id"] + ":2"]
+    assert bridge.coverage(db, "t1")["executed"] == 0
+    put_story(db, ac="AC1: Revised outcome", when=T0 + timedelta(days=1))
+    with pytest.raises(ValueError):
+        preview()

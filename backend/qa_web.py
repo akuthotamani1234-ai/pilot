@@ -66,6 +66,24 @@ class BrowserContractAdapter:
             raise ValueError("The browser locator must select exactly one visible control")
         return visible[0]
 
+    def validate_price_sort(self, element, value):
+        """Scoped to a reviewed native sort selection. No submission or generic tap."""
+        import re
+        from .qa_contracts import protected
+        identity = self.identity(element)
+        if (not self.contract.advanced_web or not self.contract.approved_web_ids
+                or protected(re.sub(r"\bsort\b", "", identity, flags=re.I))
+                or not re.fullmatch(r"price[,_ -](?:asc|desc)", value, re.I)
+                or not element.evaluate(r"""(e,v)=>{
+                  const option=[...e.options||[]].filter(o=>o.value===v && !o.disabled);
+                  return e.matches('select:not([multiple]):enabled') && !e.onchange && !e.onclick &&
+                    [e.id,e.name,e.ariaLabel].some(x=>/^sort(?:[ _-]?by)?$/i.test(x||'')) &&
+                    (!e.form || (e.form.method==='get' && !e.form.hasAttribute('action') && !e.form.onsubmit &&
+                      !e.form.querySelector('input,textarea,button,[type=submit]'))) &&
+                    option.length===1 && (/asc$/i.test(v)?/price.*(low.*high|asc)/i:/price.*(high.*low|desc)/i).test(option[0].text)
+                }""", value)):
+            raise ValueError("Expected a reviewed local price direction control")
+
     def validate_control(self, element, action):
         from .qa_contracts import protected
         kind = element.evaluate("e => e.type || e.localName")
@@ -103,6 +121,19 @@ class BrowserContractAdapter:
             self.guard()
             return route(self.page.url)
         locator = self.surface.locator(step.locator.value)
+        if step.action == "assert_order":
+            import re
+            labels = [v.strip() for v in locator.all_inner_texts()]
+            if not labels or any(not re.fullmatch(r"[^\d\s]\s*\d+(?:\.\d{1,2})?", v) for v in labels):
+                return None
+            numbers = [displayed_number(v) for v in labels]
+            if len({v[0] for v in labels}) != 1 or len(set(numbers)) < 2:
+                return None
+            if numbers == sorted(numbers):
+                return "ascending"
+            if numbers == sorted(numbers, reverse=True):
+                return "descending"
+            return "unordered"
         if step.action == "assert_items":
             names = [" ".join(value.split()) for value in locator.all_inner_texts()]
             if not names:
@@ -125,6 +156,10 @@ class BrowserContractAdapter:
         if step.action == "assert_number":
             return format(displayed_number(self.text(element)).normalize(), "f")
         if step.action == "assert_value":
+            if any(flow.basis in ("Reviewed price sort direction", "Declared numeric ordering")
+                   and any(s is step or s == step for s in flow.steps) for flow in self.contract.flows):
+                self.validate_price_sort(element, step.value)
+                return element.input_value()
             self.validate_control(element, "read")
             return element.input_value()
         if step.action == "assert_valid":
@@ -374,6 +409,8 @@ def run_contracts(run_dir, url, contract_value, headless=True, completed=None, s
                             runtime.adapter.model = ApplicationModel(page, url)
                             first = flows[case["contract_id"]].steps[0]
                             target = first.locator.value if first.action in ("assert_text", "assert_title", "fill", "tap", "capture_text", "capture_number") else None
+                            if not flows[case["contract_id"]].frame and first.action in ("assert_enabled", "assert_checked"):
+                                target = first.locator.value
                             ready(page, url, target)
                             blocked = False
                             runtime.adapter.guard()

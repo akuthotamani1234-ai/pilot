@@ -153,7 +153,11 @@ class ContractRuntime:
                     # from being reported as app defects, while making missing UI real test evidence.
                     if (self.contract.generated_web or self.contract.advanced_web) and step.action in ("fill", "check", "uncheck", "select", "tap"):
                         action = "search" if step.purpose == "test_form" else step.action
-                        self.adapter.validate_control(self._find(step.locator), action)
+                        if (step.action == "select" and self.contract.advanced_web and
+                                flow.basis in ("Reviewed price sort direction", "Declared numeric ordering")):
+                            self.adapter.validate_price_sort(self._find(step.locator), step.value)
+                        else:
+                            self.adapter.validate_control(self._find(step.locator), action)
                         if step.action != "tap":
                             self.adapter.reserve_action()
                     if step.action in ("capture_number", "capture_text", "capture_title"):

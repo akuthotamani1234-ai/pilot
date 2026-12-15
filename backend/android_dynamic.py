@@ -235,6 +235,8 @@ def stable_fingerprint(screen: dict) -> str:
             element.get("resource_id") or "",
             _calm(element.get("accessibility_id") or ""),
             _calm(element.get("text") or ""),
+            {k: element[k] for k in ("checked", "selected", "enabled", "expanded")
+             if isinstance(element.get(k), bool)},
         ])
     route = str(screen.get("web_url") or screen.get("activity") or "")
     payload = {"route": route.split("?", 1)[0], "popup": popup, "parts": parts}
