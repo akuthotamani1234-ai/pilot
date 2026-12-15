@@ -1,6 +1,6 @@
 # Phase status
 
-2026-12-15 · `pilot-engine` · `dev/advanced-functional-execution`
+2026-12-16 · `pilot-engine` · `dev/advanced-functional-execution`
 
 The [master roadmap](MASTER_ROADMAP.md) controls order and names. The [gate record](ACCEPTANCE_EVIDENCE.md) controls evidence and scope.
 
@@ -10,8 +10,9 @@ The [master roadmap](MASTER_ROADMAP.md) controls order and names. The [gate reco
 | 02 English-to-contract generation | Preserved. Focused regression checks passed. |
 | 03 Deep application discovery and state intelligence | PASS for the bounded A–H gates. Accepted by the user for that scope. |
 | 04 Autonomous functional scenario generation | PASS for supported finite controls, table filtering and restoration. |
-| 05 Independent verification and coverage closure | Active |
-| 06–12 | Pending |
+| 05 Independent verification and coverage closure | PASS for evidence-backed sampled option pairs |
+| 06 Bulk and parallel execution | Active |
+| 07–12 | Pending |
 
 ## Commit lineage
 

@@ -232,6 +232,14 @@ def _write_contract_text(run_dir, name: str, text: str) -> bool:
     return write_text_unless_linked(folder, name, text)
 
 
+def parallel_eligible(contract):
+    """Validated advanced flows already prohibit credentials, setup and backend checks."""
+    return (contract.advanced_web and len(contract.flows) > 1 and
+            all(step.action.startswith("assert_") or step.action in {
+                "select", "check", "uncheck", "fill", "clear", "capture_text", "capture_number"
+            } for flow in contract.flows for step in flow.steps))
+
+
 def run_contracts(run_dir, url, contract_value, headless=True, completed=None, slow_mo_ms=0, on_first_page=None, *, workers=1, selected=None):
     if _contract_paths_linked(run_dir):
         return {"test_cases": [], "results": []}
@@ -260,7 +268,9 @@ def run_contracts(run_dir, url, contract_value, headless=True, completed=None, s
         )
     if selected is None:
         _write_contract_text(run_dir, "qa_contracts.json", contract.model_dump_json(indent=2))
-    if contract.strict_web and selected is None and len(cases) > 1:
+    parallel = (workers > 1 and headless and parallel_eligible(contract)
+                and all(f.isolated for f in contract.flows) and on_first_page is None)
+    if (contract.strict_web or parallel) and selected is None and len(cases) > 1:
         from concurrent.futures import ThreadPoolExecutor
         from .approved_web import pending_row
 
@@ -268,12 +278,21 @@ def run_contracts(run_dir, url, contract_value, headless=True, completed=None, s
             case, flow = pair
             if not flow.isolated:
                 return pending_row(case, "blocked", "Confirm independent data isolation for batch execution.")
-            return run_contracts(run_dir, url, contract, headless, slow_mo_ms=slow_mo_ms,
-                                 selected=case["id"])["results"][0]
+            from .runctl import stopping
+            marker = Path(run_dir) / (("strict-started-" if contract.strict_web else "started-") + case["id"])
+            # An interrupted case still needs a durable blocked receipt from the worker.
+            if not (marker.exists() or marker.is_symlink()) and (stopping() or (Path(run_dir) / "STOP").exists()):
+                return pending_row(case, "not_run", "Stopped before dispatch")
+            try:
+                return run_contracts(run_dir, url, contract, headless, slow_mo_ms=slow_mo_ms,
+                                     selected=case["id"])["results"][0]
+            except Exception as exc:
+                return pending_row(case, "inconclusive", "Worker interrupted: " + type(exc).__name__)
 
         pending = [(c, f) for c, f in zip(cases, contract.flows)
                    if "qa_contracts.json::test_" + c["id"] not in (completed or ())]
-        with ThreadPoolExecutor(max_workers=max(1, min(workers if headless else 1, len(pending)))) as pool:
+        limit = min(workers, 2) if parallel else workers
+        with ThreadPoolExecutor(max_workers=max(1, min(limit if headless else 1, len(pending)))) as pool:
             rows = list(pool.map(run_one, pending))
         _write_contract_text(run_dir, "contract_results.json", json.dumps(rows, indent=2))
         return {"test_cases": cases, "results": rows}

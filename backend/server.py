@@ -333,6 +333,7 @@ class RunRequest(BaseModel):
     requirements: str | None = None   # business workflows / expected results / roles, in plain words
     my_tests: str | None = None       # your own tests in plain English, one per line (None = keep the saved ones)
     closure_run: str = ""
+    parallel_local: bool = False
     explore_local_states: bool = False
     objective_approval: str = ""
     objective_text: str = ""
@@ -3641,6 +3642,15 @@ def preview_objectives(req: RunRequest, authorization: str | None = Header(defau
             wb.save(stream)
             plan["inventory_xlsx"] = base64.b64encode(stream.getvalue()).decode()
             plan["inventory_html"] = "<meta charset=utf-8><h1>Discovery observations only</h1>" + property_html(inventory)
+    if req.parallel_local and plan["contract"]:
+        from .qa_web import parallel_eligible
+        from .qa_contracts import parse_contract
+        if not parallel_eligible(parse_contract(plan["contract"])):
+            raise HTTPException(400, "Parallel execution needs multiple independent local control cases without navigation or submission.")
+        for flow in plan["contract"]["flows"]:
+            flow["isolated"] = True
+        for item in plan["review"]:
+            item["steps"].append("Independent browser session, up to two concurrent cases")
     plan["approval"] = _approval(req.source, req.objective_text, plan["contract"])
     return plan
 
