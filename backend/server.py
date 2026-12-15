@@ -332,6 +332,7 @@ class RunRequest(BaseModel):
     exclude_paths: str | None = None  # comma-separated
     requirements: str | None = None   # business workflows / expected results / roles, in plain words
     my_tests: str | None = None       # your own tests in plain English, one per line (None = keep the saved ones)
+    explore_local_states: bool = False
     objective_approval: str = ""
     objective_text: str = ""
     strict_scope: bool = False
@@ -3599,11 +3600,32 @@ def preview_objectives(req: RunRequest, authorization: str | None = Header(defau
         return candidates[index]
 
     try:
-        plan = discover_objective(req.source, req.objective_text, suggest if model else None)
+        if req.explore_local_states and req.objective_text == AUTO:
+            from backend.web_objectives import autonomous_plan
+            plan = autonomous_plan(req.source, exploration_budget=min(req.max_interactions_per_page or 5, 5),
+                                   exploration_depth=req.max_depth or 4)
+        else:
+            plan = discover_objective(req.source, req.objective_text, suggest if model else None)
     except (ValueError, ArithmeticError) as error:
         raise HTTPException(400, str(error)[:300]) from None
     except Exception:
         raise HTTPException(400, "Observation or local model unavailable. Check the approved page and model.") from None
+    if req.explore_local_states and req.objective_text == AUTO:
+        from .agents.reporter import property_html
+        from .excel import add_property_sheet
+        import base64
+        import io
+        from openpyxl import Workbook
+
+        inventory = {name: feature["status"] for name, feature in plan["model"]["features"].items()}
+        if inventory:
+            wb = Workbook()
+            add_property_sheet(wb, inventory)
+            wb.remove(wb.active)
+            stream = io.BytesIO()
+            wb.save(stream)
+            plan["inventory_xlsx"] = base64.b64encode(stream.getvalue()).decode()
+            plan["inventory_html"] = "<meta charset=utf-8><h1>Discovery observations only</h1>" + property_html(inventory)
     plan["approval"] = _approval(req.source, req.objective_text, plan["contract"])
     return plan
 

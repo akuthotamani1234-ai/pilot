@@ -32,13 +32,13 @@ def ready(page, url, selector=None):
         raise AccessRestricted("Unexpected destination")
 
 
-SNAPSHOT = r"""() => {
+SNAPSHOT = r"""(pick) => {
  const out=[], edges=[], roots=[document], seen=new Map();
  for (const root of roots) {
    for (const e of Array.from(root.querySelectorAll('*')).slice(0,4000)) {
      if (e.shadowRoot && roots.length<16) roots.push(e.shadowRoot);
      if (out.length>=350 || e.closest('time,[role=timer],[role=banner] [data-ad], [data-ad-slot], [aria-label=Advertisement]')) continue;
-     if (!e.matches('a[href],button,input,select,textarea,form,dialog,details,summary,[role],[aria-expanded],[aria-controls],iframe,ul,ol,table,h1,h2,h3,[aria-live],[rel=next]') ||
+     if (!e.matches('a[href],button,input,select,textarea,form,dialog,details,summary,[role], [popover], [popovertarget], [aria-modal],[aria-expanded],[aria-controls],iframe,ul,ol,table,h1,h2,h3,[aria-live],[rel=next]') ||
          e.matches('input[type=password],input[type=hidden],input[type=file]')) continue;
      const tag=e.localName, role=e.getAttribute('role')||tag;
      const key=(e.id||e.name||e.getAttribute('aria-label')||e.placeholder||e.getAttribute('rel')||'').slice(0,80);
@@ -46,7 +46,29 @@ SNAPSHOT = r"""() => {
         e.hasAttribute('aria-expanded')?'disclosure':role;
      const id=out.length;
      seen.set(e,id);
-     out.push({kind,tag,key,shadow:root!==document,visible:!!e.getClientRects().length&&getComputedStyle(e).visibility==='visible',
+     const local=!e.form && !e.closest('form,[contenteditable=true],a[href]') && !e.hasAttribute('formaction');
+     const words=[key,e.name,e.title,e.labels?.[0]?.innerText,e.getAttribute('aria-label'),
+        tag==='button'||tag==='summary'?e.innerText:''].join(' ').replace(/[_-]/g,' ');
+     const risky=/buy|cart|save|order|delete|remove|submit|confirm|pay|agree|consent|terms|privacy|subscribe|login|sign|logout|account|email|password|billing|send|upload|accept|register|checkout|permission|install|transfer|reset|apply|purchase/i.test(words);
+     const panel=e.getAttribute('aria-controls')||e.getAttribute('popovertarget');
+     const target=panel && root.getElementById(panel);
+     let probe=null;
+     if(local && !risky && !e.hasAttribute('onclick')) {
+       if(tag==='summary' && e.parentElement.localName==='details' && !e.parentElement.open) probe='expand';
+       if(tag==='button' && target && (role==='tab'||e.hasAttribute('aria-expanded')||e.hasAttribute('popovertarget'))
+          && e.getAttribute('aria-selected')!=='true' && !target.getClientRects().length) probe='reveal';
+       if(tag==='select' && !e.multiple && [...e.options].some(o=>!o.disabled&&!o.selected&&o.value &&
+          !/[:/?#]/.test(o.value))) probe='select';
+       if(tag==='input' && e.type==='checkbox' && !e.checked) probe='check';
+       if(tag==='button' && (e.closest('[role=dialog],dialog') || e.closest('[popover]')) &&
+          /^(close|dismiss|×)$/i.test((e.getAttribute('aria-label')||e.innerText).trim())) probe='dismiss';
+       if(tag==='button' && kind==='pagination' && /^(next|›|»|next page)$/i.test((e.getAttribute('aria-label')||e.innerText).trim())) probe='paginate';
+     }
+     if(pick && pick.index===id) return probe===pick.action && key===pick.key ? e : null;
+     out.push({kind,tag,key,probe,risky,open:tag==='details'||tag==='dialog'?e.open:null,
+       content:e.matches('table,[role=tabpanel],[role=list],[aria-live],[role=dialog]')?
+         (e.innerText||'').slice(0,1500).replace(/\b\d{1,2}:\d{2}(:\d{2})?\b/g,''):null,
+       shadow:root!==document,visible:!!e.getClientRects().length&&getComputedStyle(e).visibility==='visible',
        valid:e.willValidate?e.validity.valid:null,enabled:!e.disabled&&e.getAttribute('aria-disabled')!=='true',required:!!e.required,
        selection:tag==="select"?e.selectedIndex:null,type:e.type||'',expanded:e.getAttribute('aria-expanded'),selected:e.getAttribute('aria-selected'),
        checked:e.matches('[type=checkbox],[type=radio]')?e.checked:null,
@@ -59,7 +81,7 @@ SNAPSHOT = r"""() => {
      if(seen.has(target)) edges.push({from:i,to:seen.get(target),relation});
    }
  }
- return {components:out,edges};
+ return pick ? null : {components:out,edges};
 }"""
 
 
@@ -73,6 +95,7 @@ class ApplicationModel:
         self.start = time.monotonic()
         self.data = dict(states={}, transitions=[], network=[], unknown=[], workflows=[], pages=[])
         self.data["features"] = {}
+        self.data["inaccessible_frames"] = []
         self.previous = None
         page.on("response", self.response)
 
@@ -88,8 +111,11 @@ class ApplicationModel:
             raise AccessRestricted("Outside observation scope")
         route = urlsplit(self.page.url).path
         frames = []
-        for frame in self.page.frames[:6]:
+        self.candidates = []
+        for ordinal, frame in enumerate(self.page.frames[:6]):
             if not frame.url.startswith(("http:", "https:")) or origin(frame.url) != self.origin:
+                if ordinal not in self.data["inaccessible_frames"]:
+                    self.data["inaccessible_frames"].append(ordinal)
                 continue
             try:
                 snapshot = frame.evaluate(SNAPSHOT)
@@ -97,7 +123,10 @@ class ApplicationModel:
                 self.data["unknown"].append("Detached or unavailable frame")
                 continue
             occurrences = {}
-            for node in snapshot["components"]:
+            for index, node in enumerate(snapshot["components"]):
+                raw_key = node["key"]
+                if node["content"] is not None:
+                    node["content"] = digest(node["content"])
                 # Retain stable identities without exporting arbitrary page text or URLs.
                 node["key"] = digest(node["key"]) if node["key"] else ""
                 if node["route"]:
@@ -115,9 +144,18 @@ class ApplicationModel:
                            "input": "validate", "textarea": "validate", "form": "validate",
                            "details": "expand", "dialog": "inspect", "summary": "expand"}
                 name = kind + " " + node["id"]
-                self.data["features"].setdefault(name, dict(action=actions.get(tag, "inspect"),
+                feature = self.data["features"].setdefault(name, dict(action=node["probe"] or actions.get(tag, "inspect"),
                     source="observed", preconditions=["visible", "enabled"],
                     status="Requirements needed" if tag in ("form", "button", "input", "select") else "Not tested"))
+                if not node["visible"] or not node["enabled"]:
+                    feature.setdefault("exploration", "inaccessible")
+                elif node["risky"]:
+                    feature.update(exploration="blocked", status="Blocked")
+                else:
+                    if feature.get("exploration") in (None, "inaccessible"):
+                        feature["exploration"] = "unexplored"
+                    if node["probe"]:
+                        self.candidates.append((name, frame, dict(index=index, action=node["probe"], key=raw_key)))
             frames.append(snapshot)
         if not frames:
             return
@@ -131,6 +169,19 @@ class ApplicationModel:
         if route not in self.data["pages"]:
             self.data["pages"].append(route)
         state = self.data["states"].setdefault(key, dict(route=route, frames=frames, source="observed"))
+        for frame in frames:
+            for node in frame["components"]:
+                name = node["kind"] + " " + node["id"]
+                if name in self.data["features"]:
+                    observations = self.data["features"][name].setdefault("states", [])
+                    if key not in observations:
+                        observations.append(key)
+        for frame in frames:
+            for edge in frame["edges"]:
+                trigger, target = (frame["components"][edge[field]] for field in ("from", "to"))
+                feature = self.data["features"].get(trigger["kind"] + " " + trigger["id"])
+                if feature is not None:
+                    feature.setdefault("dependencies", {})[edge["relation"]] = target["id"]
         if self.previous != key and self.previous:
             self.data["transitions"].append(dict(before=self.previous, after=key, event=event, source="observed"))
         self.previous = key
@@ -195,3 +246,105 @@ def feature_coverage(results):
             status = "Partially verified"
         rows["Property " + result["contract_id"]] = status
     return rows
+
+
+def explore_states(model, budget=5, depth=4):
+    """Walk a bounded path through live states. Never replay an uncertain action."""
+    from playwright.sync_api import Error
+    from .qa_contracts import protected
+
+    page = model.page
+    graph = model.data
+    visited = set()
+    tried = set()
+    dispatched = set()
+    actions = graph.setdefault("exploration", [])
+    relations = graph.setdefault("relationships", [])
+    deadline = time.monotonic() + 12
+    start = page.url
+
+    def local_only(route):
+        request = route.request
+        if request.is_navigation_request() or request.method not in ("GET", "HEAD", "OPTIONS"):
+            route.abort()
+        else:
+            route.fallback()
+
+    def walk(state, remaining):
+        if state in visited or not state or remaining <= 0:
+            return
+        visited.add(state)
+        while len(actions) < min(8, budget) and time.monotonic() < deadline:
+            available = [c for c in model.candidates if (state, c[0]) not in tried and c[0] not in dispatched]
+            if not available:
+                if not actions and page.evaluate("document.documentElement.scrollHeight > innerHeight"):
+                    explore_scroll(page, model, limit=1)
+                    if model.previous != state:
+                        walk(model.previous, remaining - 1)
+                break
+            priorities = ["dismiss", "expand", "reveal", "select", "check", "paginate"]
+            name, frame, spec = min(available, key=lambda c: priorities.index(c[2]["action"]))
+            tried.add((state, name))
+            feature = graph["features"][name]
+            event = dict(before=state, feature=name, action=spec["action"], source="observed")
+            actions.append(event)
+            try:
+                if page.url != start or frame.is_detached() or origin(frame.url) != model.origin:
+                    raise AccessRestricted("Exploration left its approved document")
+                element = frame.evaluate_handle(SNAPSHOT, spec).as_element()
+                if not element or not element.is_visible() or not element.is_enabled():
+                    event["result"] = feature["exploration"] = "inaccessible"
+                    continue
+                identity = element.evaluate("""e=>[e.id,e.name,e.title,e.getAttribute('aria-label'),
+                    e.localName==='select'?'':e.innerText].join(' ')""")
+                if protected(identity):
+                    event["result"] = feature["exploration"] = "blocked"
+                    feature["status"] = "Blocked"
+                    continue
+                dispatched.add(name)
+                if spec["action"] == "select":
+                    index = element.evaluate("""e=>[...e.options].findIndex(o=>!o.disabled&&!o.selected &&
+                        o.value && !/[:/?#]/.test(o.value) && !/delete|save|buy|pay|account|subscribe/i.test(o.text))""")
+                    if index < 0:
+                        event["result"] = feature["exploration"] = "blocked"
+                        feature["status"] = "Blocked"
+                        continue
+                    element.select_option(index=index, timeout=1500)
+                else:
+                    element.click(timeout=1500)
+                until = min(deadline, time.monotonic() + 1.5)
+                while True:
+                    if page.url != start:
+                        raise AccessRestricted("Unexpected navigation during local exploration")
+                    after = model.sample(name)
+                    if after != state or time.monotonic() >= until:
+                        break
+                    page.wait_for_timeout(100)
+                event.update(after=after, result="changed" if after and after != state else "unchanged")
+                feature["exploration"] = "explored"
+                if after and after != state:
+                    def nodes(key):
+                        return {n["id"]: n for f in graph["states"][key]["frames"] for n in f["components"]}
+                    old, new = nodes(state), nodes(after)
+                    changed = sorted(k for k in old.keys() | new.keys() if old.get(k) != new.get(k))
+                    relations.append(dict(event, changed=changed, relation="observed state change"))
+                    walk(after, remaining - 1)
+                    return
+            except Error:
+                event["result"] = "inconclusive"
+                feature.update(exploration="inaccessible", status="Inconclusive")
+                # Re-observe once after a detached/replaced control. Never dispatch it again.
+                if page.url != start or page.is_closed():
+                    return
+                recovered = model.sample("recovery")
+                if recovered != state:
+                    walk(recovered, remaining - 1)
+                    return
+
+    page.context.route("**/*", local_only)
+    try:
+        walk(model.sample("exploration"), min(depth, 6))
+    finally:
+        page.context.unroute("**/*", local_only)
+    graph["visited"] = sorted(visited | set(graph["states"]))
+    graph["limits"] = dict(actions=min(8, budget), depth=min(depth, 6), seconds=12)

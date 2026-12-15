@@ -64,6 +64,9 @@ def _quality_gates(state: QAState) -> list[dict]:
 
     if state.get("setup_error"):
         return [_gate("app_started", "The app could be started", "missing", state["setup_error"][:300])]
+    if not app_map and state.get("contract_only") and any(c.get("manifest_digest") for c in state.get("test_cases", [])):
+        return [_gate("release_scope", "Site-wide assessment", "missing",
+                      "Only approved workflows were scheduled. Site-wide release readiness was not assessed.")]
     start_ok = bool(app_map) and page_testable(app_map[0])
     others = [p for p in ok_pages if p is not app_map[0]] if app_map else []
     if not start_ok and len(others) < settings.gate_min_public_pages:

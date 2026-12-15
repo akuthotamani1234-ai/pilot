@@ -325,8 +325,8 @@ def record_plan(page, model, url, text, action, name, source=None):
         if label:
             address = hits[0]["url"]
     source, target = records
-    model.data["relationships"] = [dict(source="inferred", relation="record to detail",
-                                          action=action, fields=["name", "price"])]
+    model.data.setdefault("relationships", []).append(dict(source="inferred", relation="record to detail",
+                                          action=action, fields=["name", "price"]))
     steps = [dict(action=op, locator=dict(strategy="css", value=selector), value=value)
              for op, selector, value in [
                  ("assert_title" if source["truncated"] else "assert_text", source["name"], name),
@@ -429,7 +429,7 @@ def property_flows(fields):
     return flows
 
 
-def autonomous_plan(url):
+def autonomous_plan(url, *, exploration_budget=0, exploration_depth=4):
     from playwright.sync_api import sync_playwright
     from .web_state import ApplicationModel, ready
 
@@ -448,6 +448,9 @@ def autonomous_plan(url):
                 candidates = page.evaluate(CANDIDATES)
             model.sample("controls")
             flows = property_flows(candidates["fields"])
+            if exploration_budget:
+                from .web_state import explore_states
+                explore_states(model, exploration_budget, exploration_depth)
             detail = None
             for action, name in candidates["records"]:
                 if protected(action) or protected(name) or any(c in action+name for c in '"\r\n'):

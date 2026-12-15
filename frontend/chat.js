@@ -1099,6 +1099,7 @@
         <label class="wide">Workflows, expected results, user roles (plain words, no passwords)
           <textarea id="advReq" rows="3" placeholder="e.g. A visitor can search a product, add it to the cart and see it in the cart."></textarea></label>
         <label class="tick"><input type="checkbox" id="autoProperties">Discover functional checks from the public URL</label>
+        <label class="tick"><input type="checkbox" id="exploreLocal">Allow up to five local UI interactions during discovery (panels, menus, pagination, selections and checkboxes outside forms)</label>
         <label class="wide">Functional objectives · one scenario per line
           <textarea id="webObjectives" rows="3" maxlength="3000" placeholder='Enter "A" in "Name" then verify "Name" has value "A"'></textarea></label>
         <div id="objectiveReview" class="wide" style="white-space:pre-wrap" hidden></div>
@@ -1437,7 +1438,9 @@
         return false;
       }
       body.objective_text = objective;
-      const key = JSON.stringify([body.source, objective, body.auth_mode, body.environment]);
+      body.explore_local_states = !!(autoProperties && $("exploreLocal")?.checked);
+      const key = JSON.stringify([body.source, objective, body.auth_mode, body.environment, body.explore_local_states,
+        body.max_pages, body.max_depth, body.max_interactions_per_page, body.exclude_paths]);
       if (reviewedObjective?.key !== key || review.hidden) {
         review.hidden = true;
         $("aiStart").disabled = true;
@@ -1447,15 +1450,42 @@
             headers:{"Content-Type":"application/json","X-Agentic-QA":"1"}, body:JSON.stringify(body)});
           const plan = await response.json();
           if (!response.ok) { note.textContent = plan.detail; return false; }
+          if (plan.model) {
+            review.textContent = "Observed states: " + Object.keys(plan.model.states).length +
+              " · transitions: " + plan.model.transitions.length +
+              " · candidate controls: " + Object.keys(plan.model.features || {}).length +
+              "\n" + (plan.model.exploration || []).map(e => e.action + " · " + e.result).join("\n");
+            review.hidden = false;
+          }
+          if (plan.model && body.explore_local_states) {
+            const save = (name, data, type) => {
+              const download = document.createElement("button");
+              download.type = "button";
+              download.textContent = "Save " + name;
+              download.onclick = () => {
+                const a = document.createElement("a");
+                a.href = URL.createObjectURL(new Blob([data], {type}));
+                a.download = name;
+                a.click();
+                setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+              };
+              review.append(document.createElement("br"), download);
+            };
+            save("discovery.json", JSON.stringify(plan.model, null, 2), "application/json");
+            if (plan.inventory_xlsx) {
+              save("inventory.xlsx", Uint8Array.from(atob(plan.inventory_xlsx), c => c.charCodeAt(0)),
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+              save("inventory.html", plan.inventory_html, "text/html");
+            }
+          }
           if (!plan.contract) {
             note.textContent = "No independently justified checks found. Supply a requirement to continue.";
             return false;
           }
           reviewedObjective = {key, plan};
-          review.textContent = plan.review.map(item => item.steps.join("\n")).join("\n\n");
+          review.append("\n" + plan.review.map(item => item.steps.join("\n")).join("\n\n"));
           if (plan.model) {
-            review.textContent += "\n\nObserved pages: " + plan.model.pages.join(" → ") +
-              "\nDistinct observed states: " + Object.keys(plan.model.states).length;
+            review.append("\n\nObserved pages: " + plan.model.pages.join(" → "));
           }
           review.hidden = false;
           note.textContent = "Review every action and expected value. Select Start again to approve and execute.";
@@ -2040,6 +2070,7 @@
     const L = p.links || {};
     const all = p.total, done = p.done;
     posted.execText = `${p.done}/${p.total} test cases · ${p.passed} passed · ${p.failed} failed`;
+    if (job && !timer) renderTodo(job.stages || {}, true, job);
     const linkCase = p.cases.some((c) => c.id === "site_links");  // links are one of the 15 test cases
     const linkProgress = (c) => c.id === "site_links" && L.total && L.done < L.total && L.done ? `${L.done}/${L.total} links` : "";
     // the steps of a test case: ticking live while it runs (open), the finished ones folded (a failure: open)
