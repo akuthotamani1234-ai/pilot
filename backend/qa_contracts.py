@@ -258,6 +258,9 @@ class Step(Model):
 
 
 class Flow(Model):
+    basis: Literal["Declared field constraints", "Native radio group exclusion",
+                   "Approved filter and restoration property", "Approved option retention",
+                   "Declared control relationship", "Approved cross-page consistency"] | None = None
     id: str = Field(pattern=ID)
     title: str = Field(min_length=1, max_length=180)
     approved: bool = False
@@ -377,6 +380,8 @@ class Contract(Model):
 
     @model_validator(mode="after")
     def references(self):
+        if not self.advanced_web and any(flow.basis for flow in self.flows):
+            raise ValueError("Property sources require approved advanced flows")
         if self.advanced_web and self.generated_web:
             raise ValueError("Choose one approved execution mode")
         if self.strict_web:

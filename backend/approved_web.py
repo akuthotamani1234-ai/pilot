@@ -17,7 +17,7 @@ def manifest(contract, url):
             "instruction_id": flow.id, "case_id": "contract_" + flow.id, "objective": flow.title,
             "mode": "advanced" if contract.advanced_web else "strict" if contract.strict_web else "approved",
             "frame": flow.frame, "isolated": flow.isolated, "setup_url": url, "preconditions": steps[:split], "actions": steps[split:-1],
-            "outcome": steps[-1], "expectation_source": "Explicit user instruction" if contract.generated_web else "Owner-approved web contract",
+            "outcome": steps[-1], "expectation_source": flow.basis or ("Explicit user instruction" if contract.generated_web else "Owner-approved web contract"),
             "assertion_ids": [f"{flow.id}:{i}" for i, step in enumerate(steps, 1)
                               if step["action"].startswith("assert_")],
         })

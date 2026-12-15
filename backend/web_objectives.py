@@ -349,9 +349,36 @@ AUTO = "Discover public functional properties"
 CANDIDATES = r"""() => {
  const visible=e=>e.getClientRects().length && getComputedStyle(e).visibility==='visible';
  const list=q=>[...document.querySelectorAll(q)].slice(0,500).filter(visible);
- const fields=[], records=[];
+ const fields=[], records=[], filters=[], choices=[], radios=[];
+ const safeId=s=>/^[a-zA-Z][\w-]{0,60}$/.test(s);
+ const safe=e=>!e.disabled && !e.matches(':disabled') && !e.closest('[contenteditable],[role=dialog]') &&
+   !/pay|account|address|password|token|secret|consent|terms|cart|order|delete|login|subscribe|save|agree|permission|register|submit|remove|billing|shipping/i.test(
+     [e.id,e.name,e.getAttribute('aria-label'),e.labels?.[0]?.innerText].join(' '));
+ for(const e of list('input[type=search][aria-controls]')) {
+   const id=e.getAttribute('aria-controls'), t=document.getElementById(id);
+   if(!safe(e)||e.form||e.readOnly||!safeId(id)||!t?.matches('table')||!visible(t)||
+      document.querySelectorAll('input[type=search][aria-controls="'+id+'"]').length!==1) continue;
+   const rows=[...t.querySelectorAll('tbody tr')].filter(visible);
+   if(rows.length<2||rows.length>100) continue;
+   const cells=[...rows[0].cells].reverse();
+   const term=cells.map(c=>c.innerText.trim()).find(v=>/^[A-Za-z]{4,24}$/.test(v) &&
+        rows.some(r=>!r.innerText.toLowerCase().includes(v.toLowerCase())));
+   if(term) filters.push({id,term});
+ }
+ for(const e of list('select[id],input[type=radio][id]')) {
+   if(!safeId(e.id)||!safe(e)||document.querySelectorAll('#'+e.id).length!==1) continue;
+   if(e.type==='radio'&&safeId(e.name)) {
+     radios.push({id:e.id,group:e.name,form:[...document.forms].indexOf(e.form),checked:e.checked});
+   } else if(e.type==='select-one'&&!e.form&&!e.hasAttribute('onchange')&&!e.hasAttribute('aria-controls')) {
+     const values=[...e.options].filter(o=>!o.disabled&&!o.parentElement.disabled&&
+       /^[\w -]{1,32}$/.test(o.value)&&o.value===o.value.trim()&&!/buy|delete|pay|submit|save|subscribe|account|sign|order/i.test(o.text+o.value))
+       .map(o=>o.value);
+     if(new Set(values).size>=2 && new Set(values).size===values.length)
+       choices.push({id:e.id, values:[values[0],values[values.length-1]]});
+   }
+ }
  for (const e of list('input[id],[aria-controls][id]')) {
-   if (!/^[a-zA-Z][\w-]{0,60}$/.test(e.id)||e.disabled||e.readOnly||e.matches(':disabled')||
+   if (!safe(e)||!/^[a-zA-Z][\w-]{0,60}$/.test(e.id)||e.disabled||e.readOnly||e.matches(':disabled')||
        document.querySelectorAll('#'+e.id).length!==1||e.closest('[contenteditable], [role=dialog]')) continue;
    const label=e.getAttribute('aria-label')||e.placeholder||e.id;
    if (e.type==='number' && e.willValidate) {
@@ -382,7 +409,7 @@ CANDIDATES = r"""() => {
      break;
    }
  }
- return {fields:fields.slice(0,25),records:records.slice(0,12)};
+ return {fields:fields.slice(0,25),records:records.slice(0,12),filters,choices,radios};
 }"""
 
 
@@ -422,7 +449,8 @@ def property_flows(fields):
                 add("fill", value)
                 add("assert_value", value)
                 add("assert_valid", str(valid).lower())
-        flows.append(dict(id="property_" + hashlib.sha256(key.encode()).hexdigest()[:12],
+        basis = "Declared control relationship" if field["type"] == "reveal" else "Declared field constraints"
+        flows.append(dict(basis=basis, id="property_" + hashlib.sha256(key.encode()).hexdigest()[:12],
                           title=f"{key} — {prop}", steps=steps, approved=True))
         if len(flows) == 3:
             break
@@ -442,12 +470,13 @@ def autonomous_plan(url, *, exploration_budget=0, exploration_depth=4):
             model.sample("entry")
             page.locator("a[href],input,[aria-controls],button,select").first.wait_for(state="attached", timeout=10000)
             candidates = page.evaluate(CANDIDATES)
-            if not candidates["records"] and not candidates["fields"]:
+            if not any(candidates.values()):
                 from .web_state import explore_scroll
                 explore_scroll(page, model, limit=1)
                 candidates = page.evaluate(CANDIDATES)
             model.sample("controls")
             flows = property_flows(candidates["fields"])
+            flows.extend(relationship_flows(candidates, model.data))
             if exploration_budget:
                 from .web_state import explore_states
                 explore_states(model, exploration_budget, exploration_depth)
@@ -470,16 +499,122 @@ def autonomous_plan(url, *, exploration_budget=0, exploration_depth=4):
         finally:
             browser.close()
     data = model.data
-    review = [dict(id=f["id"], steps=[f["title"]] + [
-        f'{s["action"]} {s["locator"]["value"][1:]} {s["value"] if s["value"] is not None else ""}'
+    review = [dict(id=f["id"], steps=[f["title"], "Expected from " + f["basis"]] + [
+        describe_step(s)
         for s in f["steps"]]) for f in flows]
     if detail:
+        detail["contract"]["flows"][0]["basis"] = "Approved cross-page consistency"
         flows.extend(detail["contract"]["flows"])
         review.extend(detail["review"])
-    data["scenarios"] = [dict(id=f["id"], property=f["title"], source="inferred",
-                              approval_required=True) for f in flows]
+    data["scenarios"] = [scenario_info(f) for f in flows]
     if not flows:
         return dict(model=data, review=[], contract=None)
     contract = parse_contract(dict(test_environment=True, advanced_web=True, flows=flows,
                                    approved_web_ids=[f["id"] for f in flows]))
     return dict(model=data, contract=contract.model_dump(exclude_none=True), review=review)
+
+
+def covering_rows(domains):
+    """Greedy set cover over small, prefiltered, finite partitions."""
+    from itertools import combinations, product
+    if not domains or len(domains) > 4 or any(not d or len(d) > 2 for d in domains):
+        raise ValueError("Expected one to four binary partitions")
+    choices = {row: set(combinations(enumerate(row), min(2, len(domains)))) for row in product(*domains)}
+    uncovered = set().union(*choices.values())
+    while uncovered:
+        row = max(choices, key=lambda candidate: len(choices[candidate] & uncovered))
+        uncovered -= choices.pop(row)
+        yield row
+
+
+def describe_step(step):
+    selector = step["locator"]["value"]
+    label = "linked search field" if selector.startswith("input[") else selector.lstrip("#")
+    if "tbody" in selector:
+        label = "nonmatching rows" if ":not(:has-text" in selector else "result rows"
+    value = step.get("value")
+    return " ".join([step["action"].replace("_", " "), label, '""' if value == "" else value or ""]).strip()
+
+
+def scenario_info(flow):
+    steps = flow["steps"]
+    first = next((i for i, step in enumerate(steps) if not step["action"].startswith("assert_")), 0)
+    inputs = []
+    decision_rows = []
+    for step in steps:
+        if step["action"] in ("fill", "select", "check", "tap"):
+            inputs.append(dict(control=step["locator"]["value"], value=step["value"]
+                               if step.get("value") is not None else step["action"]))
+        if step["action"] == "assert_valid" and inputs:
+            decision_rows.append(dict(inputs[-1], valid=step["value"] == "true",
+                                      partition="valid" if step["value"] == "true" else "invalid"))
+    return dict(id=flow["id"], property=flow["title"], source="inferred", basis=flow["basis"],
+                decision_rows=decision_rows,
+                preconditions=["Authorized public test page", "Unique visible enabled target"] +
+                              [describe_step(s) for s in steps[:first]],
+                test_data=inputs,
+                actions=[describe_step(s) for s in steps if not s["action"].startswith("assert_")],
+                assertions=[describe_step(s) for s in steps[first:] if s["action"].startswith("assert_")],
+                approval_required=True)
+
+
+def relationship_flows(candidates, model):
+    """Generate only from structural associations. Review precedes any execution."""
+    flows = []
+
+    def step(action, selector, value=None):
+        return dict(action=action, locator=dict(strategy="css", value=selector), value=value)
+
+    def emit(basis, title, steps):
+        key = hashlib.sha256(repr(steps).encode()).hexdigest()[:14]
+        flows.append(dict(id="relation_" + key, basis=basis, title=title, steps=steps, approved=True))
+
+    for table in candidates["filters"][:1]:
+        term = table["term"]
+        field = f'input[type=search][aria-controls="{table["id"]}"]'
+        body = "#" + table["id"] + " tbody"
+        rows = body + " tr:visible"
+        matching = rows + f':has-text("{term}")'
+        other = rows + f':not(:has-text("{term}"))'
+        # At least one witness must survive, and a known nonmatch must disappear.
+        emit("Approved filter and restoration property",
+             f'Filter the linked table by "{term}", exclude unrelated rows, then restore the original view', [
+                 step("assert_value", field, ""),
+                 step("assert_visible", f":nth-match({matching}, 1)", "true"),
+                 step("assert_visible", f":nth-match({other}, 1)", "true"),
+                 step("capture_text", body, "original"),
+                 step("fill", field, term),
+                 step("assert_value", field, term),
+                 step("assert_count", other, "0"),
+                 step("assert_visible", f":nth-match({matching}, 1)", "true"),
+                 step("fill", field, ""),
+                 step("assert_value", field, ""),
+                 step("assert_same", body, "original")])
+
+    groups = {}
+    for radio in candidates["radios"]:
+        groups.setdefault((radio["form"], radio["group"]), []).append(radio)
+    for (_, group), members in groups.items():
+        checked = [r for r in members if r["checked"]]
+        if len(checked) != 1 or len(members) < 2:
+            continue
+        a = "#" + checked[0]["id"]
+        b = "#" + next(r["id"] for r in members if not r["checked"])
+        emit("Native radio group exclusion", f"{group} — change the active option and restore it", [
+            step("assert_checked", a, "true"), step("assert_checked", b, "false"),
+            step("check", b), step("assert_checked", a, "false"), step("assert_checked", b, "true"),
+            step("check", a), step("assert_checked", a, "true"), step("assert_checked", b, "false")])
+        break
+
+    choices = candidates["choices"][:4]
+    if choices:
+        rows = list(covering_rows([c["values"] for c in choices]))
+        model["combinations"] = dict(factors=[c["id"] for c in choices], rows=rows,
+                                     partition="first and last eligible option")
+        for index, row in enumerate(rows, 1):
+            steps = [step("assert_enabled", "#" + c["id"], "true") for c in choices]
+            for action in ("select", "assert_value"):
+                steps.extend(step(action, "#" + c["id"], value) for c, value in zip(choices, row))
+            emit("Approved option retention",
+                 f"Retain each selected option after changing the other controls ({index}/{len(rows)})", steps)
+    return flows

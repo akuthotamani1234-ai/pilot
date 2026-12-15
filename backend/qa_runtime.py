@@ -173,7 +173,7 @@ class ContractRuntime:
                         self.assertion = {
                             "case_id": "contract_" + flow.id, "assertion_id": f"{flow.id}:{index}",
                             "type": step.action, "expected": step.value, "actual": None,
-                            "source": "Explicit user instruction" if self.contract.generated_web else "Approved requirement",
+                            "source": flow.basis or ("Explicit user instruction" if self.contract.generated_web else "Approved requirement"),
                             "state": "precondition" if any(not s.action.startswith("assert_")
                                                            for s in flow.steps[index:]) and all(
                                 s.action.startswith("assert_") for s in flow.steps[:index]) else "postcondition",
@@ -314,7 +314,8 @@ class ContractRuntime:
                         if isinstance(self.adapter, AndroidContractAdapter) and self.adapter.active == 'native' and step.purpose != 'test_form':
                             raise ValueError('Native selection must be explicitly marked test_form')
                         self.adapter.select(element, step.value)
-                        self.checks += 1
+                        if not self.contract.approved_web_ids:
+                            self.checks += 1
                     elif step.action == "assert_visible":
                         # A dialog fading in or a result arriving after a request: wait (bounded) for it to appear.
                         deadline = min(self.deadline, time.monotonic() + 5)
