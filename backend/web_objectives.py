@@ -239,10 +239,8 @@ RECORD = r"""([name, action]) => {
 
 
 def discover_objective(url, text, suggest=None):
-    from playwright.sync_api import sync_playwright, TimeoutError
-    from .web_state import ApplicationModel, ready
-    from .qa_contracts import origin
-    from .swarm import is_payment_url
+    from playwright.sync_api import sync_playwright
+    from .web_state import ApplicationModel
 
     if text == AUTO:
         return autonomous_plan(url)
@@ -279,41 +277,56 @@ def discover_objective(url, text, suggest=None):
 
             page = context.new_page()
             model = ApplicationModel(page, url)
-            records = []
-            address = url
-            for label in (action, None):
-                ready(page, address)
-                if label is None and page.url != address:
-                    raise ValueError("Review the redirected destination separately")
-                model.sample("document")
-                for attempt in range(3):
-                    try:
-                        page.get_by_text(name, exact=True).or_(page.get_by_title(name, exact=True)).first.wait_for(state="visible", timeout=8000)
-                        break
-                    except TimeoutError:
-                        if attempt == 2:
-                            raise
-                        page.mouse.wheel(0, 800)
-                        model.sample("scroll")
-                hits = page.evaluate(RECORD, [name, label])
-                if len(hits) != 1:
-                    raise ValueError("Unable to resolve a unique record and displayed price")
-                records.append(hits[0])
-                model.sample("record visible")
-                if label:
-                    address = hits[0]["url"]
-                    if (origin(address) != origin(url) or protected(address) or is_payment_url(address) or address == url
-                            or re.search(r"login|logout|sign[-_ ]?(in|up|out)|account|unsubscribe|cart", address, re.I)):
-                        raise ValueError("Unavailable destination")
-            source, target = records
-            model.data["relationships"] = [dict(source="inferred", relation="record to detail",
-                                                  action=action, fields=["name", "price"])]
+            return record_plan(page, model, url, text, action, name)
         finally:
             for active in browser.contexts:
                 for tab in active.pages:
                     tab.close()
                 active.close()
             browser.close()
+
+
+def safe_detail(url, address):
+    from .qa_contracts import origin
+    from .swarm import is_payment_url
+    return (origin(address) == origin(url) and not protected(address) and not is_payment_url(address)
+            and address != url and not re.search(
+                r"login|logout|sign[-_ ]?(in|up|out)|account|unsubscribe|cart|subscribe|register|confirm|activate",
+                address, re.I))
+
+
+def record_plan(page, model, url, text, action, name, source=None):
+    from playwright.sync_api import TimeoutError
+    from .web_state import ready
+
+    records = [] if source is None else [source]
+    address = url if source is None else source["url"]
+    for label in ((action, None) if source is None else (None,)):
+        if label is None and not safe_detail(url, address):
+            raise ValueError("Unavailable destination")
+        ready(page, address)
+        if label is None and page.url != address:
+            raise ValueError("Review the redirected destination separately")
+        model.sample("document")
+        for attempt in range(3):
+            try:
+                page.get_by_text(name, exact=True).or_(page.get_by_title(name, exact=True)).first.wait_for(state="visible", timeout=8000)
+                break
+            except TimeoutError:
+                if attempt == 2:
+                    raise
+                page.mouse.wheel(0, 800)
+                model.sample("scroll")
+        hits = page.evaluate(RECORD, [name, label])
+        if len(hits) != 1:
+            raise ValueError("Unable to resolve a unique record and displayed price")
+        records.append(hits[0])
+        model.sample("record visible")
+        if label:
+            address = hits[0]["url"]
+    source, target = records
+    model.data["relationships"] = [dict(source="inferred", relation="record to detail",
+                                          action=action, fields=["name", "price"])]
     steps = [dict(action=op, locator=dict(strategy="css", value=selector), value=value)
              for op, selector, value in [
                  ("assert_title" if source["truncated"] else "assert_text", source["name"], name),
@@ -379,7 +392,7 @@ def property_flows(fields):
     for field in fields:
         key = field["id"]
         if protected(key + " " + field["label"]) or re.search(
-                "pass|account|login|token|card|secret|coupon|address|email|phone|payment|order|cart|otp",
+                "pass(?!enger)|account|login|token|card|secret|coupon|address|email|phone|payment|order|cart|otp",
                 key + field["label"], re.I):
             continue
         steps = []
@@ -429,15 +442,27 @@ def autonomous_plan(url):
             model.sample("entry")
             page.locator("a[href],input,[aria-controls],button,select").first.wait_for(state="attached", timeout=10000)
             candidates = page.evaluate(CANDIDATES)
+            if not candidates["records"] and not candidates["fields"]:
+                from .web_state import explore_scroll
+                explore_scroll(page, model, limit=1)
+                candidates = page.evaluate(CANDIDATES)
             model.sample("controls")
             flows = property_flows(candidates["fields"])
-            item = None
+            detail = None
             for action, name in candidates["records"]:
                 if protected(action) or protected(name) or any(c in action+name for c in '"\r\n'):
                     continue
                 hits = page.evaluate(RECORD, [name, action])
-                if len(hits) == 1:
-                    item = (action, name)
+                if len(hits) == 1 and safe_detail(url, hits[0]["url"]):
+                    verb = f'Open "{name}"' if action == name else f'Open "{action}" for "{name}"'
+                    try:
+                        detail = record_plan(page, model, url, verb + " then verify the same name and price",
+                                             action, name, source=hits[0])
+                    except ValueError as exc:
+                        from .web_state import AccessRestricted
+                        if isinstance(exc, AccessRestricted):
+                            raise
+                        model.data["unknown"].append("Unresolved record comparison")
                     break
         finally:
             browser.close()
@@ -445,20 +470,11 @@ def autonomous_plan(url):
     review = [dict(id=f["id"], steps=[f["title"]] + [
         f'{s["action"]} {s["locator"]["value"][1:]} {s["value"] if s["value"] is not None else ""}'
         for s in f["steps"]]) for f in flows]
-    if item:
-        action, name = item
-        verb = f'Open "{name}"' if action == name else f'Open "{action}" for "{name}"'
-        try:
-            detail = discover_objective(url, verb + " then verify the same name and price")
-        except ValueError as exc:
-            from .web_state import AccessRestricted
-            if isinstance(exc, AccessRestricted):
-                raise
-            data["unknown"].append("Unresolved record comparison")
-        else:
-            flows.extend(detail["contract"]["flows"])
-            review.extend(detail["review"])
-            data = detail["model"]
+    if detail:
+        flows.extend(detail["contract"]["flows"])
+        review.extend(detail["review"])
+    data["scenarios"] = [dict(id=f["id"], property=f["title"], source="inferred",
+                              approval_required=True) for f in flows]
     if not flows:
         return dict(model=data, review=[], contract=None)
     contract = parse_contract(dict(test_environment=True, advanced_web=True, flows=flows,

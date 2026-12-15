@@ -36,3 +36,53 @@ def test_public_detail_discovery(tmp_path):
         assert plan["model"]["pages"] == ["/catalog", "/delivery"]
         row, = run_contracts(tmp_path, url, plan["contract"])["results"]
         assert row["outcome"] == "passed" and row["checks"] == 2
+
+
+def test_url_only_range_and_reporting(tmp_path):
+    import json
+    from backend.web_objectives import autonomous_plan
+    from backend.web_state import feature_coverage
+    from backend.agents.reporter import property_html
+    from backend.excel import write_workbook
+    from backend.server import _case_progress
+    from openpyxl import load_workbook
+    from tests.travel_site import TravelSite
+
+    site = TravelSite().start()
+    try:
+        plan = autonomous_plan(site.url)
+        output = run_contracts(tmp_path, site.url, plan["contract"])
+        rows = output["results"]
+        row = next(r for r in rows if "Declared range" in r["title"])
+        assert row["outcome"] == "passed" and row["checks"] == 8
+        assert [e["actual"] for e in row["contract_evidence"] if e["type"] == "assert_valid"] == [
+            "false", "true", "true", "false"]
+        cases = output["test_cases"]
+        for key, value in output.items():
+            (tmp_path / (key + ".json")).write_text(json.dumps(value))
+        coverage = feature_coverage(rows)
+        assert "Fully verified" in coverage.values()
+        assert _case_progress(tmp_path, False)["functional_coverage"] == coverage
+        sheet = load_workbook(write_workbook(tmp_path, cases, rows))["Functional coverage"]
+        assert dict(list(sheet.values)[1:]) == coverage
+        assert all(status in property_html(coverage) for status in coverage.values())
+    finally:
+        site.stop()
+
+
+def test_discovery_rule_preconditions_and_coverage():
+    from backend.web_objectives import property_flows, safe_detail
+    from backend.web_state import feature_coverage
+
+    fields = [dict(id="pass", label="Password", type="required"),
+              dict(id="passengers", label="Passengers", type="number", min="1", max="4", step="2"),
+              dict(id="toggle", label="More", type="reveal", dest="panel")]
+    flow, = property_flows(fields)
+    assert [s["action"] for s in flow["steps"]] == ["assert_visible", "tap", "assert_visible"]
+    base = "https://example.org/"
+    for address in ("https://other.example/", base+"checkout", base+"logout", base+"activate"):
+        assert not safe_detail(base, address)
+    row = dict(outcome="passed", contract_id="one", checks=0, observed_features={"form": "Requirements needed"})
+    assert feature_coverage([row]) == {"form": "Requirements needed", "Property one": "Inconclusive"}
+    for result, status in [("blocked", "Blocked"), ("not_run", "Not tested"), ("failed", "Failed")]:
+        assert feature_coverage([dict(row, outcome=result)])["Property one"] == status

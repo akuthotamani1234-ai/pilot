@@ -933,6 +933,10 @@ def reporter_agent(state: QAState) -> QAState:
     state = dict(state, results=results, failures=failures, test_cases=cases)
     failures = sorted(failures, key=lambda f: SEV_ORDER.get(f.get("severity"), 9))
     fill_case_results(cases, results, failures, run_dir / "generated_tests")  # results + evidence of every case
+    from ..web_state import feature_coverage
+    properties = feature_coverage(results)
+    if properties:
+        _write_run_text(run_dir, "functional_coverage.json", json.dumps(properties, indent=2))
     from ..requirement_tests import audit_assertions, coverage_dimensions
     audit_assertions(cases, results, run_dir)
     for case in cases:
@@ -1242,7 +1246,7 @@ def reporter_agent(state: QAState) -> QAState:
 </ul>{f'<h4>User journeys</h4><ul>{journey_rows}</ul>' if journey_rows else ''}
 {f'<h4>Blocked - protected actions that need approval</h4><ul>{blocked_rows}</ul>' if blocked_rows else ''}
 <p class="muted">An empty list of pages to visit does not mean the whole website was tested: pages that need other
-permissions, pages beyond the limits and protected actions are listed above.</p></div>""" + registry_html(run_dir, state)
+permissions, pages beyond the limits and protected actions are listed above.</p></div>""" + registry_html(run_dir, state) + property_html(properties)
     seen_html, seen_summary = vision_html(state, cases)
     coverage3_html += seen_html
 
@@ -1578,3 +1582,11 @@ function copyCode(b) {{
     ]
     return {"verdict": verdict, "report_path": str(report), "log": log,
             "results": results, "failures": failures, "test_cases": cases}
+
+def property_html(properties):
+    if not properties:
+        return ""
+    rows = "".join(f"<tr><td>{html.escape(name)}</td><td>{html.escape(status)}</td></tr>"
+                   for name, status in properties.items())
+    return ("<details><summary>Functional coverage by property and observed control</summary>"
+            "<table><tr><th>Feature</th><th>Coverage</th></tr>" + rows + "</table></details>")

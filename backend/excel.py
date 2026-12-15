@@ -452,6 +452,15 @@ def write_workbook(run_dir: Path, cases: list[dict], results: list[dict] | None 
         _cost_sheet(wb, cost)
     _coverage_sheet(wb, run_dir)
     _registry_sheet(wb, run_dir, cases)
+    from .web_state import feature_coverage
+    properties = feature_coverage(results or [])
+    if properties:
+        sheet = wb.create_sheet("Functional coverage")
+        sheet.append(["Feature", "Coverage"])
+        for feature, status in properties.items():
+            sheet.append([feature, status])
+            sheet.cell(sheet.max_row, 1).data_type = "s"
+        _style_sheet(sheet, [55, 28], [2])
     if metrics:
         _summary_sheet(wb, metrics)
 

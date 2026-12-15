@@ -72,6 +72,7 @@ class ApplicationModel:
         self.page, self.origin = page, origin(url)
         self.start = time.monotonic()
         self.data = dict(states={}, transitions=[], network=[], unknown=[], workflows=[], pages=[])
+        self.data["features"] = {}
         self.previous = None
         page.on("response", self.response)
 
@@ -95,11 +96,28 @@ class ApplicationModel:
             except Exception:
                 self.data["unknown"].append("Detached or unavailable frame")
                 continue
+            occurrences = {}
             for node in snapshot["components"]:
                 # Retain stable identities without exporting arbitrary page text or URLs.
                 node["key"] = digest(node["key"]) if node["key"] else ""
                 if node["route"]:
                     node["route"] = digest(node["route"])
+                kind = node["kind"]
+                tag = node["tag"]
+                if not re.fullmatch("[a-z-]{1,32}", kind):
+                    kind = "control"
+                identity = digest([route, len(frames), kind, node["key"], node["route"], node["type"]])
+                occurrences[identity] = occurrences.get(identity, 0) + 1
+                node["id"] = identity + "-" + str(occurrences[identity])
+                if tag in ("h1", "h2", "h3"):
+                    continue
+                actions = {"a": "navigate", "button": "activate", "select": "select",
+                           "input": "validate", "textarea": "validate", "form": "validate",
+                           "details": "expand", "dialog": "inspect", "summary": "expand"}
+                name = kind + " " + node["id"]
+                self.data["features"].setdefault(name, dict(action=actions.get(tag, "inspect"),
+                    source="observed", preconditions=["visible", "enabled"],
+                    status="Requirements needed" if tag in ("form", "button", "input", "select") else "Not tested"))
             frames.append(snapshot)
         if not frames:
             return
@@ -121,6 +139,7 @@ class ApplicationModel:
         return key
 
     def finish(self, flow, record):
+        record["observed_features"] = {name: info["status"] for name, info in self.data["features"].items()}
         verified = record["outcome"] == "passed" and record["checks"] > 0
         assertions = [item["assertion_id"] for item in record["contract_evidence"] if item["comparison"]=="passed"]
         self.data["relationships"] = []
@@ -134,7 +153,7 @@ class ApplicationModel:
                         ref = f"{flow.id}:{index}"
                         self.data["relationships"].append(dict(capture=captures[name], assertion=ref,
                             variable=name, source="verified" if ref in assertions else "inferred"))
-        self.data["workflows"].append(dict(id=flow.id, source="verified" if verified else "observed",
+        self.data["workflows"].append(dict(id=flow.id, expected_property=flow.title, source="verified" if verified else "observed",
             features=[s.action for s in flow.steps], preconditions=[e["assertion_id"] for e in
             record["contract_evidence"] if e["state"]=="precondition"], evidence=assertions))
         if not verified:
@@ -156,3 +175,23 @@ def explore_scroll(page, model, limit=2):
         after = model.sample("scroll")
         if after == before:
             break
+
+
+def feature_coverage(results):
+    """A verified workflow covers its stated property, never the entire containing page."""
+    rows = {}
+    for result in results:
+        if "observed_features" not in result:
+            continue
+        for feature, status in result["observed_features"].items():
+            rows.setdefault(feature, status)
+        evidence = result.get("contract_evidence", [])
+        complete = bool(evidence) and len(evidence) == result.get("checks") and all(
+            item.get("actual") is not None and item.get("comparison") == "passed" for item in evidence)
+        status = {"passed": "Fully verified" if complete else "Inconclusive", "failed": "Failed",
+                  "blocked": "Blocked", "not_run": "Not tested"}.get(result["outcome"], "Inconclusive")
+        if status == "Inconclusive" and any(item.get("comparison") == "passed" and
+                item.get("state") == "postcondition" for item in evidence) and result["outcome"] != "passed":
+            status = "Partially verified"
+        rows["Property " + result["contract_id"]] = status
+    return rows

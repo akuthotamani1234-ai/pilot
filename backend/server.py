@@ -633,6 +633,7 @@ def _case_progress(d: Path, executing: bool) -> dict:
     test_dir = d / "generated_tests"
     scripts_ready = test_dir.is_dir() and any(test_dir.glob("test_*.py"))
 
+    from backend.web_state import feature_coverage
     rows, unfinished = [], []
     for n, c in enumerate(cases, start=1):
         auto, how = automation_status(c, test_dir if scripts_ready else None)
@@ -679,7 +680,7 @@ def _case_progress(d: Path, executing: bool) -> dict:
         rows[i]["detail"] = f"{k} of {checks} checks done" if checks > 1 else ""
     done = sum(r["status"] in ("Passed", "Failed", "Flaky", "Skipped", "Inconclusive", "Blocked") for r in rows)
     return {
-        "cases": rows,
+        "cases": rows, "functional_coverage": feature_coverage(results),
         "done": done, "total": len(rows),
         "passed": sum(r["status"] == "Passed" for r in rows),
         "failed": sum(r["status"] in ("Failed", "Flaky") for r in rows),
@@ -3580,8 +3581,8 @@ def preview_objectives(req: RunRequest, authorization: str | None = Header(defau
     _validate(req, req.source)
     if req.auth_mode != "public" or req.environment == "production" or not req.objective_text.strip():
         raise HTTPException(400, "Choose public access and an authorized test or staging page.")
-    if req.objective_text == AUTO and (req.exclude_paths or not req.authorized):
-        raise HTTPException(400, "Automatic discovery requires an authorized public target without path exclusions.")
+    if req.objective_text == AUTO and (req.exclude_paths or req.max_pages == 1 or not req.authorized):
+        raise HTTPException(400, "Automatic discovery requires an authorized public target with a two-page budget and no path exclusions.")
     model = req.llm_model if req.llm_provider == "ollama" else ""
     if model:
         _privacy_provider("ollama", req.privacy_mode)

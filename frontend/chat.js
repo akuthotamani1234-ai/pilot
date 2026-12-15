@@ -2063,7 +2063,10 @@
         <span class="cs">${L.done < L.total ? `${L.done}/${L.total}` : L.broken ? `${L.broken} broken` : "all OK"}</span></div>` : "";
     return `<p>Execution progress: <b>${esc(posted.execText)}</b>${L.total ? ` · links ${L.done}/${L.total}` : ""}</p>
       <div class="card"><div class="bar"><i style="width:${all ? Math.round((done / all) * 100) : 0}%"></i></div>
-      <div class="cases">${list}${links}</div></div>`;
+      <div class="cases">${list}${links}</div>
+      ${Object.keys(p.functional_coverage || {}).length ?
+        `<details><summary>Functional coverage</summary>${Object.entries(p.functional_coverage).map(([name, status]) =>
+          `<div>${esc(name)} · ${esc(status)}</div>`).join("")}</details>` : ""}</div>`;
   }
 
   // ------------------------------------------------------------ 4) final report
