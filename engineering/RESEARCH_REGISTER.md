@@ -30,3 +30,9 @@ Read-only source inspection. Platform references are compatibility notes for lat
 * [honeynet/droidbot](https://github.com/honeynet/droidbot/blob/cc4cc93cc53941ccc188c59ef45ab173e2347113/droidbot/utg.py) — MIT-style license. Effective versus ineffective transitions, lines 24–45.
 * [bytedance/Fastbot_Android](https://github.com/bytedance/Fastbot_Android/blob/d057b99115caf0c315d2b3bd6950326f3a51045c/native/model/Model.cpp) — Revised license, internal use only. Model dispatch and device agent selection, lines 39–53. No code reuse.
 * [coinse/droidagent](https://github.com/coinse/droidagent/blob/d893fe6e1eaaf410eade8ed2ab1f829a6f162e0e/droidagent/agent.py) — No root license located. Observer and memory split in agent.py 15–63. No code reuse.
+
+## Phase 06 application
+Applied the pytest-xdist scheduler study above to separate completed IDs from outstanding work. Retained local ordered dispatch and isolated Playwright instances. No redistribution of uncertain actions or upstream code reuse. See the Phase 06 comparison and interruption regression.
+
+## Phase 07 local investigation
+At e18d85a6f45d7287983989ac0573622bc669076a compare backend/atlassian/bridge.py collect, latest_result, _current_result, matrix, coverage and accountability with analysis.py stale and sync.py sync_jira. The collector already records version IDs and the sync cursor uses start time. Reused those fields and source-link invalidation. No external integration code imported.

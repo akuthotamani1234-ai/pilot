@@ -11,8 +11,9 @@ The [master roadmap](MASTER_ROADMAP.md) controls order and names. The [gate reco
 | 03 Deep application discovery and state intelligence | PASS for the bounded A–H gates. Accepted by the user for that scope. |
 | 04 Autonomous functional scenario generation | PASS for supported finite controls, table filtering and restoration. |
 | 05 Independent verification and coverage closure | PASS for evidence-backed sampled option pairs |
-| 06 Bulk and parallel execution | Active |
-| 07–12 | Pending |
+| 06 Bulk and parallel execution | PASS for isolated local controls |
+| 07 Jira and Confluence integration | BLOCKED on authorized live imports and target |
+| 08–12 | Pending |
 
 ## Commit lineage
 

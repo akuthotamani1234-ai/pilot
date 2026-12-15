@@ -64,3 +64,16 @@ PASS for sampled option retention. In Studio use Rules only, public discovery on
 
 Independent browser observations in runs/phase05/independent.json include filtering 3→1→3, required validity, radio reversal and option combinations. audit.json records 30 altered evidence copies rejected as inconclusive. Regression command from checkout using management venv:
 `python -m pytest -q tests/test_phase05.py tests/test_approved_web.py tests/test_strict_web.py tests/test_web_objectives.py tests/test_advanced_web.py tests/test_phase04.py` (41 passed). Phase 05 unit checks also passed after handling locatorless steps and multiple prior IDs.
+
+## Phase 06 · 2026-12-16 · 0c0d02603444c93414b1a193e377c3077b8aa87f
+
+PASS for reviewed independent local controls. Run Studio with TEST_WORKERS=2 and LLM_PROVIDER=none. Use public Rules only discovery on https://practice.expandtesting.com/dropdown, confirm isolation, approve, compare Watch on and off. In runs/phase06 the Studio runs ending 005115 and 005220 showed peak simultaneous assertion intervals of one and two. Both screenshots and previews are in ui-1797362468394297000 and ui-1797362531563201000 respectively. Direct run_contracts with the same isolated flows, workers=1 then 2, took 7.326 and 5.107 seconds. All four runs agreed on order, four case IDs and all 16 expected/actual comparisons. Zero AI calls. This single timing comparison is not a throughput guarantee.
+
+The initial regression exposed STOP overriding interrupted cases. Restored priority for durable blocked receipts. Rerun the Phase 05 command adding tests/test_phase06.py (43 passed). Dispatch fault, resume and stop tests are local regression evidence only.
+[Local Phase 05–06 evidence](../runs/phase06/verification-evidence.zip) SHA-256 93fab391c3c1f328dd78dbbd06690e6c22aedef0e77b90592e4286761ced7eac. Ignored by Git.
+
+## Phase 07 · 2026-12-16 · e18d85a6f45d7287983989ac0573622bc669076a
+
+BLOCKED for live acceptance. No configured pilot-engine Atlassian credentials or confirmed issue, linked page and application scope. No live imports, external writes or end-to-end requirement verdict. Phase 08 has not started.
+
+Local regression only (runs/phase07/regression.log) — 303 passed in 9.52 s using `python -m pytest -q --tb=short tests/test_atlassian_*.py tests/test_jira_workflow.py tests/test_requirement_assertion_evidence.py tests/test_requirements_execution.py tests/test_requirements_api.py`. Loopback access required. The incremental import test originally used a fixed update older than the cursor. The edit now follows the first sync and the version-change assertions remain. An edited case retains the earlier receipt in history while losing current pass credit in matrix, summary and criterion reporting.
