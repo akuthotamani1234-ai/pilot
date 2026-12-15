@@ -1013,6 +1013,16 @@ def case_results(db, tenant: str, case_id: str) -> list[dict]:
 
 # ---------------------------------------------------------------- traceability and coverage
 
+def _current_result(case, analysis_stale=False):
+    """Historical receipts remain accessible but cannot certify a new revision."""
+    result = case.get("latest_result") or {}
+    if (analysis_stale or case["status"] == "stale"
+            or result.get("case_version") != case["version"]
+            or result.get("source_version") != case["source_version"]):
+        return {}
+    return result
+
+
 def matrix(db, tenant: str) -> list[dict]:
     """One row per (requirement, criterion, test case) with the latest real result; criteria without tests too."""
     from . import defects as dfx
@@ -1040,9 +1050,9 @@ def matrix(db, tenant: str) -> list[dict]:
                              "coverage": "not automatable" if not crit.automatable else "no approved test"})
                 continue
             for c in tcs:
-                r = c.get("latest_result") or {}
+                r = _current_result(c, stale)
                 status = r.get("status", "")
-                coverage = ("stale" if c["status"] == "stale" else "partial" if (r.get("requirement_coverage") or {}).get("status") == "partial" else "passed" if status == "Passed" else
+                coverage = ("stale" if stale or c["status"] == "stale" else "partial" if (r.get("requirement_coverage") or {}).get("status") == "partial" else "passed" if status == "Passed" else
                             "failed" if status in ("Failed", "Flaky") else "requires review" if status == "Requires review"
                             else "blocked" if c["status"] == "blocked"
                             or status == "Blocked" else "not automated" if status == "Not automated" else "planned")
@@ -1070,6 +1080,7 @@ def coverage(db, tenant: str) -> dict:
         d.update(analysed=True, criteria=len(a.requirement.criteria),
                  approved_scenarios=sum(1 for s in a.suggestions if s.review == ReviewStatus.accepted),
                  stale=bool(an.stale(db, tenant, a)))
+    outdated = {key for key, row in reqs.items() if row["stale"]}
     refresh(db, tenant)
     for c in list_cases(db, tenant):
         d = reqs.get(c["requirement_id"])
@@ -1077,7 +1088,7 @@ def coverage(db, tenant: str) -> dict:
             continue
         d["test_cases"] += 1
         d["stale"] = d["stale"] or c["status"] == "stale"
-        r = c.get("latest_result") or {}
+        r = _current_result(c, c["requirement_id"] in outdated)
         if r.get("status") in ("Passed", "Failed", "Flaky", "Requires review"):
             d["executed"] += 1
         d["passed"] += r.get("status") == "Passed"
@@ -1134,17 +1145,18 @@ def accountability(db, tenant: str) -> dict:
     rows, totals = [], {"criteria": 0, "criteria_passed": 0, "cases": 0, "ran": 0, "outcome": 0, "passed": 0}
     for a in store.list_analyses(db, tenant):
         req = a.requirement
+        stale = bool(an.stale(db, tenant, a))
         mine = by_req.get(req.id, [])
         crit_rows = []
         for crit in req.criteria:
             tcs = [c for c in mine if crit.id in c["criterion_ids"]]
-            passed = any((c.get("latest_result") or {}).get("status") == "Passed" for c in tcs)
+            passed = any(_current_result(c, stale).get("status") == "Passed" for c in tcs)
             crit_rows.append({"id": crit.id, "text": crit.text, "automatable": crit.automatable,
                               "approval": a.coverage.get(crit.id).value if a.coverage.get(crit.id) else "",
                               "test_cases": [c["id"] for c in tcs], "verified": passed})
         case_rows = []
         for c in mine:
-            r = c.get("latest_result") or {}
+            r = _current_result(c, stale)
             case_rows.append({
                 "id": c["id"], "title": c["title"], "status": c["status"], "kind": c.get("kind"),
                 "engine": engines.get(c["id"], ""),
@@ -1156,12 +1168,11 @@ def accountability(db, tenant: str) -> dict:
         blockers = sorted({x["reason"][:200] for x in case_rows
                            if x["outcome"] in ("Blocked", "Not automated", "blocked") and x["reason"]})
         ran = [x for x in case_rows if x["outcome"] in ran_states]
-        with_outcome = [x for x in case_rows if x["outcome"] not in ("not run yet", "approved", "draft",
-                                                                    "awaiting_approval")]
+        with_outcome = [c for c in mine if _current_result(c, stale).get("status")]
         n_crit, n_crit_ok = len(crit_rows), sum(1 for x in crit_rows if x["verified"])
         rows.append({
             "requirement": req.id, "title": req.title, "kind": req.kind, "source": req.sources[0].source_id,
-            "source_version": a.source_versions.get(req.sources[0].key), "analysis_stale": bool(an.stale(db, tenant, a)),
+            "source_version": a.source_versions.get(req.sources[0].key), "analysis_stale": stale,
             "criteria": crit_rows,
             "scenarios": {"total": len(a.suggestions),
                           "approved": sum(1 for s in a.suggestions if s.review == ReviewStatus.accepted)},

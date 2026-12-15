@@ -229,6 +229,15 @@ def test_results_come_only_from_the_runs_own_cases(db, paths, tmp_path):
     rows = {(r["criterion"], r["test_case"]): r for r in bridge.matrix(db, "t1")}
     assert any(r["coverage"] == "passed" for r in rows.values()) and any(r["result"] == "Not run" for r in rows.values())
 
+    assert bridge.accountability(db, "t1")["summary"]["requirement_coverage"] > 0
+    bridge.edit_case(db, "t1", "TC-QPL-2-1", {"expected": "Revised outcome"}, "reviewer")
+    assert bridge.latest_result(db, "t1", "TC-QPL-2-1")["status"] == "Passed"
+    assert bridge.coverage(db, "t1")["executed"] == 0
+    summary = bridge.accountability(db, "t1")["summary"]
+    assert summary["requirement_coverage"] == 0
+    assert summary["execution_coverage"] == 50  # only the second case retains a current outcome
+    assert not any(r["coverage"] == "passed" for r in bridge.matrix(db, "t1"))
+
 
 def test_a_stopped_run_marks_its_cases_cancelled(db, paths, tmp_path):
     put_story(db)
