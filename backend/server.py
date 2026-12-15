@@ -3574,12 +3574,14 @@ def preview_objectives(req: RunRequest, authorization: str | None = Header(defau
     caller = _signed_in_reader(authorization, x_qa_token, "run.write")
     if isinstance(caller, JSONResponse):
         return caller
-    from backend.web_objectives import discover_objective
+    from backend.web_objectives import discover_objective, AUTO
     from backend.config import settings
     req.website_only = True
     _validate(req, req.source)
     if req.auth_mode != "public" or req.environment == "production" or not req.objective_text.strip():
         raise HTTPException(400, "Choose public access and an authorized test or staging page.")
+    if req.objective_text == AUTO and (req.exclude_paths or not req.authorized):
+        raise HTTPException(400, "Automatic discovery requires an authorized public target without path exclusions.")
     model = req.llm_model if req.llm_provider == "ollama" else ""
     if model:
         _privacy_provider("ollama", req.privacy_mode)

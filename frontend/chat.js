@@ -1098,6 +1098,7 @@
         </div>
         <label class="wide">Workflows, expected results, user roles (plain words, no passwords)
           <textarea id="advReq" rows="3" placeholder="e.g. A visitor can search a product, add it to the cart and see it in the cart."></textarea></label>
+        <label class="tick"><input type="checkbox" id="autoProperties">Discover functional checks from the public URL</label>
         <label class="wide">Functional objectives · one scenario per line
           <textarea id="webObjectives" rows="3" maxlength="3000" placeholder='Enter "A" in "Name" then verify "Name" has value "A"'></textarea></label>
         <div id="objectiveReview" class="wide" style="white-space:pre-wrap" hidden></div>
@@ -1420,7 +1421,13 @@
     } else if (!await standardReady()) return false;
     const body = webRequest();
     if (!body) return false;
-    const objective = $("webObjectives")?.value.trim();
+    const autoProperties = $("autoProperties")?.checked;
+    if (autoProperties && ($("webObjectives")?.value.trim() || body.strict_scope)) {
+      $("aiNote").hidden = false;
+      $("aiNote").textContent = "Use URL discovery separately from objectives or strict contracts.";
+      return false;
+    }
+    const objective = autoProperties ? "Discover public functional properties" : $("webObjectives")?.value.trim();
     if (objective) {
       const note = $("aiNote");
       const review = $("objectiveReview");
@@ -1440,6 +1447,10 @@
             headers:{"Content-Type":"application/json","X-Agentic-QA":"1"}, body:JSON.stringify(body)});
           const plan = await response.json();
           if (!response.ok) { note.textContent = plan.detail; return false; }
+          if (!plan.contract) {
+            note.textContent = "No independently justified checks found. Supply a requirement to continue.";
+            return false;
+          }
           reviewedObjective = {key, plan};
           review.textContent = plan.review.map(item => item.steps.join("\n")).join("\n\n");
           if (plan.model) {

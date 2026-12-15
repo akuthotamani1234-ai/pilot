@@ -244,6 +244,8 @@ def discover_objective(url, text, suggest=None):
     from .qa_contracts import origin
     from .swarm import is_payment_url
 
+    if text == AUTO:
+        return autonomous_plan(url)
     match = re.fullmatch(r'(?:open|click) "([^"]+)" for "([^"]+)" then verify (?:the )?same name and price\.?', text.strip(), re.I)
     direct = re.fullmatch(r'open "([^"]+)" then verify (?:the )?same name and price\.?', text.strip(), re.I)
     if direct:
@@ -326,3 +328,139 @@ def discover_objective(url, text, suggest=None):
                 review=[dict(id=flow["id"], steps=[f'Confirm "{name}" and capture its name and price',
                         f'Follow "{action}" to {urlsplit(address).path}',
                         'Verify the destination, then compare the displayed name and price to the original.'])])
+
+
+AUTO = "Discover public functional properties"
+
+# Only public labels and declarative constraints leave the browser. Never sample input values.
+CANDIDATES = r"""() => {
+ const visible=e=>e.getClientRects().length && getComputedStyle(e).visibility==='visible';
+ const list=q=>[...document.querySelectorAll(q)].slice(0,500).filter(visible);
+ const fields=[], records=[];
+ for (const e of list('input[id],[aria-controls][id]')) {
+   if (!/^[a-zA-Z][\w-]{0,60}$/.test(e.id)||e.disabled||e.readOnly||e.matches(':disabled')||
+       document.querySelectorAll('#'+e.id).length!==1||e.closest('[contenteditable], [role=dialog]')) continue;
+   const label=e.getAttribute('aria-label')||e.placeholder||e.id;
+   if (e.type==='number' && e.willValidate) {
+     fields.push({id:e.id,label,type:'number',min:e.min,max:e.max,step:e.step});
+   } else if(e.type==='text' && e.required && e.willValidate && !e.pattern && e.minLength<=1 && e.maxLength!==0) {
+     fields.push({id:e.id,label,type:'required'});
+   } else if(e.matches('button[type=button],[role=tab]') && !e.form && !e.closest('form') &&
+             (e.getAttribute('aria-expanded')==='false'||e.getAttribute('aria-selected')==='false')) {
+     const dest=e.getAttribute('aria-controls'), target=document.getElementById(dest);
+     if(target && !visible(target) && /^[a-zA-Z][\w-]{0,60}$/.test(dest))
+        fields.push({id:e.id,label:e.innerText||label,type:'reveal',dest});
+   }
+ }
+ for(const a of list('a[href]')) {
+   if(records.length>=12) break;
+   const action=a.innerText.trim().replace(/\s+/g,' ');
+   if(!action||a.origin!==location.origin||a.target||a.onclick||a.hasAttribute('download')) continue;
+   for(let b=a.parentElement, i=0;b&&i<5;b=b.parentElement,i++) {
+     if(b.querySelectorAll('a[href]').length>10) break;
+     const labels=[...b.querySelectorAll('p,h1,h2,h3,h4,h5,strong,span,b')].filter(visible);
+     const money=labels.filter(e=>!e.children.length && /^(?:\p{Sc}|[A-Za-z]{1,3}\.?)\s*\d[\d,.]*$/u.test(e.innerText.trim()));
+     if(!money.length) continue;
+     const names=/^(view|show|details|open|read)\b/i.test(action)?
+       labels.filter(e=>!e.children.length&&!money.includes(e)&&!e.closest('a,button')).map(e=>e.innerText.trim()):
+       [/…$|\.\.\.$/.test(action)?a.title:action];
+     for(const name of new Set(names)) if(name && name.length<=75)
+       records.push([name===a.title?name:action,name]);
+     break;
+   }
+ }
+ return {fields:fields.slice(0,25),records:records.slice(0,12)};
+}"""
+
+
+def property_flows(fields):
+    """Enable rules only when the observed markup supports a deterministic oracle."""
+    flows = []
+    for field in fields:
+        key = field["id"]
+        if protected(key + " " + field["label"]) or re.search(
+                "pass|account|login|token|card|secret|coupon|address|email|phone|payment|order|cart|otp",
+                key + field["label"], re.I):
+            continue
+        steps = []
+
+        def add(action, value, target=key):
+            steps.append(dict(action=action, locator=dict(strategy="css", value="#" + target), value=value))
+
+        if field["type"] == "reveal":
+            prop = "Activating the control reveals its declared panel"
+            add("assert_visible", "false", field["dest"])
+            add("tap", None)
+            add("assert_visible", "true", field["dest"])
+        else:
+            if field["type"] == "required":
+                values = [("A", True), ("", False)]
+                prop = "Required text accepts one character and rejects empty input"
+            else:
+                if field["step"] not in ("", "1", "any") or not all(
+                        re.fullmatch("-?[0-9]{1,6}", field[k]) for k in ("min", "max")):
+                    continue
+                low, high = int(field["min"]), int(field["max"])
+                if low >= high:
+                    continue
+                values = [(str(x), low <= x <= high) for x in (low-1, low, high, high+1)]
+                prop = f"Declared range {low} to {high} accepts both endpoints and rejects adjacent values"
+            for value, valid in values:
+                add("fill", value)
+                add("assert_value", value)
+                add("assert_valid", str(valid).lower())
+        flows.append(dict(id="property_" + hashlib.sha256(key.encode()).hexdigest()[:12],
+                          title=f"{key} — {prop}", steps=steps, approved=True))
+        if len(flows) == 3:
+            break
+    return flows
+
+
+def autonomous_plan(url):
+    from playwright.sync_api import sync_playwright
+    from .web_state import ApplicationModel, ready
+
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        try:
+            page = public_context(browser, url).new_page()
+            model = ApplicationModel(page, url)
+            ready(page, url)
+            model.sample("entry")
+            page.locator("a[href],input,[aria-controls],button,select").first.wait_for(state="attached", timeout=10000)
+            candidates = page.evaluate(CANDIDATES)
+            model.sample("controls")
+            flows = property_flows(candidates["fields"])
+            item = None
+            for action, name in candidates["records"]:
+                if protected(action) or protected(name) or any(c in action+name for c in '"\r\n'):
+                    continue
+                hits = page.evaluate(RECORD, [name, action])
+                if len(hits) == 1:
+                    item = (action, name)
+                    break
+        finally:
+            browser.close()
+    data = model.data
+    review = [dict(id=f["id"], steps=[f["title"]] + [
+        f'{s["action"]} {s["locator"]["value"][1:]} {s["value"] if s["value"] is not None else ""}'
+        for s in f["steps"]]) for f in flows]
+    if item:
+        action, name = item
+        verb = f'Open "{name}"' if action == name else f'Open "{action}" for "{name}"'
+        try:
+            detail = discover_objective(url, verb + " then verify the same name and price")
+        except ValueError as exc:
+            from .web_state import AccessRestricted
+            if isinstance(exc, AccessRestricted):
+                raise
+            data["unknown"].append("Unresolved record comparison")
+        else:
+            flows.extend(detail["contract"]["flows"])
+            review.extend(detail["review"])
+            data = detail["model"]
+    if not flows:
+        return dict(model=data, review=[], contract=None)
+    contract = parse_contract(dict(test_environment=True, advanced_web=True, flows=flows,
+                                   approved_web_ids=[f["id"] for f in flows]))
+    return dict(model=data, contract=contract.model_dump(exclude_none=True), review=review)
