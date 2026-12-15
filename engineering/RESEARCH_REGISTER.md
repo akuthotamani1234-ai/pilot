@@ -36,3 +36,6 @@ Applied the pytest-xdist scheduler study above to separate completed IDs from ou
 
 ## Phase 07 local investigation
 At e18d85a6f45d7287983989ac0573622bc669076a compare backend/atlassian/bridge.py collect, latest_result, _current_result, matrix, coverage and accountability with analysis.py stale and sync.py sync_jira. The collector already records version IDs and the sync cursor uses start time. Reused those fields and source-link invalidation. No external integration code imported.
+
+### Toolshop preflight
+[Publisher's Sprint 5 listing](https://github.com/testsmith-io/practice-software-testing#readme) and [license](https://github.com/testsmith-io/practice-software-testing/blob/main/LICENSE) checked for Phase 07. Used the public practice site in a read-only browser. No source reuse, hosting, account changes or transactions.
