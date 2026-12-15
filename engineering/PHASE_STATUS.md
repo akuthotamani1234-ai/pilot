@@ -1,0 +1,25 @@
+# Phase status
+
+2026-12-15 · `pilot-engine` · `dev/advanced-functional-execution`
+
+The [master roadmap](MASTER_ROADMAP.md) controls order and names. The [gate record](ACCEPTANCE_EVIDENCE.md) controls evidence and scope.
+
+| Phase | Status |
+|---|---|
+| 01 Functional execution | Preserved. Focused regression checks passed. |
+| 02 English-to-contract generation | Preserved. Focused regression checks passed. |
+| 03 Deep application discovery and state intelligence | PASS for the bounded A–H gates. Submitted for acceptance. |
+| 04 Autonomous functional scenario generation | On hold pending explicit Phase 03 acceptance. |
+| 05–12 | Not opened by this change. |
+
+## Commit lineage
+
+The reported baseline `136b9d894bdf059742cef891bb0c225dc0072d43` is an ancestor. The isolated checkout already contained `3e69ba746fd3ca919a96848074e78c1dba66b2c2` and `de72a2d222629e35aad0b66c9086e7f58e6eaf00`. Both were retained. This phase reuses their contract generation and verification paths. No new scenario generator was added.
+
+Implementation tested and committed locally at `255fea68a9e6dc6605cab07eb2498920fa8c4232`. The separate `pilot` checkout on `final` remained at `1912223f8c6af42554b82b493b8f2a528bf8ed58`.
+
+## Operating boundary
+
+In Studio choose public access, Rules only, an authorized test environment and URL discovery. Explicitly allow local interactions for recursive exploration. Review the proposed comparison before approving execution. The preview can be downloaded without approving a run.
+
+Local probes are limited to five attempts by default, four recursive levels by default and a 12-second scheduling window. Individual browser waits can extend elapsed time. A control is dispatched at most once during the walk. Discovery may follow one eligible detail link separately. A general crawl, site-wide release decision and exhaustive workflow coverage are outside this acceptance result.

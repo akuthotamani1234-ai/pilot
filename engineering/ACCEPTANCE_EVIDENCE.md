@@ -1,0 +1,44 @@
+# Phase 03 acceptance evidence
+
+2026-12-15 · local Studio and Chromium · implementation `255fea68a9e6dc6605cab07eb2498920fa8c4232`
+
+**PASS for the bounded acceptance gates.** No gate failed in the final checks. Phase acceptance remains with the reviewer. The site-wide release verdict is separately **Insufficient Evidence**.
+
+## Live evidence
+
+[Local evidence archive](../runs/phase03/phase03-evidence.zip) · SHA-256 `0007f31d3a713126d841955f5312f16b3d1d08a638c8504a15a69297807bb6ca`. The run directories are ignored by Git. Keep the archive with this checkout for independent review.
+
+* [Expand Testing dropdown](https://practice.expandtesting.com/dropdown) was the unfamiliar UI. Its [practice site](https://practice.expandtesting.com/) invites automation. See [discovery](../runs/phase03/ui-1797358745375461000/discovery.json), [Studio](../runs/phase03/ui-1797358745375461000/studio.png) and [inventory](../runs/phase03/ui-1797358745375461000/inventory.xlsx).
+* [Web Scraper phone catalog](https://webscraper.io/test-sites/e-commerce/static/phones/touch) is an authorized [training site](https://webscraper.io/test-sites). The earlier baseline used its laptop category. See [discovery](../runs/phase03/ui-1797358767383626000/discovery.json), [review](../runs/phase03/ui-1797358767383626000/review.png), [final Studio screen](../runs/phase03/ui-1797358767383626000/studio.png), [approved steps](../runs/phase03/webscraper.io_20261215_234947/approved_cases.json), [results](../runs/phase03/webscraper.io_20261215_234947/results.json), [HTML](../runs/phase03/webscraper.io_20261215_234947/report.html), [Excel](../runs/phase03/webscraper.io_20261215_234947/test_cases.xlsx) and [release summary](../runs/phase03/webscraper.io_20261215_234947/summary.json).
+
+| Gate | Final observation |
+|---|---|
+| A | Studio received the two URLs, public test permissions and exploration settings. No product, application selector, instruction or JSON was supplied. |
+| B | Expand Testing yielded four distinct states with three transitions. The catalog yielded three observed states and two transitions, including a scroll observation and detail navigation. |
+| C | Qpilot selected Nokia 123. The approved runtime checked catalog identity, destination, name equality and the numeric price 24.99 against the earlier capture. Four checks passed in 3.643 s. The cross-page name is redacted in published evidence. This verifies consistency, not the correct market price. |
+| D | Three different dropdowns changed selection on the same /dropdown route. The changed node IDs match the three chosen controls. No independent requirement was available and no business pass was awarded. |
+| E | Each preview JSON inventory matched its downloaded HTML and XLSX rows. Final catalog coverage matched raw JSON, Studio case data, HTML and XLSX. Counts below. |
+| F | The action traces show three local selections, bounded scrolling and a single approved catalog navigation during execution. No form submission, account action, cart mutation or unrelated case. Public preview restricts HTTP methods, local probes block document navigation, and approved execution uses isolated contexts. Network metadata is sampled, not an independent server-side audit. |
+| G | 83 passed in 61.42 s. JavaScript syntax and Git whitespace checks passed. |
+| H | Playwright drove the actual local Studio UI through URL submission, public access, discovery, inventory downloads, catalog approval, run and completed 1/1 display. No API stubs or synthetic target sites were used for live gates. |
+
+## Coverage accounting
+
+| Inventory | Explored | Unexplored | Inaccessible | Blocked | Not tested | Requirements needed |
+|---|---:|---:|---:|---:|---:|---:|
+| Dropdown preview | 3 | 15 | 7 | 0 | 21 | 4 |
+| Catalog preview | 0 | 105 | 44 | 0 | 131 | 18 |
+
+The first four columns describe local probe disposition. The last two independently partition the same controls by verification status. Detail navigation and scrolling are page transitions. The isolated catalog execution observed all 149 preview controls plus one additional control. Its [coverage](../runs/phase03/webscraper.io_20261215_234947/functional_coverage.json) contains 131 not tested, 19 requirements needed and one separately verified property. No partial, failed, blocked or inconclusive property was recorded. Model calls, tokens and inference cost were zero.
+
+## Corrections and limits
+
+The first dropdown UI attempt timed out before a preview. Explicit Rules only selection resolved setup. An early walk revisited the same select. The final scheduler prioritizes unseen controls and never redispatches a control during recovery. The initial catalog run showed stale 0/1 progress and an erroneous start-page failure because the contract-only path skipped general crawling. The rerun displayed 1/1 and reported site-wide readiness as unassessed. General crawl page counts exclude the separate discovery graph.
+
+The explorer follows a bounded path, without exhaustive branch backtracking. Same-origin frames and open shadow roots are observable. Closed roots and foreign frames are outside scope. Form fields are observed without submission. Dialog dismissal, ARIA panel controls, menu disclosures, pagination buttons and lazy loading are guarded paths, not all independently exercised in these live runs. Changed state is observational evidence only. No claim is made about every possible UI or an entire application.
+
+Focused command from the isolated checkout:
+
+```sh
+../management/.venv/bin/python -m pytest -q --tb=short tests/test_advanced_web.py tests/test_strict_web.py tests/test_approved_web.py tests/test_web_objectives.py tests/test_guided_ui.py tests/test_qa_contracts.py tests/test_phase03.py tests/test_report_clarity.py
+```
