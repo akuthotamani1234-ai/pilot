@@ -159,3 +159,6 @@ Focused regressions at ffd683e used ../management/.venv/bin/python -m pytest -q 
 
 ### Frozen B · 17 December 2026
 See ISSUE_GATE_LEDGER.md and runs/gate-b. At 8f789aa real Studio Oscar download matched both executed cases and nine assertion IDs. Browser constraint matrix separately passed on Expand Testing. Aurora blind discovery failed to generate a single executable scenario under either budget. No acceptance credit for navigation. The subsequent 0123ee5 traversal change has 33 focused checks only. Independent inventory and both original plans retained separately.
+
+### B recovery · 17 December 2026
+See ISSUE_GATE_LEDGER.md and runs/gate-b/correction-evidence.zip. Recovered two automatically generated Magento product consistency cases in separate diagnostic runs (6 and 4 checks). Export identities checked. The focused proposal duplicates one of those flows. No model-mediated result, fresh blind score, mobile validation or new acceptance.

@@ -59,3 +59,6 @@ See [frozen completion gate ledger](ISSUE_GATE_LEDGER.md). Package A has bounded
 
 ### Frozen package checkpoint · 17 December 2026
 B remains open, holdout failed at 8f789aa (0/34 minimum scenarios generated). 0123ee5 has focused regression evidence only. A independent review remains pending. No downstream acceptance, roadmap changes or release recommendation.
+
+### B recovery checkpoint
+2f3cb5d and 733bae3 demonstrate bounded deterministic recovery. Gate B remains failed on its original blind run. Live reasoning and fresh independent acceptance blocked. No advancement or release claim.
