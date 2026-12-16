@@ -3612,14 +3612,19 @@ def preview_objectives(req: RunRequest, authorization: str | None = Header(defau
                 from backend.tenancy_store import assert_run_access
                 if any(not assert_run_access(principal_id=caller, run_id=name, audit=True).get("allowed") for name in names):
                     return JSONResponse({"detail": "Run unavailable"}, status_code=403)
-            from backend.approved_web import merge_verified_options
+            from backend.approved_web import merge_verified_options, reviewed_catalog_scope
             from backend.web_objectives import autonomous_plan
-            prior = merge_verified_options([_run_dir(name) for name in names], req.source)
-            plan = autonomous_plan(req.source, prior=prior)
+            roots = [_run_dir(name) for name in names]
+            scope = reviewed_catalog_scope(roots, req.source)
+            if scope is None:
+                plan = autonomous_plan(req.source, prior=merge_verified_options(roots, req.source))
+            else:
+                plan = autonomous_plan(req.source, verified_scope=scope, page_budget=req.max_pages or 2,
+                                       exploration_depth=req.max_depth or 4)
         elif req.explore_local_states and req.objective_text == AUTO:
             from backend.web_objectives import autonomous_plan
             plan = autonomous_plan(req.source, exploration_budget=req.max_interactions_per_page or 5,
-                                   exploration_depth=req.max_depth or 4)
+                                   exploration_depth=req.max_depth or 4, page_budget=req.max_pages or 2)
         else:
             plan = discover_objective(req.source, req.objective_text, suggest if model else None)
     except (ValueError, ArithmeticError) as error:

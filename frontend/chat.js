@@ -1100,7 +1100,7 @@
           <textarea id="advReq" rows="3" placeholder="e.g. A visitor can search a product, add it to the cart and see it in the cart."></textarea></label>
         <label class="tick"><input type="checkbox" id="autoProperties">Discover functional checks from the public URL</label>
         <label class="tick"><input type="checkbox" id="parallelLocal">I confirm independent data and permission for two concurrent local control cases (turn off Watch for parallel execution)</label>
-        <label class="wide">Prior run IDs for dropdown coverage (optional, comma-separated)<input id="closureRun" type="text" autocomplete="off"></label>
+        <label class="wide">Prior run IDs for coverage follow-up (optional, comma-separated)<input id="closureRun" type="text" autocomplete="off"></label>
         <label class="tick"><input type="checkbox" id="exploreLocal">Allow local UI interactions within the selected action and depth budgets during discovery (panels, menus, pagination, selections and checkboxes outside forms)</label>
         <label class="wide">Functional objectives · one scenario per line
           <textarea id="webObjectives" rows="3" maxlength="3000" placeholder='Enter "A" in "Name" then verify "Name" has value "A"'></textarea></label>
@@ -1483,9 +1483,9 @@
             }
           }
           const gap = plan.model?.closure;
-          if (gap) review.append("\nPrior verified pairs " + gap.verified + "/" + gap.total + " · remaining " + gap.remaining);
+          if (gap) review.append((gap.unit === "contracts" ? "\nPreviously verified contracts " : "\nPrior verified pairs ") + gap.verified + "/" + gap.total + " · remaining " + gap.remaining);
           if (!plan.contract) {
-            if (gap && !gap.remaining) { note.textContent = "All sampled pairs are covered."; return false; }
+            if (gap && !gap.remaining) { note.textContent = gap.unit === "contracts" ? "All current proposals have earlier evidence." : "All sampled pairs are covered."; return false; }
             note.textContent = "No independently justified checks found. Supply a requirement to continue.";
             return false;
           }

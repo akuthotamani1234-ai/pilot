@@ -9,7 +9,7 @@ from urllib.parse import urldefrag, urlsplit
 from .qa_contracts import contract_cases, origin, parse_contract
 from .qa_oracles import resolve_private_inputs
 from .qa_runtime import ContractRuntime
-from .safety import Scope, guard_context, redact
+from .safety import Scope, guard_context, redact, read_only_request
 
 
 class BrowserContractAdapter:
@@ -22,6 +22,7 @@ class BrowserContractAdapter:
         self.numbers = {}
         self.marker = None
         self.reserved = False
+        self.cart_post = None
         self.page, self.start_url, self.contract = page, start_url, contract
         self.stop_path = Path(stop_path) if stop_path else None
         self.origins = {origin(start_url), *[origin(u) for u in contract.allowed_origins]}
@@ -105,6 +106,72 @@ class BrowserContractAdapter:
         except Exception:
             self.model.data["unknown"].append("State unavailable at " + assertion)
 
+    def track_membership(self, flow):
+        """Join visible links to read-only list responses. Retain no response bodies."""
+        import re
+        self.filter_locator = flow.steps[0].locator
+        self.item_metadata = {}
+        self.initial_items = None
+        self.membership_trace = []
+
+        def collect(response):
+            if (response.request.resource_type not in ("xhr", "fetch") or not response.ok
+                    or not read_only_request(response.request, self.start_url)
+                    or not response.headers.get("content-type", "").startswith("application/json")):
+                return
+            try:
+                source = urlsplit(self.start_url)
+                remote = urlsplit(response.url)
+                if (remote.scheme != source.scheme or not remote.hostname or not source.hostname
+                        or (remote.hostname != source.hostname and not remote.hostname.endswith("." + source.hostname))):
+                    return
+                payload = response.json()
+                records = payload.get("data") if isinstance(payload, dict) else payload
+                if not isinstance(records, list):
+                    return
+                for record in records:
+                    if not isinstance(record, dict) or "id" not in record:
+                        continue
+                    key = str(record["id"])
+                    if not re.fullmatch(r"[\w-]{1,100}", key):
+                        continue
+                    for kind in ("category", "brand"):
+                        obj = record.get(kind)
+                        if isinstance(obj, dict) and obj.get("id") is not None:
+                            self.item_metadata.setdefault((key, kind), set()).add(str(obj["id"]))
+            except Exception:
+                return  # Missing response evidence can never satisfy the assertion.
+        self.page.on("response", collect)
+
+    def observe_membership(self, locator, phase):
+        field = self.find(self.filter_locator, optional=True)
+        if field is None:
+            return None
+        kind = (field.get_attribute("name") or "").removesuffix("_id")
+        value = field.get_attribute("value")
+        ids = locator.evaluate_all("""els => els.filter(e=>e.getClientRects().length).map(e=>{
+            const link=e.closest('a[href]');
+            return link && link.origin===location.origin ? link.pathname.split('/').pop() : null;
+        })""")
+        if not ids or not value or len(set(ids)) != len(ids):
+            return None
+        facts = [self.item_metadata.get((key, kind), set()) for key in ids]
+        if any(len(values) != 1 for values in facts):
+            return None
+        matches = sum(value in values for values in facts)
+        if phase == "mixed":
+            if not 0 < matches < len(ids):
+                return None
+            self.initial_items = set(ids)
+        elif not self.initial_items:
+            return None
+        elif phase == "matching" and matches != len(ids):
+            return "nonmatching"
+        elif phase == "restored" and (set(ids) != self.initial_items or not 0 < matches < len(ids)):
+            return "different"
+        self.membership_trace.append(dict(phase=phase, visible=len(ids), matching=matches))
+        return phase
+
     def observe_property(self, step):
         from .qa_contracts import displayed_number
         if step.action == "assert_url":
@@ -121,6 +188,8 @@ class BrowserContractAdapter:
             self.guard()
             return route(self.page.url)
         locator = self.surface.locator(step.locator.value)
+        if step.action == "assert_membership":
+            return self.observe_membership(locator, step.value)
         if step.action == "assert_order":
             import re
             labels = [v.strip() for v in locator.all_inner_texts()]
@@ -184,6 +253,42 @@ class BrowserContractAdapter:
             self.guard()
             self.marker.touch(exist_ok=False)
             self.reserved = True
+
+    def add_local_unit(self, element, path):
+        from .safety import private_cart_target
+        self.guard()
+        target = origin(self.start_url) + path
+        if (not private_cart_target(self.start_url) or not self.contract.advanced_web
+                or not self.contract.approved_web_ids or not element.evaluate(r"""(e,target)=>{
+            const f=e.form;
+            return e.matches('button[type=submit]') && !e.onclick && !e.hasAttribute('formaction') &&
+              /^add to (basket|cart)$/i.test(e.innerText.trim()) && f && !f.onsubmit && !f.target &&
+              f.method==='post' && f.action===target && f.elements.quantity?.value==='1' &&
+              [...f.elements].every(n=>n===e||n.type==='hidden'&&/^(quantity|csrf[\w-]*)$/i.test(n.name))
+        }""", target)):
+            raise ValueError("Local add-to-basket form not approved")
+        self.reserve_action()
+        self.cart_post = target
+        try:
+            with self.page.expect_response(lambda r: r.url == target and r.request.method == "POST", timeout=10000) as reply:
+                element.click(timeout=8000)
+            if self.cart_post or not 200 <= reply.value.status < 400:
+                raise ValueError("Basket submission not confirmed")
+        finally:
+            self.cart_post = None
+
+    def consume_cart_post(self, request):
+        if (not self.cart_post or request.url != self.cart_post or request.method != "POST"
+                or not request.is_navigation_request() or request.frame != self.page.main_frame
+                or request.redirected_from or request.headers.get("content-type") != "application/x-www-form-urlencoded"):
+            return False
+        from urllib.parse import parse_qs
+        import re
+        data = parse_qs(request.post_data or "", keep_blank_values=True)
+        if data.get("quantity") != ["1"] or any(not re.fullmatch(r"quantity|csrf[\w-]*", key, re.I) for key in data):
+            return False
+        self.cart_post = None
+        return True
 
     def tap(self, element):
         self.reserve_action()
@@ -381,7 +486,7 @@ def run_contracts(run_dir, url, contract_value, headless=True, completed=None, s
                     # Enforce approved origins on every navigation, before sending its request.
                     def route_request(route):
                         request = route.request
-                        if contract.advanced_web and request.method not in ("GET", "HEAD", "OPTIONS"):
+                        if contract.advanced_web and not read_only_request(request, url) and not runtime.adapter.consume_cart_post(request):
                             route.abort("blockedbyclient")
                         elif request.is_navigation_request() and origin(request.url) not in {
                             origin(url),
@@ -407,6 +512,8 @@ def run_contracts(run_dir, url, contract_value, headless=True, completed=None, s
                         if contract.advanced_web or contract.generated_web:
                             from .web_state import ApplicationModel, ready
                             runtime.adapter.model = ApplicationModel(page, url)
+                            if flows[case["contract_id"]].basis == "Reviewed item membership":
+                                runtime.adapter.track_membership(flows[case["contract_id"]])
                             first = flows[case["contract_id"]].steps[0]
                             target = first.locator.value if first.action in ("assert_text", "assert_title", "fill", "tap", "capture_text", "capture_number") else None
                             if not flows[case["contract_id"]].frame and first.action in ("assert_enabled", "assert_checked"):
@@ -456,6 +563,8 @@ def run_contracts(run_dir, url, contract_value, headless=True, completed=None, s
                         context.close()
                         if contract.approved_web_ids:
                             approved_web.finish(record, runtime, flows[case["contract_id"]], secrets + secret_values())
+                            if hasattr(runtime.adapter, "membership_trace"):
+                                record["membership_trace"] = runtime.adapter.membership_trace
                             model = getattr(runtime.adapter, "model", None)
                             if model:
                                 model.finish(flows[case["contract_id"]], record)

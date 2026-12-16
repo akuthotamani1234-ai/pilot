@@ -211,7 +211,9 @@ class ContractRuntime:
                         continue
                     optional_assertion = step.action in ("assert_visible", "assert_text", "assert_enabled", "assert_checked")
                     element = self._find(step.locator, optional=optional_assertion)
-                    if step.action == 'request_permission':
+                    if step.action == "cart_add":
+                        self.adapter.add_local_unit(element, step.value)
+                    elif step.action == 'request_permission':
                         if not isinstance(self.adapter, AndroidContractAdapter):
                             raise ValueError('Android permission requests require native emulator testing')
                         self.adapter.permissions.request(element, step.permission, self.adapter.identity(element), step.permissions)

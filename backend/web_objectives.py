@@ -5,7 +5,7 @@ import re
 from urllib.parse import urlsplit
 
 from .qa_contracts import evaluate, parse_contract, protected
-from .safety import Scope, guard_context
+from .safety import Scope, guard_context, read_only_request
 
 
 def public_context(browser, url):
@@ -17,7 +17,7 @@ def public_context(browser, url):
 
     def gate(route):
         r = route.request
-        if r.method not in ("GET", "HEAD", "OPTIONS") or (r.is_navigation_request() and
+        if not read_only_request(r, url) or (r.is_navigation_request() and
                 (not r.url.startswith(("http:", "https:")) or origin(r.url) != origin(url) or is_payment_url(r.url))):
             route.abort()
         else:
@@ -210,10 +210,10 @@ RECORD = r"""([name, action]) => {
  for(const label of [...document.querySelectorAll('h1,h2,h3,h4,h5,p,strong,span,a,td')].slice(0,3000)) {
    if(!visible(label)||!matches(label)||label.querySelector('a')) continue;
    for(let box=label.parentElement;box && box!==document.body;box=box.parentElement) {
-     const links=action?[...box.querySelectorAll('a[href]')].filter(e=>visible(e)&&(text(e)===action||(action===name&&matches(e)))):[];
+     const links=action?(box.matches('a[href]')?[box]:[...box.querySelectorAll('a[href]')]).filter(e=>visible(e)&&(text(e)===action||(action===name&&matches(e)))):[];
      if(action && links.length!==1) continue;
      const amounts=[...box.querySelectorAll('h1,h2,h3,h4,h5,p,strong,span,td,b')].filter(e=>
-       visible(e)&&!e.children.length&&/^(?:\p{Sc}|[A-Za-z]{1,3}\.?)\s*\d[\d,.]*$/u.test(text(e)));
+       visible(e)&&(!e.children.length||e.children.length===1&&/^\p{Sc}$/u.test(e.firstChild?.textContent?.trim()))&&/^(?:\p{Sc}|[A-Za-z]{1,3}\.?)\s*\d[\d,.]*$/u.test(text(e)));
      if(!amounts.length) continue;
      const nearby=amounts.filter(e=>e.parentElement===label.parentElement);
      const amount=nearby.length===1?nearby[0]:(amounts.length===1?amounts[0]:null);
@@ -225,12 +225,12 @@ RECORD = r"""([name, action]) => {
        if(!/^\/?[\w/.-]+$/.test(ref)||ref.includes("..")||link.origin!==location.origin||link.onclick||link.target||link.hasAttribute('download')) continue;
        const selector='a[href="'+ref+'"]';
        if(document.querySelectorAll(selector).length<1) continue;
-       root=box.localName+':has(> '+path(link,box).replace(/a(:nth-of-type\(\d+\))?$/,selector)+')';
+       root=box===link?selector:box.localName+':has(> '+path(link,box).replace(/a(:nth-of-type\(\d+\))?$/,selector)+')';
        if(document.querySelectorAll(root).length!==1) continue;
      }
      if(link && hits.some(hit=>hit.url===link.href && hit.display===text(amount))) break;
      hits.push({truncated:text(label)!==name,display:text(amount),name:root+' > '+path(label,box), amount:root+' > '+path(amount,box),
-                link:link?root+' > '+path(link,box):null, url:link?.href});
+                link:link===box?root+' > '+path(label,box):link?root+' > '+path(link,box):null, url:link?.href});
      break;
    }
  }
@@ -349,7 +349,7 @@ AUTO = "Discover public functional properties"
 CANDIDATES = r"""() => {
  const visible=e=>e.getClientRects().length && getComputedStyle(e).visibility==='visible';
  const list=q=>[...document.querySelectorAll(q)].slice(0,500).filter(visible);
- const fields=[], records=[], filters=[], choices=[], radios=[], sorts=[], facets=[], pages=[], lines=[], memberships=[];
+ const fields=[], records=[], filters=[], choices=[], radios=[], sorts=[], facets=[], pages=[], lines=[], memberships=[], catalogs=[];
  const safeId=s=>/^[a-zA-Z][\w-]{0,60}$/.test(s);
  const safe=e=>!e.disabled && !e.matches(':disabled') && !e.closest('[contenteditable],[role=dialog]') &&
    !/pay|account|address|password|token|secret|consent|terms|cart|order|delete|login|subscribe|save|agree|permission|register|submit|remove|billing|shipping/i.test(
@@ -498,7 +498,32 @@ CANDIDATES = r"""() => {
      break;
    }
  }
- return {fields:fields.slice(0,25),records:records.slice(0,12),filters,choices,radios,sorts,facets,pages,lines,memberships};
+ const cards=list('a[href]:has(:is(h2,h3,h4,h5,h6))').filter(a=>a.origin===location.origin &&
+   /\p{Sc}\s*\d/u.test(a.innerText)&&!a.target&&!a.onclick&&!a.hasAttribute('download'));
+ if(cards.length>=2&&cards.every(a=>a.parentElement===cards[0].parentElement)){
+   const heading=cards[0].querySelector('h2,h3,h4,h5,h6');
+   const names=cards.map(a=>a.querySelector('h2,h3,h4,h5,h6').innerText.trim());
+   const titles='a[href] '+heading.localName;
+   const ref=cards[0].getAttribute('href');
+   if(document.querySelectorAll(titles).length===cards.length && /^[\w/.-]+$/.test(ref) &&
+       /^[\p{L}0-9][\p{L}0-9 .-]{2,64}$/u.test(names[0])&&names.filter(x=>x===names[0]).length===1){
+     const catalog={titles,term:names[0],first:'a[href="'+ref+'"]'};
+     const searches=list('input[id]').filter(e=>safe(e)&&safeId(e.id)&&e.form&&e.form.method==='get'&&
+       !e.form.hasAttribute('action')&&!e.value&&['search','text'].includes(e.type)&&
+       /^search$/i.test(e.placeholder||e.ariaLabel||'')&&e.form.querySelectorAll('input').length===1);
+     if(searches.length===1){
+       const field=searches[0], submit=field.form.querySelectorAll('button[type=submit]');
+       if(submit.length===1&&/^search$/i.test(submit[0].innerText.trim())&&!submit[0].hasAttribute('formaction')&&
+          document.querySelectorAll('#'+field.id).length===1) catalog.search='#'+field.id;
+     }
+     const pagers=list('ul.pagination,ol.pagination');
+     if(pagers.length===1&&pagers[0].querySelector('li.active button')?.innerText.trim()==='1'&&
+        [...pagers[0].querySelectorAll('li button[type=button]')].some(b=>!b.form&&!b.onclick&&b.innerText.trim()==='2'))
+       catalog.pager=pagers[0].localName+'.pagination';
+     catalogs.push(catalog);
+   }
+ }
+ return {fields:fields.slice(0,25),records:records.slice(0,12),filters,choices,radios,sorts,facets,pages,lines,memberships,catalogs};
 }"""
 
 
@@ -546,7 +571,7 @@ def property_flows(fields):
     return flows
 
 
-def autonomous_plan(url, *, exploration_budget=0, exploration_depth=4, prior=None):
+def autonomous_plan(url, *, exploration_budget=0, exploration_depth=4, page_budget=2, prior=None, verified_scope=None):
     from playwright.sync_api import sync_playwright
     from .web_state import ApplicationModel, ready
 
@@ -586,6 +611,10 @@ def autonomous_plan(url, *, exploration_budget=0, exploration_depth=4, prior=Non
             else:
                 flows = property_flows(candidates["fields"])
                 flows.extend(relationship_flows(candidates, model.data))
+            initial_state = model.previous
+            root_records = record_edges(page, url, candidates)
+            if prior is None and (cart := private_cart_flow(page, candidates)):
+                flows.append(cart)
             if exploration_budget:
                 from .web_state import explore_states
                 def discover_more():
@@ -599,32 +628,26 @@ def autonomous_plan(url, *, exploration_budget=0, exploration_depth=4, prior=Non
                                     dict(group=group, state=model.previous, status="Not tested",
                                          reason="requires reviewed interaction path"))
                 explore_states(model, exploration_budget, exploration_depth, observe=discover_more)
-            detail = None
-            for action, name in candidates["records"]:
-                if protected(action) or protected(name) or any(c in action+name for c in '"\r\n'):
-                    continue
-                hits = page.evaluate(RECORD, [name, action])
-                if len(hits) == 1 and safe_detail(url, hits[0]["url"]):
-                    verb = f'Open "{name}"' if action == name else f'Open "{action}" for "{name}"'
-                    try:
-                        detail = record_plan(page, model, url, verb + " then verify the same name and price",
-                                             action, name, source=hits[0])
-                    except ValueError as exc:
-                        from .web_state import AccessRestricted
-                        if isinstance(exc, AccessRestricted):
-                            raise
-                        model.data["unknown"].append("Unresolved record comparison")
-                    break
+            details = walk_records(page, model, url, initial_state, root_records, page_budget, exploration_depth,
+                                   max(0, 100 - len(flows)))
         finally:
             browser.close()
     data = model.data
     review = [dict(id=f["id"], steps=[f["title"], "Expected from " + f["basis"]] + [
         describe_step(s)
         for s in f["steps"]]) for f in flows]
-    if detail:
+    for detail in details:
         detail["contract"]["flows"][0]["basis"] = "Approved cross-page consistency"
         flows.extend(detail["contract"]["flows"])
         review.extend(detail["review"])
+    if verified_scope is not None:
+        from .qa_contracts import Flow
+        total = len(flows)
+        flows = [f for f in flows if Flow.model_validate(f).model_dump_json(exclude={"isolated"}) not in verified_scope]
+        remaining = {f["id"] for f in flows}
+        review = [item for item in review if item["id"] in remaining]
+        data["closure"] = dict(unit="contracts", total=total, verified=total-len(flows),
+                               remaining=len(flows), missing=sorted(remaining))
     data["unknown"] = list(dict.fromkeys(data["unknown"]))
     data["scenarios"] = [scenario_info(f) for f in flows]
     if not flows:
@@ -694,6 +717,25 @@ def relationship_flows(candidates, model, *, prior=None):
         flows.append(dict(id="relation_" + key, basis=basis, title=title, steps=steps, approved=True))
 
     if prior is None:
+        for catalog in candidates.get("catalogs", []):
+            titles, first = catalog["titles"], catalog["first"]
+            if pager := catalog.get("pager"):
+                current = pager + " li.active button"
+                controls = pager + " li button[type=button]"
+                emit("Reviewed page transition", "Advance the catalog and restore the first item on return", [
+                    step("assert_text", current, "1"), step("assert_visible", first, "true"),
+                    step("tap", controls + ':text-is("2")'), step("assert_text", current, "2"),
+                    step("assert_count", first, "0"), step("assert_visible", f":nth-match({titles}, 1)", "true"),
+                    step("tap", controls + ':text-is("1")'), step("assert_text", current, "1"),
+                    step("assert_visible", first, "true")])
+            if field := catalog.get("search"):
+                term = catalog["term"]
+                emit("Reviewed exact name search", f'Find the known item "{term}" and check displayed titles for relevance', [
+                    step("assert_visible", first, "true"), step("assert_value", field, ""),
+                    step("fill", field, term),
+                    dict(step("tap", f"form:has({field}) button[type=submit]"), purpose="test_form"),
+                    step("assert_count", titles + f':not(:has-text("{term}"))', "0"),
+                    step("assert_visible", first, "true"), step("assert_text", first + " " + titles.split()[-1], term)])
         for link in candidates.get("memberships", []):
             field, body = link["field"], link["body"]
             rows = body + " > li:visible"
@@ -723,7 +765,8 @@ def relationship_flows(candidates, model, *, prior=None):
             steps = [step("assert_enabled", field, "true")]
             for value in (low, high, low):
                 steps.extend([step("select", field, value), step("assert_value", field, value)])
-            emit("Reviewed price sort direction", "Price sort control retains ascending, descending and restored selection", steps)
+            if not sort["items"]:
+                emit("Reviewed price sort direction", "Price sort control retains ascending, descending and restored selection", steps)
             if sort["items"]:
                 steps = [step("assert_enabled", field, "true")]
                 for value, direction in ((low, "ascending"), (high, "descending")):
@@ -740,6 +783,14 @@ def relationship_flows(candidates, model, *, prior=None):
                 step("check", right), step("assert_checked", left, "true"), step("assert_checked", right, "true"),
                 step("uncheck", left), step("assert_checked", right, "true"),
                 step("uncheck", right), step("assert_checked", left, "false"), step("assert_checked", right, "false")])
+            if candidates.get("catalogs") and group in ("category_id", "brand_id"):
+                titles = candidates["catalogs"][0]["titles"]
+                emit("Reviewed item membership", f"Verify all visible items match the selected {group} and restore the mixed list", [
+                    step("assert_checked", left, "false"), step("assert_membership", titles, "mixed"),
+                    step("check", left), step("assert_checked", left, "true"),
+                    step("assert_membership", titles, "matching"), step("uncheck", left),
+                    step("assert_checked", left, "false"), step("assert_membership", titles, "restored")])
+                continue
             gap = "Filter membership requires independently attributable result metadata"
             if gap not in model.setdefault("unknown", []):
                 model["unknown"].append(gap)
@@ -823,3 +874,113 @@ def measure_pairs(target, rows):
         seen.update(pairs(row))
     return dict(total=len(goals), verified=len(seen), remaining=len(goals - seen),
                 missing=sorted(goals - seen))
+
+
+def private_cart_flow(page, candidates):
+    """Discover one unambiguous, single-unit anonymous basket addition on an opted-in test store."""
+    from .safety import private_cart_target
+    if not private_cart_target(page.url):
+        return None
+    view = page.evaluate(r"""()=>[...document.querySelectorAll('button[type=button],a[href]')]
+        .filter(e=>e.getClientRects().length&&/^view (basket|cart)$/i.test(e.innerText.trim()))
+        .map(e=>[e.localName,e.innerText.trim()])""")
+    if len(view) != 1:
+        return None
+    for action, name in candidates["records"]:
+        if protected(name) or len(name) > 70:
+            continue
+        hits = page.evaluate(RECORD, [name, action])
+        if len(hits) != 1:
+            continue
+        source = hits[0]
+        path = urlsplit(source["url"]).path
+        if not re.fullmatch(r"/[\w/.-]+", path):
+            continue
+        target = page.locator(source["name"]).evaluate(r"""e=>{
+           const forms=e.closest('article,li,tr')?.querySelectorAll('form[method=post]')||[];
+           const f=forms[0], button=f?.querySelector('button[type=submit]');
+           if(forms.length===1&&button&&/^add to (basket|cart)$/i.test(button.innerText.trim())&&
+              f.elements.quantity?.value==='1'&&new URL(f.action).origin===location.origin)
+             return f.getAttribute('action');
+        }""")
+        if not target or not re.fullmatch(r"/(?:[\w-]+/)*(?:basket|cart)/add/[\w-]+/?", target):
+            continue
+        def step(action, selector, value=None):
+            return dict(action=action, locator=dict(strategy="css", value=selector), value=value)
+        button = f'form[action="{target}"] button[type=submit]'
+        title = f':is(h2,h3,h4) a[href="{path}"]'
+        basket = f'form:has({title}):has(input[name$="quantity"])'
+        steps = [step("assert_title" if source["truncated"] else "assert_text", source["name"], name),
+                 step("capture_title" if source["truncated"] else "capture_text", source["name"], "item"),
+                 step("capture_number", source["amount"], "unit"),
+                 step("cart_add", button, target), step("cart_add", button, target),
+                 step("tap", f'{view[0][0]}:text-is("{view[0][1]}")'),
+                 step("assert_same", basket+" "+title, "item"),
+                 step("assert_value", basket+' input[name$="quantity"]', "2"),
+                 step("assert_number", basket+' p:has(span:text-is("Price:"))', "unit"),
+                 step("assert_number", basket+' p:has(span:text-is("Total:"))', "unit * 2")]
+        return dict(id="local_cart", title=f"Add two units of {name} in an isolated local basket and verify quantity and subtotal",
+                    basis="Approved disposable basket", approved=True, steps=steps)
+
+
+def record_edges(page, url, candidates):
+    edges = {}
+    for action, name in candidates["records"]:
+        if protected(action) or protected(name) or any(c in action+name for c in '\"\r\n'):
+            continue
+        hits = page.evaluate(RECORD, [name, action])
+        if len(hits) == 1 and safe_detail(url, hits[0]["url"]):
+            edges.setdefault(hits[0]["url"], (action, name, hits[0]))
+    return list(edges.values())
+
+
+def walk_records(page, model, url, initial_state, edges, pages, depth, capacity):
+    """Traverse distinct read-only record links. Retain the original source and the entire replay path."""
+    from playwright.sync_api import TimeoutError as BrowserTimeout
+    from .web_state import AccessRestricted
+
+    frontier = [(initial_state, edge, [], []) for edge in reversed(edges)]
+    visited, results = {url, page.url}, []
+    attempts = 0
+    gaps = model.data.setdefault("record_gaps", [])
+    while frontier:
+        before, (action, name, hit), prefix, path = frontier.pop()
+        destination = hit["url"]
+        if destination in visited:
+            continue
+        if attempts >= pages - 1 or len(path) >= depth or len(results) >= capacity or len(prefix)+7 > 40:
+            reason = "page_budget" if attempts >= pages - 1 else "path_or_contract_budget"
+            gaps.append(dict(path=urlsplit(destination).path, reason=reason, status="Not tested"))
+            continue
+        visited.add(destination)
+        attempts += 1
+        model.previous = before
+        title = f'Open "{name}" then verify the same name and price'
+        try:
+            result = record_plan(page, model, url, title, action, name, source=hit)
+        except AccessRestricted:
+            raise
+        except (ValueError, BrowserTimeout, ConnectionError):
+            gaps.append(dict(path=urlsplit(destination).path, reason="record_unresolved", status="Inconclusive"))
+            model.data["unknown"].append("Unresolved record comparison")
+            continue
+        flow = result["contract"]["flows"][0]
+        steps = flow["steps"]
+        if results:
+            flow["id"] = "record_" + hashlib.sha256(destination.encode()).hexdigest()[:14]
+            result["contract"]["approved_web_ids"] = [flow["id"]]
+            result["review"][0]["id"] = flow["id"]
+        flow["steps"] = prefix + steps
+        review = result["review"][0]
+        review["steps"] = path + review["steps"]
+        results.append(result)
+        if pages <= 2:
+            continue
+        # Prefix has only the source check, navigation and URL check. Captures belong to the last edge.
+        route = prefix + [steps[0], steps[3], steps[4]]
+        more = record_edges(page, destination, page.evaluate(CANDIDATES))
+        for edge in reversed(more):
+            frontier.append((model.previous, edge, route, path + [f'Follow "{name}" to {urlsplit(destination).path}']))
+    model.data["record_walk"] = dict(attempts=attempts, resolved=len(results), pages=pages,
+                                     termination="budget" if any(g["status"]=="Not tested" for g in gaps) else "exhausted")
+    return results

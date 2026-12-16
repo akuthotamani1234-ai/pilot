@@ -416,3 +416,26 @@ def safe_url_for_display(url: str) -> str:
         netloc = p.hostname + (f":{p.port}" if p.port else "")
         return urlunparse(p._replace(netloc=netloc))
     return url
+
+
+def read_only_request(request, target):
+    """RFC 10008 QUERY is a data read. Keep guard_context and navigation checks in force."""
+    if request.method in ("GET", "HEAD", "OPTIONS"):
+        return True
+    if (request.method != "QUERY" or request.resource_type not in ("fetch", "xhr")
+            or request.is_navigation_request()):
+        return False
+    base, endpoint = urlparse(target), urlparse(request.url)
+    host = base.hostname
+    return bool(host and endpoint.hostname and base.scheme == endpoint.scheme == "https"
+                and (base.port or 443) == (endpoint.port or 443)
+                and not endpoint.username and not endpoint.password
+                and (endpoint.hostname == host or endpoint.hostname.endswith("." + host)))
+
+
+def private_cart_target(url):
+    """Host operator opt-in. An untrusted objective cannot enable local writes."""
+    parsed = urlparse(url)
+    return bool(parsed.scheme == "http" and parsed.hostname == "127.0.0.1"
+                and not parsed.username and not parsed.password and parsed.port
+                and os.getenv("QPILOT_LOCAL_CART_ORIGIN") == "http://" + parsed.netloc)

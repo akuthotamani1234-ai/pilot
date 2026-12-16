@@ -6,6 +6,7 @@ import time
 from urllib.parse import urlsplit
 
 from .qa_contracts import origin
+from .safety import read_only_request
 from .payment_nav import open_falling_back
 
 
@@ -289,7 +290,7 @@ def explore_states(model, budget=5, depth=4, observe=None):
 
     def local_only(route):
         request = route.request
-        if request.is_navigation_request() or request.method not in ("GET", "HEAD", "OPTIONS"):
+        if request.is_navigation_request() or not read_only_request(request, start):
             route.abort()
         else:
             route.fallback()

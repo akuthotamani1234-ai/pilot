@@ -236,3 +236,25 @@ def closure_result(model, root, url):
     return dict(before=measure_pairs(target, baseline["rows"]),
                 after=measure_pairs(target, baseline["rows"] + actual["rows"]),
                 runs=[*names, actual["run"]])
+
+
+def reviewed_catalog_scope(roots, url):
+    """Credit only identical, evidence-complete reviewed flows on the same target."""
+    from .qa_contracts import parse_contract
+    verified = set()
+    for root in roots:
+        contract = parse_contract(read_json(root / "qa_contracts.json", {}))
+        if not contract.advanced_web or not contract.approved_web_ids:
+            raise ValueError("Only approved advanced discovery runs may supply coverage")
+        if any(flow.basis == "Approved option retention" for flow in contract.flows):
+            return None
+        cases = read_json(root / "test_cases.json", [])
+        validate(contract, dict(run_dir=root, contract_only=True, test_cases=cases, url=url))
+        rows = reconcile(cases, read_json(root / "results.json", []))
+        if len(rows) != len(contract.flows):
+            raise ValueError("Incomplete prior run")
+        for flow, row in zip(contract.flows, rows):
+            if classify(row, flow) != "passed" or row["outcome"] != "passed":
+                raise ValueError("Reconcile unresolved cases before extending coverage")
+            verified.add(flow.model_dump_json(exclude={"isolated"}))
+    return verified

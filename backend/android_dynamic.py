@@ -447,3 +447,32 @@ def dynamic_summary(events: list[dict]) -> dict:
         "events": events,
         "safety_restrictions": list(SAFETY_RESTRICTIONS),
     }
+
+
+def local_record_contract(screen, config, *, approved_offline_create=False):
+    """Compile an isolated, explicitly approved empty editor into a persistence probe."""
+    import secrets
+    from .qa_contracts import parse_contract
+
+    package = config.get("package_name")
+    if (not approved_offline_create or not config.get("interaction_testing")
+            or not re.fullmatch(r"emulator-\d+", config.get("device_id", ""))
+            or config.get("app_mode") != "installed" or not package or screen.get("package_name") != package):
+        raise ValueError("Requires an approved offline editor on the selected test emulator")
+    elements = [e for e in screen["elements"] if e.get("visible") and e.get("enabled")]
+    fields = [e for e in elements if e["type"] == "input" and
+              e["resource_id"].startswith(package + ":id/") and
+              re.search(r"(?:^|[_/])title$", e["resource_id"], re.I)]
+    saves = [e for e in elements if (e["accessibility_id"] or e["text"]).lower() == "save"]
+    if len(fields) != 1 or len(saves) != 1:
+        raise ValueError("A unique title and save control are required")
+    token = "Probe " + secrets.token_hex(6)
+    title = dict(strategy="resource_id", value=fields[0]["resource_id"])
+    save = dict(strategy="accessibility_id" if saves[0]["accessibility_id"] else "text",
+                value=saves[0]["accessibility_id"] or saves[0]["text"])
+    witness = dict(action="assert_text", locator=dict(strategy="text", value=token), value=token)
+    steps = [dict(action="fill", locator=title, value=token, purpose="test_form"),
+             dict(action="tap", locator=save, purpose="test_form"), witness, dict(action="relaunch"), witness]
+    return parse_contract(dict(test_environment=True, test_mode=True, android_package=package,
+                               flows=[dict(id="record_persistence", title="Saved title survives relaunch",
+                                           steps=steps, approved=True, timeout_s=240)]))
