@@ -220,7 +220,7 @@ RECORD = r"""([name, action]) => {
      let root=path(box,document);
      if(link) {
        const ref=link.getAttribute('href');
-       if(!/^\/?[\w/.-]+$/.test(ref)||ref.includes("..")||link.origin!==location.origin||link.onclick||link.target||link.hasAttribute('download')) continue;
+       if(!/^(?:https?:\/\/[\w.-]+(?::\d+)?\/|\/?)[\w/.-]+$/.test(ref)||ref.includes("..")||link.origin!==location.origin||link.closest("form,[contenteditable]")||link.onclick||link.target||link.hasAttribute('download')) continue;
        const selector='a[href="'+ref+'"]';
        if(document.querySelectorAll(selector).length<1) continue;
        root=box===link?selector:box.localName+':has(> '+path(link,box).replace(/a(:nth-of-type\(\d+\))?$/,selector)+')';
@@ -1239,6 +1239,9 @@ def record_edges(page, url, candidates):
             continue
         hits = page.evaluate(RECORD, [name, action])
         if len(hits) == 1 and safe_detail(url, hits[0]["url"]):
+            from .qa_contracts import public_route_path
+            if not public_route_path(urlsplit(hits[0]["url"]).path):
+                continue
             edges.setdefault(hits[0]["url"], (action, name, hits[0]))
     return list(edges.values())
 
