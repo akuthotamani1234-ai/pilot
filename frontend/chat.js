@@ -1445,6 +1445,7 @@
       body.closure_run = autoProperties ? $("closureRun").value.trim() : "";
       body.explore_local_states = !!(autoProperties && $("exploreLocal")?.checked);
       const key = JSON.stringify([body.source, objective, body.auth_mode, body.environment, body.explore_local_states,
+        body.llm_provider, body.llm_model, body.privacy_mode,
         body.max_pages, body.max_depth, body.max_interactions_per_page, body.exclude_paths, body.closure_run, body.parallel_local]);
       if (reviewedObjective?.key !== key || review.hidden) {
         review.hidden = true;
@@ -1460,9 +1461,14 @@
               " · transitions: " + plan.model.transitions.length +
               " · candidate controls: " + Object.keys(plan.model.features || {}).length +
               "\n" + (plan.model.exploration || []).map(e => e.action + " · " + e.result).join("\n");
+            const reasoning = plan.model.reasoning;
+            if (reasoning) review.textContent += "\nLocal reasoning: " + reasoning.status +
+              " · model calls: " + reasoning.calls + " · page actions: " + reasoning.actions;
+            if (plan.model.verification === "failed_no_executable_contracts")
+              review.textContent += "\nUnresolved: no executable contract. No verification credit.";
             review.hidden = false;
           }
-          if (plan.review_export || (plan.model && body.explore_local_states)) {
+          if (plan.review_export || plan.model?.reasoning || (plan.model && body.explore_local_states)) {
             const save = (name, data, type) => {
               const download = document.createElement("button");
               download.type = "button";
@@ -1476,6 +1482,7 @@
               };
               review.append(document.createElement("br"), download);
             };
+            if (plan.model?.reasoning) save("reasoning.json", JSON.stringify(plan.model.reasoning, null, 2), "application/json");
             if (plan.review_export) {
               save("reviewed-scope.json", JSON.stringify(plan.review_export, null, 2), "application/json");
             }

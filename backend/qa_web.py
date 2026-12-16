@@ -251,6 +251,16 @@ class BrowserContractAdapter:
             raise ValueError("Concurrent navigation no longer matches the approved public link")
         self.approved_destination = address
 
+    def observe_public_destination(self, destination, deadline):
+        """Use only the exact public GET just bound to the current link."""
+        from .web_state import ready
+        self.guard()
+        if not destination or destination != self.approved_destination:
+            raise ValueError("No matching live navigation approval")
+        self.approved_destination = None
+        ready(self.page, destination, deadline=deadline)
+        self.guard()
+
     def observe_state(self, assertion):
         try:
             self.guard()

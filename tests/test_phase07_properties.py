@@ -201,3 +201,39 @@ def test_public_graph_replays_multihop_before_child_property(monkeypatch, siblin
     assert model.data["navigation_walk"]["route_cases"] == 1
     assert model.data["navigation_walk"]["routes_resolved"] == 2
     assert parse_contract(dict(test_environment=True, advanced_web=True,flows=[flow],approved_web_ids=[flow["id"]]))
+
+
+@pytest.mark.parametrize("reply", [{"index": True}, {"index": -2}, {"index": 2},
+                                  {"index": 0, "url": "/unexpected"}, "0", {}])
+def test_model_cannot_supply_navigation_or_expectations(reply):
+    from backend.llm import validated_choice
+    with pytest.raises(ValueError):
+        validated_choice(reply, 2)
+    assert validated_choice({"index": -1}, 2) == -1
+    assert validated_choice({"index": 1}, 2) == 1
+
+
+def test_navigation_budget_stops_before_model_contact():
+    import time
+    from backend.llm import choose_navigation
+    budget = {"calls": 1, "max_calls": 1}
+    with pytest.raises(TimeoutError):
+        choose_navigation("local", "verify", ["a", "b"], [], budget, time.monotonic()+10)
+    budget["calls"] = 0
+    with pytest.raises(TimeoutError):
+        choose_navigation("local", "verify", ["a", "b"], [], budget, time.monotonic()-1)
+    with pytest.raises(ValueError):
+        choose_navigation("name:cloud", "verify", ["a", "b"], [], budget, time.monotonic()+10)
+    assert budget["calls"] == 0
+
+
+def test_target_scope_refuses_missing_or_ambiguous_navigation():
+    from backend.web_objectives import walk_public_graph
+    entry = "https://example.test/store"
+    links = [dict(url=entry+path, label="Catalog", nav=True) for path in ("/1", "/2")]
+    for via in ("Catalog", "Missing", None):
+        model = SimpleNamespace(data={"unknown": []})
+        assert not walk_public_graph(SimpleNamespace(url=entry), model, entry, "initial",
+                                     [], links, 3, 2, 3, target="Book", section=via)
+        assert model.data["navigation_walk"]["attempts"] == 0
+        assert model.data["unknown"]

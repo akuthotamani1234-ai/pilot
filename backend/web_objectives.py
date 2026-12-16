@@ -290,7 +290,8 @@ def safe_detail(url, address):
                 address, re.I))
 
 
-def record_plan(page, model, url, text, action, name, source=None):
+def record_plan(page, model, url, text, action, name, source=None, deadline=None):
+    import time
     from playwright.sync_api import TimeoutError
     from .web_state import ready
 
@@ -299,13 +300,17 @@ def record_plan(page, model, url, text, action, name, source=None):
     for label in ((action, None) if source is None else (None,)):
         if label is None and not safe_detail(url, address):
             raise ValueError("Unavailable destination")
-        ready(page, address)
+        ready(page, address, **({"deadline": deadline} if deadline else {}))
         if label is None and page.url != address:
             raise ValueError("Review the redirected destination separately")
         model.sample("document")
         for attempt in range(3):
             try:
-                page.get_by_text(name, exact=True).or_(page.get_by_title(name, exact=True)).first.wait_for(state="visible", timeout=8000)
+                remaining = 8000 if not deadline else min(8000, int((deadline-time.monotonic())*1000))
+                if remaining <= 0:
+                    raise TimeoutError("record budget")
+                page.get_by_text(name, exact=True).or_(page.get_by_title(name, exact=True)).first.wait_for(
+                    state="visible", timeout=remaining)
                 break
             except TimeoutError:
                 if attempt == 2:
@@ -655,7 +660,83 @@ def plan_dependent_properties(current, initial, replay, data, state, flows, cont
                 row["reason"] = "no independently specified property"
 
 
-def autonomous_plan(url, *, exploration_budget=0, exploration_depth=4, page_budget=2, prior=None, verified_scope=None):
+def prioritize_link(page, queue, seen, model, planner, goal, deadline, depth, model_target):
+    """Only choose from the current document. Revalidate after inference before dispatch."""
+    import time
+    from .llm import choose_navigation
+    from .qa_web import BrowserContractAdapter
+    from .qa_contracts import Locator
+    data = model.data["reasoning"]
+    if data["status"] != "active" or time.monotonic() >= deadline:
+        return None
+    options, labels = [], []
+    for edge in queue:
+        kind, item, before, prefix, path = edge
+        if before != model.previous or len(path) >= depth:
+            continue
+        if kind == "record" and item[2]["url"] not in seen and (not model_target or item[1] == model_target):
+            queue.remove(edge)
+            queue.appendleft(edge)
+            return None
+        if kind != "link" or item["url"] in seen or len(options) >= 16:
+            continue
+        if item.get("label") and item["label"] not in labels:
+            labels.append(item["label"])
+            options.append(edge)
+    if data["calls"] >= data["max_calls"]:
+        data["status"] = "model_budget"
+        return None
+    if len(options) < 2:
+        return None
+    from .web_state import digest
+    receipt = dict(before=model.previous, candidates=len(options), operation="public_link",
+                   options=[digest(e[1]["url"]) for e in options])
+    source_url = page.url
+    data["steps"].append(receipt)
+    try:
+        index = choose_navigation(planner, goal, labels,
+            [e.get("result", "unknown") for e in data["steps"][:-1]], data, deadline)
+    except Exception as exc:
+        data.update(status="model_unavailable_or_invalid", usage_incomplete=True)
+        receipt.update(result="no_dispatch", error_type=type(exc).__name__)
+        return None
+    if index == -1:
+        receipt.update(result="abstained")
+        data["status"] = "abstained"
+        return None
+    edge = options[index]
+    item = edge[1]
+    receipt.update(index=index, result="stale_target", target=digest(item["url"]))
+    from playwright.sync_api import Error as BrowserError
+    adapter = BrowserContractAdapter(page, model.origin, parse_contract())
+    adapter.guard()
+    try:
+        if page.url != source_url:
+            raise ValueError("document changed")
+        locator = Locator(strategy="css", value=item["selector"])
+        element = adapter.find(locator, optional=True)
+        if element is None or not element.is_enabled(timeout=1000):
+            raise ValueError("missing or disabled link")
+        adapter.validate_isolated_navigation(element, urlsplit(item["url"]).path)
+        if adapter.approved_destination != item["url"] or not element.evaluate("""(a, label) =>
+            (a.innerText+" "+(a.getAttribute("aria-label")||"")).slice(0,160)===label""",
+                item["label"], timeout=1000):
+            raise ValueError("changed link")
+    except (BrowserError, ValueError) as exc:
+        receipt.update(error_type=type(exc).__name__)
+        queue.remove(edge)
+        model.data["record_gaps"].append(dict(path=urlsplit(item["url"]).path,
+                                             reason="stale_target", status="Inconclusive"))
+        model.sample("target changed")
+        receipt["after"] = model.previous
+        return ("retry", edge, source_url)
+    queue.remove(edge)
+    queue.appendleft(edge)
+    receipt["result"] = "selected"
+    return receipt, adapter
+
+
+def autonomous_plan(url, *, exploration_budget=0, exploration_depth=4, page_budget=2, prior=None, verified_scope=None, planner=None, target=None, section=None):
     from playwright.sync_api import sync_playwright, Error as BrowserError, TimeoutError as BrowserTimeout
     from .web_state import AccessRestricted, ApplicationModel, ready
 
@@ -685,13 +766,16 @@ def autonomous_plan(url, *, exploration_budget=0, exploration_depth=4, page_budg
                 flows.extend(relationship_flows(candidates, model.data, expand_options=True)
                              if verified_scope is not None else relationship_flows(candidates, model.data))
             initial_state = model.previous
+            entry_document = page.url
             root_records = record_edges(page, url, candidates)
-            root_links = public_navigation_edges(page, url, root_records) if exploration_budget and prior is None else []
-            if prior is None and (retrieval := search_submission(page, root_records)):
+            root_links = public_navigation_edges(page, url, root_records) if (exploration_budget or planner or target) and prior is None else []
+            if not target and prior is None and (retrieval := search_submission(page, root_records)):
                 flows.append(retrieval)
-            if prior is None and (cart := private_cart_flow(page, candidates)):
+            if not target and prior is None and (cart := private_cart_flow(page, candidates)):
                 flows.append(cart)
-            if exploration_budget:
+            if target:
+                flows = []
+            if exploration_budget and not target:
                 from .web_state import explore_states
                 def contains(panel, selectors):
                     return page.evaluate("""([panel,selectors])=>{
@@ -708,10 +792,27 @@ def autonomous_plan(url, *, exploration_budget=0, exploration_depth=4, page_budg
                     plan_dependent_properties(current, candidates, replay if prior is None else None,
                                               model.data, model.previous, flows, contains)
                 explore_states(model, exploration_budget, exploration_depth, observe=discover_more)
-            if exploration_budget and prior is None:
+            if target and not section and not any(e[1] == target for e in root_records):
+                # Wait only for the requested public title, never substitute a different item.
+                try:
+                    page.get_by_text(target, exact=True).first.wait_for(state="visible", timeout=5000)
+                    model.sample("focused target")
+                    initial_state = model.previous
+                    root_records = record_edges(page, url, page.evaluate(CANDIDATES))
+                except BrowserTimeout:
+                    model.data["unknown"].append("Requested record did not become visible")
+            if planner and not flows and prior is None and model.previous != initial_state:
+                # DOM hydration and scroll can replace or reorder the original links.
+                if page.url != entry_document:
+                    raise AccessRestricted("Cannot rebind changed entry document")
+                model.sample("refresh navigation candidates")
+                initial_state = model.previous
+                root_records = record_edges(page, url, page.evaluate(CANDIDATES))
+                root_links = public_navigation_edges(page, url, root_records)
+            if (exploration_budget or planner or target) and prior is None:
                 details = walk_public_graph(page, model, url, initial_state, root_records, root_links,
                                             page_budget, exploration_depth, max(0, MAX_AUTONOMOUS_PROPOSALS - len(flows)),
-                                            expand_options=verified_scope is not None)
+                                            expand_options=verified_scope is not None, planner=planner if not flows else None, target=target, section=section)
             else:
                 details = walk_records(page, model, url, initial_state, root_records, page_budget, exploration_depth,
                                        max(0, MAX_AUTONOMOUS_PROPOSALS - len(flows)))
@@ -748,6 +849,8 @@ def autonomous_plan(url, *, exploration_budget=0, exploration_depth=4, page_budg
     data["unknown"] = list(dict.fromkeys(data["unknown"]))
     data["scenarios"] = [scenario_info(f) for f in flows]
     if not flows:
+        if not (prior is not None or verified_scope is not None):
+            data.update(verification="failed_no_executable_contracts", incomplete=True)
         return dict(model=data, review=[], contract=None)
     contract = parse_contract(dict(test_environment=True, advanced_web=True, flows=flows,
                                    approved_web_ids=[f["id"] for f in flows]))
@@ -1338,11 +1441,11 @@ def public_navigation_edges(page, entry, records):
                 or protected(link["text"])
                 or not safe_detail(entry, address)):
             continue
-        edges.setdefault(address, dict(url=address, selector=f'a[href="{raw}"]', nav=link["nav"]))
+        edges.setdefault(address, dict(url=address, label=link["text"], selector=f'a[href="{raw}"]', nav=link["nav"]))
     return sorted(edges.values(), key=lambda edge: not edge["nav"])
 
 
-def walk_public_graph(page, model, entry, initial_state, records, links, pages, depth, capacity, *, expand_options=False):
+def walk_public_graph(page, model, entry, initial_state, records, links, pages, depth, capacity, *, expand_options=False, planner=None, target=None, section=None):
     """Explore public navigation and priced record links with one shared traversal budget.
 
     Reaching a document is observation, not proof. Generate a destination property
@@ -1363,23 +1466,69 @@ def walk_public_graph(page, model, entry, initial_state, records, links, pages, 
     def address(edge):
         return (edge[1][2] if edge[0] == "record" else edge[1])["url"]
 
+    import time
+    deadline = time.monotonic() + 60
+    goal = "Find a listing and compare a record identity and price, or verify a declared form constraint"
+    if target:
+        goal = "Compare the listing and detail name and price for " + target
+    if planner:
+        model.data["reasoning"] = dict(status="active", calls=0, max_calls=min(3, pages-1),
+            actions=0, max_actions=pages-1, seconds=60, cost_usd=0, max_cost_usd=0,
+            prompt_eval_count=0, eval_count=0, steps=[])
     queue = deque(candidates_for(records, links, initial_state, [], []))
+    if target:
+        # Never visit an unrelated record. Only a user-named section may precede it.
+        if section:
+            queue = deque(e for e in queue if e[0] == "link" and
+                          normalize(e[1]["label"]) == normalize(section))
+        else:
+            queue = deque(e for e in queue if e[0] == "record" and e[1][1] == target)
+        if len(queue) != 1:
+            model.data["unknown"].append("Focused target missing or ambiguous")
+            queue.clear()
     scheduled = {address(edge) for edge in queue}
     seen = {entry, page.url}
     results = []
     gaps = model.data.setdefault("record_gaps", [])
     attempts = records_resolved = routes_resolved = route_cases = 0
     while queue:
+        receipt = None
+        if target and results:
+            break
+        if planner and capacity and not results and attempts < pages - 1 and time.monotonic() < deadline:
+            receipt = prioritize_link(page, queue, seen, model, planner, goal, deadline, depth, target)
+            if receipt and receipt[0] == "retry":
+                _, stale, source_url = receipt
+                seen.add(address(stale))
+                if page.url != source_url:
+                    raise AccessRestricted("Document changed during reasoning")
+                # Discard obsolete siblings and rebuild only the affected branch.
+                queue = deque(e for e in queue if e[2] != stale[2])
+                fresh = record_edges(page, entry, page.evaluate(CANDIDATES))
+                links = public_navigation_edges(page, entry, fresh)
+                revised = candidates_for(fresh, links, model.previous, stale[3], stale[4])
+                queue.extendleft(reversed([e for e in revised if address(e) not in seen]))
+                continue
+            if receipt:
+                receipt, adapter = receipt
         kind, item, before, prefix, path = queue.popleft()
+        if target and ((kind == "record" and item[1] != target) or (kind == "link" and path)):
+            continue
         destination = item[2]["url"] if kind == "record" else item["url"]
         if destination in seen:
             continue
         seen.add(destination)
+        if planner and time.monotonic() >= deadline:
+            model.data["reasoning"]["status"] = "time_budget"
+            gaps.append(dict(path=urlsplit(destination).path, reason="time_budget", status="Not tested"))
+            continue
         if attempts >= pages - 1 or len(path) >= depth or len(results) >= capacity or len(prefix) + 3 > 40:
             gaps.append(dict(path=urlsplit(destination).path, reason="page_or_path_budget", status="Not tested"))
             continue
         attempts += 1
         model.previous = before
+        if planner:
+            model.data["reasoning"]["actions"] = attempts
         stage = "record_binding" if kind == "record" else "navigation"
         try:
             if kind == "record":
@@ -1388,7 +1537,8 @@ def walk_public_graph(page, model, entry, initial_state, records, links, pages, 
                     gaps.append(dict(path=urlsplit(destination).path, reason="contract_step_budget", status="Not tested"))
                     continue
                 title = f'Open "{action}" for "{name}" then verify the same name and price'
-                result = record_plan(page, model, entry, title, action, name, source=hit)
+                result = record_plan(page, model, entry, title, action, name, source=hit,
+                                     **({"deadline": deadline} if planner else {}))
                 flow = result["contract"]["flows"][0]
                 steps = flow["steps"]
                 flow["id"] = "record_" + hashlib.sha256(destination.encode()).hexdigest()[:14]
@@ -1406,18 +1556,33 @@ def walk_public_graph(page, model, entry, initial_state, records, links, pages, 
                     dict(action="tap", locator=dict(strategy="css", value=selector)),
                     dict(action="assert_url", locator=dict(strategy="css", value="html"), value=urlsplit(destination).path),
                 ]
-                ready(page, destination)
+                if receipt:
+                    receipt["result"] = "dispatch"
+                    adapter.observe_public_destination(destination, deadline)
+                elif planner:
+                    ready(page, destination, deadline=deadline)
+                else:
+                    ready(page, destination)
                 if page.url != destination:
                     raise ValueError("Review redirected destination separately")
                 model.sample("public route")
+                if receipt:
+                    receipt.update(after=model.previous, result="observed")
                 routes_resolved += 1
             stage = "destination_properties"
-            current = ready_candidates(page, model.data)
+            if planner:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError("observation budget")
+                current = ready_candidates(page, model.data, controls_s=min(4, remaining),
+                                           collection_s=min(14, remaining))
+            else:
+                current = ready_candidates(page, model.data)
             model.sample("route candidates")
             local_model = {}
             related = (relationship_flows(current, local_model, expand_options=True)
                        if expand_options else relationship_flows(current, local_model))
-            local = property_flows(current["fields"]) + related
+            local = [] if target else property_flows(current["fields"]) + related
             for note in local_model.get("unknown", []):
                 model.data["unknown"].append(note)
             eligible = 0
@@ -1444,6 +1609,12 @@ def walk_public_graph(page, model, entry, initial_state, records, links, pages, 
                 gaps.append(dict(path=urlsplit(destination).path, reason="no_eligible_independent_property", status="Not tested"))
             more_records = record_edges(page, entry, current)
             more_links = public_navigation_edges(page, entry, more_records)
+            if target:
+                more_links = []
+                more_records = [e for e in more_records if e[1] == target]
+                if len(more_records) != 1:
+                    model.data["unknown"].append("Focused record missing or ambiguous")
+                    more_records = []
             children = candidates_for(more_records, more_links, model.previous, route,
                                       path + [f"Follow {urlsplit(destination).path}"])
             # Give a barren entry branch one chance to reach a new child before
@@ -1461,11 +1632,17 @@ def walk_public_graph(page, model, entry, initial_state, records, links, pages, 
             model.data.update(incomplete=True, discovery_error=dict(status="blocked", reason="destination_restricted"))
             gaps.append(dict(path=urlsplit(destination).path, reason="access_restricted", status="Blocked"))
             break
-        except (ValueError, BrowserError, ConnectionError) as exc:
+        except (ValueError, BrowserError, ConnectionError, TimeoutError) as exc:
+            if receipt:
+                receipt.update(result="inconclusive", error_type=type(exc).__name__)
             gaps.append(dict(path=urlsplit(destination).path, reason="route_or_property_unresolved",
                              stage=stage, error_type=type(exc).__name__, status="Inconclusive"))
     model.data["record_walk"] = dict(attempts=attempts, resolved=records_resolved, pages=pages,
         termination="budget" if any(g["reason"] in ("page_or_path_budget", "contract_step_budget") for g in gaps) else "exhausted")
+    if planner:
+        model.data["reasoning"]["elapsed_s"] = round(time.monotonic() - (deadline - 60), 3)
+    if planner and model.data["reasoning"]["status"] == "active":
+        model.data["reasoning"]["status"] = "proposed" if results else "unresolved"
     model.data["navigation_walk"] = dict(attempts=attempts, routes_resolved=routes_resolved,
         route_cases=route_cases, record_cases=records_resolved, page_budget=pages)
     return results

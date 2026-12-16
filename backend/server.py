@@ -3627,9 +3627,17 @@ def preview_objectives(req: RunRequest, authorization: str | None = Header(defau
                 plan = autonomous_plan(req.source, verified_scope=scope, page_budget=req.max_pages or 2,
                                        exploration_depth=req.max_depth or 4,
                                        exploration_budget=(req.max_interactions_per_page or 5) if req.explore_local_states else 0)
-        elif req.explore_local_states and req.objective_text == AUTO:
+        elif (focused := re.fullmatch(r'compare name and price for "([^"\n]{1,75})"(?: via "([^"\n]{1,80})")?\.?', req.objective_text.strip(), re.I)):
             from backend.web_objectives import autonomous_plan
-            plan = autonomous_plan(req.source, exploration_budget=req.max_interactions_per_page or 5,
+            if not req.authorized or req.exclude_paths or req.max_pages == 1:
+                raise ValueError("Choose authorized public navigation with a sufficient page budget")
+            plan = autonomous_plan(req.source, target=focused[1], section=focused[2],
+                                   page_budget=req.max_pages or 3, exploration_depth=req.max_depth or 2,
+                                   planner=model or None)
+        elif (req.explore_local_states or model) and req.objective_text == AUTO:
+            from backend.web_objectives import autonomous_plan
+            plan = autonomous_plan(req.source, planner=model or None,
+                                   exploration_budget=(req.max_interactions_per_page or 5) if req.explore_local_states else 0,
                                    exploration_depth=req.max_depth or 4, page_budget=req.max_pages or 2)
         else:
             plan = discover_objective(req.source, req.objective_text, suggest if model else None)

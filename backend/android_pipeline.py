@@ -248,6 +248,8 @@ def _bounded_discovery(state, limit):
     limit["stage"] = "discovery"
     screens, actions, issues, unvisited = [], [], [], []
     deadline = limit["work"]
+    reasoning = dict(calls=0, max_calls=3, prompt_eval_count=0, eval_count=0,
+                     cost_usd=0, max_cost_usd=0, steps=[])
     seen = set()
     budget = {"used": 0, "recovery": 0}
     observed_destinations, skipped = {}, []
@@ -560,6 +562,31 @@ def _bounded_discovery(state, limit):
                                                          (e.get("text") or e.get("accessibility_id") or ""), re.I)),
                            rank(e) if config.get("app_mode") != "web" else 0)
         )
+        # Never widen the set of eligible actions or supersede specified expectations.
+        from . import llm
+        if (not state.get("ai_unavailable") and not expectations and not test_build and not budget.get("interaction_phase")
+                and config.get("app_mode") != "web" and not _discovery_stopped()
+                and config.get("llm_provider", llm.settings.llm_provider) == "ollama"
+                and llm.settings.llm_provider == "ollama"
+                and llm.llm_enabled() and reasoning["calls"] < reasoning["max_calls"]
+                and not reasoning.get("blocked") and time.monotonic() < deadline
+                and 1 < len(candidates) <= 16):
+            labels = [(e.get("accessibility_id") or e.get("text") or "").strip() for e in candidates]
+            if all(labels) and len(set(labels)) == len(labels):
+                receipt = dict(before=screen["fingerprint"], candidates=len(labels))
+                reasoning["steps"].append(receipt)
+                try:
+                    index = llm.choose_navigation(llm.settings.llm_model,
+                        "Find a new screen with verifiable public functionality", labels,
+                        [a.get("outcome", "unknown") for a in actions[-3:]], reasoning, deadline)
+                    if index >= 0:
+                        candidates.insert(0, candidates.pop(index))
+                        receipt.update(result="prioritized", element_id=candidates[0]["id"])
+                    else:
+                        receipt.update(result="abstained")
+                except Exception as exc:
+                    reasoning.update(blocked=True, usage_incomplete=True)
+                    receipt.update(result="no_model_selection", error_type=type(exc).__name__)
         cap = int(config.get("max_candidates_per_screen") or 0)
         if config.get("app_mode") != "web" and cap and len(candidates) > cap:
             for rest in candidates[cap:]:
@@ -1018,6 +1045,7 @@ def _bounded_discovery(state, limit):
         _save_json(
             run_dir / "android_discovery.json",
             {"actions": actions, "issues": issues, "unvisited": unvisited, "skipped_navigation": skipped,
+             "reasoning": reasoning,
              "bot_check": bot_check_result(bot_gate),
              "navigation_action_count": budget["used"] + budget.get("authenticated_used", 0),
              "recovery_action_count": budget["recovery"],

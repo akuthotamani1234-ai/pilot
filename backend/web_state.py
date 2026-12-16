@@ -14,11 +14,19 @@ class AccessRestricted(ValueError):
     pass
 
 
-def ready(page, url, selector=None):
+def ready(page, url, selector=None, *, deadline=None):
+    def timeout(cap):
+        if deadline is None:
+            return cap
+        remaining = int((deadline - time.monotonic())*1000)
+        if remaining <= 0:
+            raise TimeoutError("navigation budget")
+        return min(cap, remaining)
+
     from playwright.sync_api import TimeoutError as BrowserTimeout
     for attempt in range(2):
         try:
-            response, blocked = open_falling_back(page, url, timeout=30000, wait_until="commit")
+            response, blocked = open_falling_back(page, url, timeout=timeout(30000), wait_until="commit")
             break
         except BrowserTimeout:
             # Retry only an uncommitted initial GET, never a dispatched interaction.
@@ -31,11 +39,11 @@ def ready(page, url, selector=None):
             # A commit precedes subresource dispatch. Let the guarded parser settle
             # before draining routes on a failed document.
             try:
-                page.wait_for_load_state("domcontentloaded", timeout=3000)
+                page.wait_for_load_state("domcontentloaded", timeout=timeout(3000))
             except BrowserTimeout:
                 pass
         raise ConnectionError("Document unavailable")
-    page.locator(selector or "body").first.wait_for(state="visible", timeout=35000)
+    page.locator(selector or "body").first.wait_for(state="visible", timeout=timeout(35000))
     if origin(page.url) != origin(url):
         raise AccessRestricted("Unexpected destination")
 
