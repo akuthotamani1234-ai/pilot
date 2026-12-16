@@ -1,0 +1,860 @@
+[
+  {
+    "site": "https://webscraper.io/test-sites/e-commerce/static/phones/touch",
+    "commit": "96c4685fad8a1a363c173e1accf5692b8d4216aa",
+    "timing_scope": "discovery + execution",
+    "elapsed_s": 28.19,
+    "execution": "direct Qpilot contract runner; guarded public read-only; one worker",
+    "results": [
+      {
+        "contract_id": "record_8329b6d5393bca",
+        "title": "Open \"Nokia 123\" then verify the same name and price",
+        "outcome": "passed",
+        "checks": 4,
+        "duration_s": 9.298,
+        "assertions": [
+          {
+            "assertion_id": "record_8329b6d5393bca:1",
+            "type": "assert_text",
+            "expected": "Nokia 123",
+            "actual": "Nokia 123",
+            "comparison": "passed",
+            "timestamp_ns": 1797402521663407018,
+            "source": "Approved cross-page consistency",
+            "state": "precondition"
+          },
+          {
+            "assertion_id": "record_8329b6d5393bca:5",
+            "type": "assert_url",
+            "expected": "/test-sites/e-commerce/static/product/1",
+            "actual": "/test-sites/e-commerce/static/product/1",
+            "comparison": "passed",
+            "timestamp_ns": 1797402522314385003,
+            "source": "Approved cross-page consistency",
+            "state": "postcondition"
+          },
+          {
+            "assertion_id": "record_8329b6d5393bca:6",
+            "type": "assert_same",
+            "expected": "[redacted]",
+            "actual": "[redacted]",
+            "comparison": "passed",
+            "timestamp_ns": 1797402522918841567,
+            "source": "Approved cross-page consistency",
+            "state": "postcondition"
+          },
+          {
+            "assertion_id": "record_8329b6d5393bca:7",
+            "type": "assert_number",
+            "expected": "24.99",
+            "actual": "24.99",
+            "comparison": "passed",
+            "timestamp_ns": 1797402522950424941,
+            "source": "Approved cross-page consistency",
+            "state": "postcondition"
+          }
+        ]
+      },
+      {
+        "contract_id": "record_a66f2023e81fad",
+        "title": "Open \"LG Optimus\" then verify the same name and price",
+        "outcome": "passed",
+        "checks": 4,
+        "duration_s": 6.034,
+        "assertions": [
+          {
+            "assertion_id": "record_a66f2023e81fad:1",
+            "type": "assert_text",
+            "expected": "LG Optimus",
+            "actual": "LG Optimus",
+            "comparison": "passed",
+            "timestamp_ns": 1797402527584342649,
+            "source": "Approved cross-page consistency",
+            "state": "precondition"
+          },
+          {
+            "assertion_id": "record_a66f2023e81fad:5",
+            "type": "assert_url",
+            "expected": "/test-sites/e-commerce/static/product/2",
+            "actual": "/test-sites/e-commerce/static/product/2",
+            "comparison": "passed",
+            "timestamp_ns": 1797402528236313052,
+            "source": "Approved cross-page consistency",
+            "state": "postcondition"
+          },
+          {
+            "assertion_id": "record_a66f2023e81fad:6",
+            "type": "assert_same",
+            "expected": "[redacted]",
+            "actual": "[redacted]",
+            "comparison": "passed",
+            "timestamp_ns": 1797402528948432385,
+            "source": "Approved cross-page consistency",
+            "state": "postcondition"
+          },
+          {
+            "assertion_id": "record_a66f2023e81fad:7",
+            "type": "assert_number",
+            "expected": "57.99",
+            "actual": "57.99",
+            "comparison": "passed",
+            "timestamp_ns": 1797402528987795880,
+            "source": "Approved cross-page consistency",
+            "state": "postcondition"
+          }
+        ]
+      }
+    ],
+    "discovery": {
+      "pages": 3,
+      "states": 3,
+      "transitions": 2,
+      "record_walk": {
+        "attempts": 2,
+        "resolved": 2,
+        "pages": 3,
+        "termination": "budget"
+      }
+    }
+  },
+  {
+    "site": "https://practicesoftwaretesting.com/",
+    "commit": "9d685e9aa27a64369f7761c4031ffa898319e2fa",
+    "timing_scope": "execution only",
+    "elapsed_s": 104.99,
+    "execution": "direct Qpilot contract runner; guarded public read-only; one worker",
+    "results": [
+      {
+        "contract_id": "relation_6389535f86d258",
+        "title": "Advance the catalog and restore the first item on return",
+        "outcome": "passed",
+        "checks": 7,
+        "duration_s": 13.344,
+        "assertions": [
+          {
+            "assertion_id": "relation_6389535f86d258:1",
+            "type": "assert_text",
+            "expected": "1",
+            "actual": "1",
+            "comparison": "passed",
+            "timestamp_ns": 1797402592978802590,
+            "source": "Reviewed page transition",
+            "state": "precondition"
+          },
+          {
+            "assertion_id": "relation_6389535f86d258:2",
+            "type": "assert_visible",
+            "expected": "true",
+            "actual": "true",
+            "comparison": "passed",
+            "timestamp_ns": 1797402593043358130,
+            "source": "Reviewed page transition",
+            "state": "precondition"
+          },
+          {
+            "assertion_id": "relation_6389535f86d258:4",
+            "type": "assert_text",
+            "expected": "2",
+            "actual": "2",
+            "comparison": "passed",
+            "timestamp_ns": 1797402593209654176,
+            "source": "Reviewed page transition",
+            "state": "postcondition"
+          },
+          {
+            "assertion_id": "relation_6389535f86d258:5",
+            "type": "assert_count",
+            "expected": "0",
+            "actual": "0",
+            "comparison": "passed",
+            "timestamp_ns": 1797402593712595818,
+            "source": "Reviewed page transition",
+            "state": "postcondition"
+          },
+          {
+            "assertion_id": "relation_6389535f86d258:6",
+            "type": "assert_visible",
+            "expected": "true",
+            "actual": "true",
+            "comparison": "passed",
+            "timestamp_ns": 1797402593757900936,
+            "source": "Reviewed page transition",
+            "state": "postcondition"
+          },
+          {
+            "assertion_id": "relation_6389535f86d258:8",
+            "type": "assert_text",
+            "expected": "1",
+            "actual": "1",
+            "comparison": "passed",
+            "timestamp_ns": 1797402593930354453,
+            "source": "Reviewed page transition",
+            "state": "postcondition"
+          },
+          {
+            "assertion_id": "relation_6389535f86d258:9",
+            "type": "assert_visible",
+            "expected": "true",
+            "actual": "true",
+            "comparison": "passed",
+            "timestamp_ns": 1797402594433464051,
+            "source": "Reviewed page transition",
+            "state": "postcondition"
+          }
+        ]
+      },
+      {
+        "contract_id": "relation_be805b0c40e31c",
+        "title": "Find the known item \"Combination Pliers\" and check displayed titles for relevance",
+        "outcome": "passed",
+        "checks": 5,
+        "duration_s": 17.856,
+        "assertions": [
+          {
+            "assertion_id": "relation_be805b0c40e31c:1",
+            "type": "assert_visible",
+            "expected": "true",
+            "actual": "true",
+            "comparison": "passed",
+            "timestamp_ns": 1797402611510723502,
+            "source": "Reviewed exact name search",
+            "state": "precondition"
+          },
+          {
+            "assertion_id": "relation_be805b0c40e31c:2",
+            "type": "assert_value",
+            "expected": "",
+            "actual": "",
+            "comparison": "passed",
+            "timestamp_ns": 1797402611584593569,
+            "source": "Reviewed exact name search",
+            "state": "precondition"
+          },
+          {
+            "assertion_id": "relation_be805b0c40e31c:5",
+            "type": "assert_count",
+            "expected": "0",
+            "actual": "0",
+            "comparison": "passed",
+            "timestamp_ns": 1797402612239232298,
+            "source": "Reviewed exact name search",
+            "state": "postcondition"
+          },
+          {
+            "assertion_id": "relation_be805b0c40e31c:6",
+            "type": "assert_visible",
+            "expected": "true",
+            "actual": "true",
+            "comparison": "passed",
+            "timestamp_ns": 1797402612271575952,
+            "source": "Reviewed exact name search",
+            "state": "postcondition"
+          },
+          {
+            "assertion_id": "relation_be805b0c40e31c:7",
+            "type": "assert_text",
+            "expected": "Combination Pliers",
+            "actual": "Combination Pliers",
+            "comparison": "passed",
+            "timestamp_ns": 1797402612311556718,
+            "source": "Reviewed exact name search",
+            "state": "postcondition"
+          }
+        ]
+      },
+      {
+        "contract_id": "relation_e2821245032058",
+        "title": "Visible prices follow both declared sort directions",
+        "outcome": "failed",
+        "checks": 2,
+        "duration_s": 13.65,
+        "failure_kind": "assertion_mismatch",
+        "assertions": [
+          {
+            "assertion_id": "relation_e2821245032058:1",
+            "type": "assert_enabled",
+            "expected": "true",
+            "actual": "true",
+            "comparison": "passed",
+            "timestamp_ns": 1797402617853926243,
+            "source": "Declared numeric ordering",
+            "state": "precondition"
+          },
+          {
+            "assertion_id": "relation_e2821245032058:3",
+            "type": "assert_value",
+            "expected": "price,asc",
+            "actual": "price,asc",
+            "comparison": "passed",
+            "timestamp_ns": 1797402617930993754,
+            "source": "Declared numeric ordering",
+            "state": "postcondition"
+          },
+          {
+            "assertion_id": "relation_e2821245032058:4",
+            "type": "assert_order",
+            "expected": "ascending",
+            "actual": "[redacted]",
+            "comparison": "mismatch",
+            "timestamp_ns": 1797402625999068320,
+            "source": "Declared numeric ordering",
+            "state": "postcondition"
+          }
+        ]
+      },
+      {
+        "contract_id": "relation_207e88ecd5ac72",
+        "title": "Check sibling category_id filters independently and restore both",
+        "outcome": "passed",
+        "checks": 8,
+        "duration_s": 10.094,
+        "assertions": [
+          {
+            "assertion_id": "relation_207e88ecd5ac72:1",
+            "type": "assert_checked",
+            "expected": "false",
+            "actual": "false",
+            "comparison": "passed",
+            "timestamp_ns": 1797402635519441267,
+            "source": "Independent checkbox states",
+            "state": "precondition"
+          },
+          {
+            "assertion_id": "relation_207e88ecd5ac72:2",
+            "type": "assert_checked",
+            "expected": "false",
+            "actual": "false",
+            "comparison": "passed",
+            "timestamp_ns": 1797402635562780693,
+            "source": "Independent checkbox states",
+            "state": "precondition"
+          },
+          {
+            "assertion_id": "relation_207e88ecd5ac72:4",
+            "type": "assert_checked",
+            "expected": "true",
+            "actual": "true",
+            "comparison": "passed",
+            "timestamp_ns": 1797402635693856756,
+            "source": "Independent checkbox states",
+            "state": "postcondition"
+          },
+          {
+            "assertion_id": "relation_207e88ecd5ac72:6",
+            "type": "assert_checked",
+            "expected": "true",
+            "actual": "true",
+            "comparison": "passed",
+            "timestamp_ns": 1797402635784301626,
+            "source": "Independent checkbox states",
+            "state": "postcondition"
+          },
+          {
+            "assertion_id": "relation_207e88ecd5ac72:7",
+            "type": "assert_checked",
+            "expected": "true",
+            "actual": "true",
+            "comparison": "passed",
+            "timestamp_ns": 1797402635822302349,
+            "source": "Independent checkbox states",
+            "state": "postcondition"
+          },
+          {
+            "assertion_id": "relation_207e88ecd5ac72:9",
+            "type": "assert_checked",
+            "expected": "true",
+            "actual": "true",
+            "comparison": "passed",
+            "timestamp_ns": 1797402635934431842,
+            "source": "Independent checkbox states",
+            "state": "postcondition"
+          },
+          {
+            "assertion_id": "relation_207e88ecd5ac72:11",
+            "type": "assert_checked",
+            "expected": "false",
+            "actual": "false",
+            "comparison": "passed",
+            "timestamp_ns": 1797402636036664543,
+            "source": "Independent checkbox states",
+            "state": "postcondition"
+          },
+          {
+            "assertion_id": "relation_207e88ecd5ac72:12",
+            "type": "assert_checked",
+            "expected": "false",
+            "actual": "false",
+            "comparison": "passed",
+            "timestamp_ns": 1797402636068492714,
+            "source": "Independent checkbox states",
+            "state": "postcondition"
+          }
+        ]
+      },
+      {
+        "contract_id": "relation_6c435dadae5178",
+        "title": "Verify all visible items match the selected category_id and restore the mixed list",
+        "outcome": "passed",
+        "checks": 6,
+        "duration_s": 12.108,
+        "membership_trace": [
+          {
+            "phase": "mixed",
+            "visible": 9,
+            "matching": 4
+          },
+          {
+            "phase": "matching",
+            "visible": 7,
+            "matching": 7
+          },
+          {
+            "phase": "restored",
+            "visible": 9,
+            "matching": 4
+          }
+        ],
+        "assertions": [
+          {
+            "assertion_id": "relation_6c435dadae5178:1",
+            "type": "assert_checked",
+            "expected": "false",
+            "actual": "false",
+            "comparison": "passed",
+            "timestamp_ns": 1797402646836848784,
+            "source": "Reviewed item membership",
+            "state": "precondition"
+          },
+          {
+            "assertion_id": "relation_6c435dadae5178:2",
+            "type": "assert_membership",
+            "expected": "mixed",
+            "actual": "mixed",
+            "comparison": "passed",
+            "timestamp_ns": 1797402646871175328,
+            "source": "Reviewed item membership",
+            "state": "precondition"
+          },
+          {
+            "assertion_id": "relation_6c435dadae5178:4",
+            "type": "assert_checked",
+            "expected": "true",
+            "actual": "true",
+            "comparison": "passed",
+            "timestamp_ns": 1797402646968048090,
+            "source": "Reviewed item membership",
+            "state": "postcondition"
+          },
+          {
+            "assertion_id": "relation_6c435dadae5178:5",
+            "type": "assert_membership",
+            "expected": "matching",
+            "actual": "matching",
+            "comparison": "passed",
+            "timestamp_ns": 1797402647499469419,
+            "source": "Reviewed item membership",
+            "state": "postcondition"
+          },
+          {
+            "assertion_id": "relation_6c435dadae5178:7",
+            "type": "assert_checked",
+            "expected": "false",
+            "actual": "false",
+            "comparison": "passed",
+            "timestamp_ns": 1797402647607738782,
+            "source": "Reviewed item membership",
+            "state": "postcondition"
+          },
+          {
+            "assertion_id": "relation_6c435dadae5178:8",
+            "type": "assert_membership",
+            "expected": "restored",
+            "actual": "restored",
+            "comparison": "passed",
+            "timestamp_ns": 1797402648123092395,
+            "source": "Reviewed item membership",
+            "state": "postcondition"
+          }
+        ]
+      },
+      {
+        "contract_id": "relation_9cf1839d06e9ce",
+        "title": "Check sibling brand_id filters independently and restore both",
+        "outcome": "passed",
+        "checks": 8,
+        "duration_s": 12.104,
+        "assertions": [
+          {
+            "assertion_id": "relation_9cf1839d06e9ce:1",
+            "type": "assert_checked",
+            "expected": "false",
+            "actual": "false",
+            "comparison": "passed",
+            "timestamp_ns": 1797402659661020208,
+            "source": "Independent checkbox states",
+            "state": "precondition"
+          },
+          {
+            "assertion_id": "relation_9cf1839d06e9ce:2",
+            "type": "assert_checked",
+            "expected": "false",
+            "actual": "false",
+            "comparison": "passed",
+            "timestamp_ns": 1797402659700791665,
+            "source": "Independent checkbox states",
+            "state": "precondition"
+          },
+          {
+            "assertion_id": "relation_9cf1839d06e9ce:4",
+            "type": "assert_checked",
+            "expected": "true",
+            "actual": "true",
+            "comparison": "passed",
+            "timestamp_ns": 1797402659809143192,
+            "source": "Independent checkbox states",
+            "state": "postcondition"
+          },
+          {
+            "assertion_id": "relation_9cf1839d06e9ce:6",
+            "type": "assert_checked",
+            "expected": "true",
+            "actual": "true",
+            "comparison": "passed",
+            "timestamp_ns": 1797402659918271810,
+            "source": "Independent checkbox states",
+            "state": "postcondition"
+          },
+          {
+            "assertion_id": "relation_9cf1839d06e9ce:7",
+            "type": "assert_checked",
+            "expected": "true",
+            "actual": "true",
+            "comparison": "passed",
+            "timestamp_ns": 1797402659956273676,
+            "source": "Independent checkbox states",
+            "state": "postcondition"
+          },
+          {
+            "assertion_id": "relation_9cf1839d06e9ce:9",
+            "type": "assert_checked",
+            "expected": "true",
+            "actual": "true",
+            "comparison": "passed",
+            "timestamp_ns": 1797402660067758524,
+            "source": "Independent checkbox states",
+            "state": "postcondition"
+          },
+          {
+            "assertion_id": "relation_9cf1839d06e9ce:11",
+            "type": "assert_checked",
+            "expected": "false",
+            "actual": "false",
+            "comparison": "passed",
+            "timestamp_ns": 1797402660187169995,
+            "source": "Independent checkbox states",
+            "state": "postcondition"
+          },
+          {
+            "assertion_id": "relation_9cf1839d06e9ce:12",
+            "type": "assert_checked",
+            "expected": "false",
+            "actual": "false",
+            "comparison": "passed",
+            "timestamp_ns": 1797402660244690926,
+            "source": "Independent checkbox states",
+            "state": "postcondition"
+          }
+        ]
+      },
+      {
+        "contract_id": "relation_b840f30a5097e3",
+        "title": "Verify all visible items match the selected brand_id and restore the mixed list",
+        "outcome": "passed",
+        "checks": 6,
+        "duration_s": 12.23,
+        "membership_trace": [
+          {
+            "phase": "mixed",
+            "visible": 9,
+            "matching": 5
+          },
+          {
+            "phase": "matching",
+            "visible": 3,
+            "matching": 3
+          },
+          {
+            "phase": "restored",
+            "visible": 9,
+            "matching": 5
+          }
+        ],
+        "assertions": [
+          {
+            "assertion_id": "relation_b840f30a5097e3:1",
+            "type": "assert_checked",
+            "expected": "false",
+            "actual": "false",
+            "comparison": "passed",
+            "timestamp_ns": 1797402671166666809,
+            "source": "Reviewed item membership",
+            "state": "precondition"
+          },
+          {
+            "assertion_id": "relation_b840f30a5097e3:2",
+            "type": "assert_membership",
+            "expected": "mixed",
+            "actual": "mixed",
+            "comparison": "passed",
+            "timestamp_ns": 1797402671227685376,
+            "source": "Reviewed item membership",
+            "state": "precondition"
+          },
+          {
+            "assertion_id": "relation_b840f30a5097e3:4",
+            "type": "assert_checked",
+            "expected": "true",
+            "actual": "true",
+            "comparison": "passed",
+            "timestamp_ns": 1797402671421214151,
+            "source": "Reviewed item membership",
+            "state": "postcondition"
+          },
+          {
+            "assertion_id": "relation_b840f30a5097e3:5",
+            "type": "assert_membership",
+            "expected": "matching",
+            "actual": "matching",
+            "comparison": "passed",
+            "timestamp_ns": 1797402671832248037,
+            "source": "Reviewed item membership",
+            "state": "postcondition"
+          },
+          {
+            "assertion_id": "relation_b840f30a5097e3:7",
+            "type": "assert_checked",
+            "expected": "false",
+            "actual": "false",
+            "comparison": "passed",
+            "timestamp_ns": 1797402672089650913,
+            "source": "Reviewed item membership",
+            "state": "postcondition"
+          },
+          {
+            "assertion_id": "relation_b840f30a5097e3:8",
+            "type": "assert_membership",
+            "expected": "restored",
+            "actual": "restored",
+            "comparison": "passed",
+            "timestamp_ns": 1797402672495991533,
+            "source": "Reviewed item membership",
+            "state": "postcondition"
+          }
+        ]
+      },
+      {
+        "contract_id": "record_055a20345ef435",
+        "title": "Open \"Combination Pliers\" then verify the same name and price",
+        "outcome": "passed",
+        "checks": 4,
+        "duration_s": 12.619,
+        "assertions": [
+          {
+            "assertion_id": "record_055a20345ef435:1",
+            "type": "assert_text",
+            "expected": "Combination Pliers",
+            "actual": "Combination Pliers",
+            "comparison": "passed",
+            "timestamp_ns": 1797402684473364975,
+            "source": "Approved cross-page consistency",
+            "state": "precondition"
+          },
+          {
+            "assertion_id": "record_055a20345ef435:5",
+            "type": "assert_url",
+            "expected": "/product/01M9YPZXXEN9CT9ZVXDPEVM90K",
+            "actual": "/product/01M9YPZXXEN9CT9ZVXDPEVM90K",
+            "comparison": "passed",
+            "timestamp_ns": 1797402684619427462,
+            "source": "Approved cross-page consistency",
+            "state": "postcondition"
+          },
+          {
+            "assertion_id": "record_055a20345ef435:6",
+            "type": "assert_same",
+            "expected": "[redacted]",
+            "actual": "[redacted]",
+            "comparison": "passed",
+            "timestamp_ns": 1797402685113920828,
+            "source": "Approved cross-page consistency",
+            "state": "postcondition"
+          },
+          {
+            "assertion_id": "record_055a20345ef435:7",
+            "type": "assert_number",
+            "expected": "14.15",
+            "actual": "14.15",
+            "comparison": "passed",
+            "timestamp_ns": 1797402685136680564,
+            "source": "Approved cross-page consistency",
+            "state": "postcondition"
+          }
+        ]
+      }
+    ],
+    "discovery": {
+      "pages": 3,
+      "states": 8,
+      "transitions": 7,
+      "record_walk": {
+        "attempts": 2,
+        "resolved": 1,
+        "pages": 3,
+        "termination": "budget"
+      },
+      "candidate_readiness": {
+        "attempts": 18,
+        "elapsed_s": 4.401,
+        "status": "ready"
+      }
+    }
+  },
+  {
+    "site": "https://practicesoftwaretesting.com/",
+    "commit": "8092f4e874ff769f49b9af62e559974f1600927d",
+    "timing_scope": "sort-only execution",
+    "elapsed_s": 15.49,
+    "execution": "direct Qpilot contract runner; guarded public read-only; one worker",
+    "results": [
+      {
+        "contract_id": "relation_e2821245032058",
+        "title": "Visible prices follow both declared sort directions",
+        "outcome": "passed",
+        "checks": 5,
+        "duration_s": 14.645,
+        "assertions": [
+          {
+            "assertion_id": "relation_e2821245032058:1",
+            "type": "assert_enabled",
+            "expected": "true",
+            "actual": "true",
+            "comparison": "passed",
+            "timestamp_ns": 1797402813108781124,
+            "source": "Declared numeric ordering",
+            "state": "precondition"
+          },
+          {
+            "assertion_id": "relation_e2821245032058:3",
+            "type": "assert_value",
+            "expected": "price,asc",
+            "actual": "price,asc",
+            "comparison": "passed",
+            "timestamp_ns": 1797402813235000454,
+            "source": "Declared numeric ordering",
+            "state": "postcondition"
+          },
+          {
+            "assertion_id": "relation_e2821245032058:4",
+            "type": "assert_order",
+            "expected": "ascending",
+            "actual": "ascending",
+            "comparison": "passed",
+            "timestamp_ns": 1797402813737698963,
+            "source": "Declared numeric ordering",
+            "state": "postcondition"
+          },
+          {
+            "assertion_id": "relation_e2821245032058:6",
+            "type": "assert_value",
+            "expected": "price,desc",
+            "actual": "price,desc",
+            "comparison": "passed",
+            "timestamp_ns": 1797402813857414485,
+            "source": "Declared numeric ordering",
+            "state": "postcondition"
+          },
+          {
+            "assertion_id": "relation_e2821245032058:7",
+            "type": "assert_order",
+            "expected": "descending",
+            "actual": "descending",
+            "comparison": "passed",
+            "timestamp_ns": 1797402814374805230,
+            "source": "Declared numeric ordering",
+            "state": "postcondition"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "site": "https://practicesoftwaretesting.com/",
+    "kind": "independent sort diagnostic; not an executed Qpilot contract",
+    "observations": [
+      {
+        "direction": "ascending",
+        "seconds_after_select": 0.005,
+        "prices": [
+          "$14.15",
+          "$12.01",
+          "$48.41",
+          "$14.24",
+          "$9.17",
+          "$13.41",
+          "$12.58",
+          "$11.48",
+          "$11.14"
+        ],
+        "status": "unordered"
+      },
+      {
+        "direction": "ascending",
+        "seconds_after_select": 0.522,
+        "prices": [
+          "$3.55",
+          "$3.95",
+          "$4.65",
+          "$4.92",
+          "$5.55",
+          "$6.25",
+          "$7.23",
+          "$7.99",
+          "$9.17"
+        ],
+        "status": "ascending"
+      },
+      {
+        "direction": "descending",
+        "seconds_after_select": 0.006,
+        "prices": [
+          "$3.55",
+          "$3.95",
+          "$4.65",
+          "$4.92",
+          "$5.55",
+          "$6.25",
+          "$7.23",
+          "$7.99",
+          "$9.17"
+        ],
+        "status": "ascending"
+      },
+      {
+        "direction": "descending",
+        "seconds_after_select": 0.522,
+        "prices": [
+          "$89.55",
+          "$86.71",
+          "$80.19",
+          "$73.59",
+          "$66.54",
+          "$61.16",
+          "$58.48",
+          "$48.41",
+          "$46.50"
+        ],
+        "status": "descending"
+      }
+    ]
+  }
+]

@@ -29,3 +29,6 @@ Local probes are limited to five attempts by default, four recursive levels by d
 
 ## 2026-12-16 · independent validation
 Phase 07 remains blocked on live Atlassian connections. Toolshop Studio verified three UI control relationships at 1ceb2f3. Independent linked-list additions at a873e2f have focused regression evidence only. Android inspection is exploratory and confers no later phase acceptance. See ACCEPTANCE_EVIDENCE.md for the import checklist and open gates.
+
+## 2026-12-16 · bundle-recovery continuation
+Restored newer checkpoint 4fbdb9d. See [Independent continuation](INDEPENDENT_CONTINUATION.md) for new commits, measured live data verification, partial AFCC improvements and the unresolved scope. No further phase has been accepted in full, and live Atlassian remains blocked. The latest focused code gate passed 74 tests.
