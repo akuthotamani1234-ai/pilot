@@ -156,6 +156,12 @@ class ContractRuntime:
                         if (step.action == "select" and self.contract.advanced_web and
                                 flow.basis in ("Reviewed price sort direction", "Declared numeric ordering")):
                             self.adapter.validate_price_sort(self._find(step.locator), step.value)
+                            if flow.basis == "Declared numeric ordering":
+                                witness = next((future for future in flow.steps[index:]
+                                                if future.action == "assert_order"), None)
+                                if witness is not None:
+                                    self.adapter.wait_for_order_witness(
+                                        witness, timeout_s=min(14, max(0, self.deadline - time.monotonic())))
                         else:
                             self.adapter.validate_control(self._find(step.locator), action)
                         if step.action != "tap":

@@ -600,6 +600,7 @@ def autonomous_plan(url, *, exploration_budget=0, exploration_depth=4, page_budg
                 flows.extend(relationship_flows(candidates, model.data))
             initial_state = model.previous
             root_records = record_edges(page, url, candidates)
+            root_links = public_navigation_edges(page, url, root_records) if exploration_budget and prior is None else []
             if prior is None and (cart := private_cart_flow(page, candidates)):
                 flows.append(cart)
             if exploration_budget:
@@ -615,8 +616,12 @@ def autonomous_plan(url, *, exploration_budget=0, exploration_depth=4, page_budg
                                     dict(group=group, state=model.previous, status="Not tested",
                                          reason="requires reviewed interaction path"))
                 explore_states(model, exploration_budget, exploration_depth, observe=discover_more)
-            details = walk_records(page, model, url, initial_state, root_records, page_budget, exploration_depth,
-                                   max(0, 100 - len(flows)))
+            if exploration_budget and prior is None:
+                details = walk_public_graph(page, model, url, initial_state, root_records, root_links,
+                                            page_budget, exploration_depth, max(0, 100 - len(flows)))
+            else:
+                details = walk_records(page, model, url, initial_state, root_records, page_budget, exploration_depth,
+                                       max(0, 100 - len(flows)))
         finally:
             for active in browser.contexts:
                 for tab in active.pages:
@@ -629,7 +634,10 @@ def autonomous_plan(url, *, exploration_budget=0, exploration_depth=4, page_budg
         describe_step(s)
         for s in f["steps"]]) for f in flows]
     for detail in details:
-        detail["contract"]["flows"][0]["basis"] = "Approved cross-page consistency"
+        for flow in detail["contract"]["flows"]:
+            flow.setdefault("basis", "Approved cross-page consistency")
+            if flow["basis"] is None:
+                flow["basis"] = "Approved cross-page consistency"
         flows.extend(detail["contract"]["flows"])
         review.extend(detail["review"])
     if verified_scope is not None:
@@ -1055,4 +1063,150 @@ def walk_records(page, model, url, initial_state, edges, pages, depth, capacity)
             frontier.append((model.previous, edge, route, path + [f'Follow "{name}" to {urlsplit(destination).path}']))
     model.data["record_walk"] = dict(attempts=attempts, resolved=len(results), pages=pages,
                                      termination="budget" if any(g["status"]=="Not tested" for g in gaps) else "exhausted")
+    return results
+
+
+def public_navigation_edges(page, entry, records):
+    """Return explicit, unique, visible read-only links within the entry subtree."""
+    from .qa_contracts import origin
+    from urllib.parse import urlsplit
+
+    base = urlsplit(entry)
+    root = base.path.rstrip("/") or "/"
+    record_urls = {edge[2]["url"] for edge in records}
+    links = page.evaluate(r"""() => {
+      const nodes=[...document.querySelectorAll('a[href]')];
+      const counts=new Map();
+      for(const a of nodes) counts.set(a.getAttribute('href'),(counts.get(a.getAttribute('href'))||0)+1);
+      return nodes.filter(a=>a.getClientRects().length && getComputedStyle(a).visibility==='visible' &&
+        !a.closest('form,[contenteditable],[role=dialog]') && !a.hasAttribute('download') &&
+        !a.hasAttribute('onclick') && (!a.target||a.target==='_self') &&
+        counts.get(a.getAttribute('href'))===1 && a.origin===location.origin)
+        .slice(0,500).map(a=>({href:a.getAttribute('href'),url:a.href, nav:!!a.closest('nav,[role=navigation]'),
+          text:(a.innerText+' '+(a.getAttribute('aria-label')||'')).slice(0,160)}));
+    }""")
+    edges = {}
+    restricted = re.compile(r"auth|session|token|secret|password|download|upload|export|unsubscribe|logout|"
+                            r"remove|delete|update|create|checkout|billing|payment|register|consent", re.I)
+    for link in links:
+        raw, address = link["href"], link["url"]
+        if (not re.fullmatch(r"[a-zA-Z0-9_./:-]{1,240}", raw) or ".." in raw
+                or address in record_urls or address == page.url):
+            continue
+        target = urlsplit(address)
+        if (target.query or target.fragment or origin(address) != origin(entry)
+                or not re.fullmatch(r"/[a-zA-Z0-9_./-]{0,240}", target.path)
+                or not (root == "/" or target.path == root or target.path.startswith(root + "/"))
+                or protected(link["text"]) or restricted.search(target.path)
+                or not safe_detail(entry, address)):
+            continue
+        edges.setdefault(address, dict(url=address, selector=f'a[href="{raw}"]', nav=link["nav"]))
+    return sorted(edges.values(), key=lambda edge: not edge["nav"])
+
+
+def walk_public_graph(page, model, entry, initial_state, records, links, pages, depth, capacity):
+    """Explore public navigation and priced record links with one shared BFS budget.
+
+    Reaching a document is observation, not proof. Generate a destination property
+    only when an existing independent oracle applies, and replay its exact
+    observed anchor path before evaluating the property.
+    """
+    from collections import deque
+    from playwright.sync_api import TimeoutError as BrowserTimeout
+    from .web_state import AccessRestricted, ready
+
+    def candidates_for(records, links, before, prefix, path):
+        # Prefer navigation structure at each depth, then concrete record edges.
+        ordered = ([("link", x) for x in links if x["nav"]] +
+                   [("record", x) for x in records] +
+                   [("link", x) for x in links if not x["nav"]])
+        return [(kind, item, before, prefix, path) for kind, item in ordered]
+
+    queue = deque(candidates_for(records, links, initial_state, [], []))
+    seen = {entry, page.url}
+    results = []
+    gaps = model.data.setdefault("record_gaps", [])
+    attempts = records_resolved = routes_resolved = route_cases = 0
+    while queue:
+        kind, item, before, prefix, path = queue.popleft()
+        destination = item[2]["url"] if kind == "record" else item["url"]
+        if destination in seen:
+            continue
+        seen.add(destination)
+        if attempts >= pages - 1 or len(path) >= depth or len(results) >= capacity or len(prefix) + 3 > 40:
+            gaps.append(dict(path=urlsplit(destination).path, reason="page_or_path_budget", status="Not tested"))
+            continue
+        attempts += 1
+        model.previous = before
+        try:
+            if kind == "record":
+                action, name, hit = item
+                if len(prefix) + 7 > 40:
+                    gaps.append(dict(path=urlsplit(destination).path, reason="contract_step_budget", status="Not tested"))
+                    continue
+                title = f'Open "{action}" for "{name}" then verify the same name and price'
+                result = record_plan(page, model, entry, title, action, name, source=hit)
+                flow = result["contract"]["flows"][0]
+                steps = flow["steps"]
+                flow["id"] = "record_" + hashlib.sha256(destination.encode()).hexdigest()[:14]
+                result["contract"]["approved_web_ids"] = [flow["id"]]
+                result["review"][0]["id"] = flow["id"]
+                result["review"][0]["steps"] = path + result["review"][0]["steps"]
+                flow["steps"] = prefix + steps
+                results.append(result)
+                records_resolved += 1
+                route = prefix + [steps[0], steps[3], steps[4]]
+            else:
+                selector = item["selector"]
+                route = prefix + [
+                    dict(action="assert_visible", locator=dict(strategy="css", value=selector), value="true"),
+                    dict(action="tap", locator=dict(strategy="css", value=selector)),
+                    dict(action="assert_url", locator=dict(strategy="css", value="html"), value=urlsplit(destination).path),
+                ]
+                ready(page, destination)
+                if page.url != destination:
+                    raise ValueError("Review redirected destination separately")
+                model.sample("public route")
+                routes_resolved += 1
+            current = ready_candidates(page, model.data)
+            model.sample("route candidates")
+            if kind == "link":
+                local_model = {}
+                local = property_flows(current["fields"]) + relationship_flows(current, local_model)
+                for note in local_model.get("unknown", []):
+                    model.data["unknown"].append(note)
+                eligible = 0
+                for flow in local:
+                    # Finite option closure and API membership currently assume entry-page controls.
+                    if flow["basis"] in ("Approved option retention", "Reviewed item membership"):
+                        gaps.append(dict(path=urlsplit(destination).path, reason="requires_path_aware_property",
+                                         status="Not tested"))
+                        continue
+                    if len(results) >= capacity or len(route) + len(flow["steps"]) > 40:
+                        gaps.append(dict(path=urlsplit(destination).path, reason="contract_step_budget", status="Not tested"))
+                        continue
+                    flow["id"] = "route_" + hashlib.sha256((destination + "|" + flow["id"]).encode()).hexdigest()[:14]
+                    flow["title"] = (urlsplit(destination).path + " — " + flow["title"])[:180]
+                    flow["steps"] = route + flow["steps"]
+                    # 3 route steps plus the independently specified child property.
+                    results.append(dict(contract=dict(flows=[flow]), review=[dict(id=flow["id"],
+                        steps=[flow["title"], "Expected from " + flow["basis"]] +
+                              [describe_step(step) for step in flow["steps"]])]))
+                    route_cases += 1
+                    eligible += 1
+                if not eligible:
+                    gaps.append(dict(path=urlsplit(destination).path, reason="no_eligible_independent_property", status="Not tested"))
+            more_records = record_edges(page, entry, current)
+            more_links = public_navigation_edges(page, entry, more_records)
+            queue.extend(candidates_for(more_records, more_links, model.previous, route,
+                                        path + [f"Follow {urlsplit(destination).path}"]))
+        except AccessRestricted:
+            # An application access restriction stops exploration, rather than prompting evasion.
+            raise
+        except (ValueError, BrowserTimeout, ConnectionError):
+            gaps.append(dict(path=urlsplit(destination).path, reason="route_or_property_unresolved", status="Inconclusive"))
+    model.data["record_walk"] = dict(attempts=attempts, resolved=records_resolved, pages=pages,
+        termination="budget" if any(g["reason"] in ("page_or_path_budget", "contract_step_budget") for g in gaps) else "exhausted")
+    model.data["navigation_walk"] = dict(attempts=attempts, routes_resolved=routes_resolved,
+        route_cases=route_cases, record_cases=records_resolved, page_budget=pages)
     return results

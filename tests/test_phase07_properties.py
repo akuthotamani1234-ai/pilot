@@ -135,3 +135,62 @@ def test_order_witness_before_select(monkeypatch, observations, ready):
     else:
         with pytest.raises(ConnectionError, match="Comparable collection unavailable"):
             BrowserContractAdapter.wait_for_order_witness(adapter, None, timeout_s=.45)
+
+
+def test_public_navigation_scope_deduplicates_and_rejects_sensitive_routes():
+    from backend.web_objectives import public_navigation_edges
+
+    entry = "https://example.test/store"
+    def link(path, **kwargs):
+        return dict(href=path, url="https://example.test"+path, text="Browse", nav=False, **kwargs)
+
+    records = [("Open", "Item", {"url": entry+"/item"})]
+    safe = link("/store/category")
+    page = SimpleNamespace(url=entry, evaluate=lambda _: [
+        safe, dict(safe), link("/store/item"), link("/store/delete"),
+        link("/store/find?token=abc"), link("/store/page#panel"),
+        link("/elsewhere"), dict(safe, href="/store/../private"),
+        dict(safe, text="Log in"), dict(safe, url="https://outside.test/store/category"),
+        dict(link("/store/catalog"), nav=True),
+    ])
+    assert [e["url"] for e in public_navigation_edges(page, entry, records)] == [
+        entry+"/catalog", entry+"/category"]
+
+
+def test_public_graph_replays_multihop_before_child_property(monkeypatch):
+    from backend import web_objectives as web
+    from backend import web_state
+
+    entry = "https://example.test/store"
+    opened = []
+    page = SimpleNamespace(url=entry)
+    def edge(path):
+        return dict(url=entry+path, selector=f'a[href="/store{path}"]', nav=True)
+
+    def navigate(page, url):
+        opened.append(url)
+        page.url = url
+
+    def sample(_):
+        model.previous = page.url
+
+    model = SimpleNamespace(data={"unknown":[]}, previous="root", sample=sample)
+    monkeypatch.setattr(web_state, "ready", navigate)
+    monkeypatch.setattr(web, "ready_candidates", lambda *_: {
+        "fields": [{"id":"quantity"}] if page.url.endswith("/nested") else []})
+    monkeypatch.setattr(web, "property_flows", lambda fields: [
+        dict(id="prop", title="Quantity enabled", basis="Declared field constraints", approved=True,
+             steps=[dict(action="assert_enabled", locator=dict(strategy="css",value="#quantity"),value="true")])]
+        if fields else [])
+    monkeypatch.setattr(web, "relationship_flows", lambda *_: [])
+    monkeypatch.setattr(web, "record_edges", lambda *_: [])
+    monkeypatch.setattr(web, "public_navigation_edges", lambda *_: [edge("/nested")] if page.url.endswith("/category") else [])
+    result = web.walk_public_graph(page, model, entry, "root", [], [edge("/category")], 3, 4, 10)
+    assert opened==[entry+"/category", entry+"/nested"]
+    flow, = result[0]["contract"]["flows"]
+    assert [s["action"] for s in flow["steps"]]==[
+        "assert_visible","tap","assert_url","assert_visible","tap","assert_url","assert_enabled"]
+    assert [s["value"] for s in flow["steps"] if s["action"]=="assert_url"]==["/store/category","/store/nested"]
+    assert model.data["navigation_walk"]["route_cases"] == 1
+    assert model.data["navigation_walk"]["routes_resolved"] == 2
+    assert parse_contract(dict(test_environment=True, advanced_web=True,flows=[flow],approved_web_ids=[flow["id"]]))

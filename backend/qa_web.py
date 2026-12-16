@@ -624,11 +624,6 @@ def run_contracts(run_dir, url, contract_value, headless=True, completed=None, s
                             ready(page, url, target)
                             blocked = False
                             runtime.adapter.guard()
-                            if flows[case["contract_id"]].basis == "Declared numeric ordering":
-                                witness = next((step for step in flows[case["contract_id"]].steps
-                                                if step.action == "assert_order"), None)
-                                if witness is not None:
-                                    runtime.adapter.wait_for_order_witness(witness)
                             runtime.adapter.model.sample("initial")
                         elif contract.strict_web:
                             from .payment_nav import open_falling_back

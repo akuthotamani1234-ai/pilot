@@ -3620,7 +3620,8 @@ def preview_objectives(req: RunRequest, authorization: str | None = Header(defau
                 plan = autonomous_plan(req.source, prior=merge_verified_options(roots, req.source))
             else:
                 plan = autonomous_plan(req.source, verified_scope=scope, page_budget=req.max_pages or 2,
-                                       exploration_depth=req.max_depth or 4)
+                                       exploration_depth=req.max_depth or 4,
+                                       exploration_budget=(req.max_interactions_per_page or 5) if req.explore_local_states else 0)
         elif req.explore_local_states and req.objective_text == AUTO:
             from backend.web_objectives import autonomous_plan
             plan = autonomous_plan(req.source, exploration_budget=req.max_interactions_per_page or 5,
