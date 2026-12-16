@@ -268,6 +268,37 @@ def feature_coverage(results):
     return rows
 
 
+
+# Retain only a declaratively bound, uniquely identified disclosure. Other
+# interactions remain observations and cannot become executable prerequisites.
+REPLAY_REVEAL = r"""e=>{
+ const id=e.id, dest=e.getAttribute('aria-controls'), d=e.ownerDocument;
+ const safe=s=>/^[a-zA-Z][\w-]{0,60}$/.test(s||'');
+ if(!safe(id)||!safe(dest)||e.getRootNode()!==d||e.localName!=='button'||
+    e.form||e.closest('form,[contenteditable],a[href]')||e.onclick||
+    (e.getAttribute('aria-expanded')!=='false'&&e.getAttribute('aria-selected')!=='false')||
+    d.querySelectorAll('#'+id).length!==1||d.querySelectorAll('#'+dest).length!==1) return null;
+ const panel=d.getElementById(dest);
+ if(panel.getClientRects().length&&getComputedStyle(panel).visibility==='visible') return null;
+ return [id,dest];
+}"""
+
+
+def reveal_steps(identity):
+    if not identity or len(identity) != 2 or not all(
+            isinstance(key, str) and re.fullmatch(r"[a-zA-Z][\w-]{0,60}", key)
+            for key in identity):
+        return None
+    button, panel = identity
+    if button == panel:
+        return None
+    return [
+        dict(action="assert_visible", locator=dict(strategy="css", value="#" + panel), value="false"),
+        dict(action="tap", locator=dict(strategy="css", value="#" + button), value=None, reveal_panel="#" + panel),
+        dict(action="assert_visible", locator=dict(strategy="css", value="#" + panel), value="true"),
+    ]
+
+
 def explore_states(model, budget=5, depth=4, observe=None):
     """Walk a bounded path through live states. Never replay an uncertain action."""
     from playwright.sync_api import Error
@@ -287,31 +318,32 @@ def explore_states(model, budget=5, depth=4, observe=None):
     families = set()
     reached_depth = False
     start = page.url
+    local_active = True
 
     def local_only(route):
         request = route.request
-        if request.is_navigation_request() or not read_only_request(request, start):
+        if local_active and (request.is_navigation_request() or not read_only_request(request, start)):
             route.abort()
         else:
             route.fallback()
 
-    def walk(state, remaining):
+    def walk(state, remaining, replay):
         nonlocal reached_depth
-        if remaining <= 0:
-            reached_depth = True
-            return
         if state in visited or not state:
             return
         visited.add(state)
         if observe:
-            observe()
+            observe(replay)
+        if remaining <= 0:
+            reached_depth = True
+            return
         while len(actions) < budget and time.monotonic() < deadline:
             available = [c for c in model.candidates if (state, c[0]) not in tried and c[0] not in dispatched]
             if not available:
                 if not actions and page.evaluate("document.documentElement.scrollHeight > innerHeight"):
                     explore_scroll(page, model, limit=1)
                     if model.previous != state:
-                        walk(model.previous, remaining - 1)
+                        walk(model.previous, remaining - 1, None)
                 break
             priorities = ["dismiss", "expand", "reveal", "select", "check", "paginate"]
             def family(candidate):
@@ -338,6 +370,9 @@ def explore_states(model, budget=5, depth=4, observe=None):
                     event["result"] = feature["exploration"] = "blocked"
                     feature["status"] = "Blocked"
                     continue
+                prefix = None
+                if replay is not None and spec["action"] == "reveal" and frame == page.main_frame:
+                    prefix = reveal_steps(element.evaluate(REPLAY_REVEAL))
                 dispatched.add(name)
                 if spec["action"] == "select":
                     index = element.evaluate("""e=>[...e.options].findIndex(o=>!o.disabled&&!o.selected &&
@@ -349,7 +384,8 @@ def explore_states(model, budget=5, depth=4, observe=None):
                     element.select_option(index=index, timeout=1500)
                 else:
                     element.click(timeout=1500)
-                until = min(deadline, time.monotonic() + 1.5)
+                until = min(deadline, time.monotonic() + (2.4 if prefix else 1.5))
+                proved_reveal = False
                 while True:
                     if page.url != start:
                         raise AccessRestricted("Unexpected navigation during local exploration")
@@ -358,7 +394,10 @@ def explore_states(model, budget=5, depth=4, observe=None):
                         # Rebind candidates after the dependent collection has repainted.
                         page.wait_for_timeout(250)
                         after = model.sample("dependent controls")
-                    if after != state or time.monotonic() >= until:
+                    if prefix:
+                        panel = page.locator(prefix[-1]["locator"]["value"])
+                        proved_reveal = panel.count() == 1 and panel.is_visible()
+                    if (after != state and (not prefix or proved_reveal)) or time.monotonic() >= until:
                         break
                     page.wait_for_timeout(100)
                 event.update(after=after, result="changed" if after and after != state else "unchanged")
@@ -368,8 +407,12 @@ def explore_states(model, budget=5, depth=4, observe=None):
                         return {n["id"]: n for f in graph["states"][key]["frames"] for n in f["components"]}
                     old, new = nodes(state), nodes(after)
                     changed = sorted(k for k in old.keys() | new.keys() if old.get(k) != new.get(k))
+                    next_replay = None
+                    if prefix and proved_reveal:
+                        event["replay_steps"] = prefix
+                        next_replay = (*replay, *prefix)
                     relations.append(dict(event, changed=changed, relation="observed state change"))
-                    walk(after, remaining - 1)
+                    walk(after, remaining - 1, next_replay)
                     return
             except Error:
                 event["result"] = "inconclusive"
@@ -379,14 +422,16 @@ def explore_states(model, budget=5, depth=4, observe=None):
                     return
                 recovered = model.sample("recovery")
                 if recovered != state:
-                    walk(recovered, remaining - 1)
+                    walk(recovered, remaining - 1, None)
                     return
 
     page.context.route("**/*", local_only)
     try:
-        walk(model.sample("exploration"), min(depth, budget))
+        walk(model.sample("exploration"), min(depth, budget), ())
     finally:
-        page.context.unroute("**/*", local_only)
+        # Do not unregister a handler while its requests may still be pending.
+        # After exploration it delegates to the original persistent guards.
+        local_active = False
     graph["visited"] = sorted(visited | set(graph["states"]))
     graph["limits"] = dict(actions=budget, depth=min(depth, budget), seconds=seconds)
     graph["termination"] = ("action_budget" if len(actions) >= budget else "time_budget"

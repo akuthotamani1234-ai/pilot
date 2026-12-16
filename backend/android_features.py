@@ -4,6 +4,39 @@ import json
 from .qa_contracts import flow_chain, parse_contract
 
 
+def approved_text_outcome(flow, result):
+    """Check complete run-time receipts for an explicit post-action text oracle.
+
+    A passed UI case or replay-derived expectation is not independent business
+    evidence. This deliberately narrow metric also makes legacy receipts with
+    no assertion metadata inconclusive, rather than upgrading old passes.
+    """
+    if not flow or not flow.approved:
+        return None
+    required = [f"{flow.id}:{i}" for i, step in enumerate(flow.steps, 1)
+                if step.action == "assert_text"]
+    action_seen = False
+    has_outcome = False
+    for step in flow.steps:
+        if step.action in ("tap", "relaunch", "select"):
+            action_seen = True
+        elif step.action == "assert_text" and action_seen:
+            has_outcome = True
+    if not required or not has_outcome:
+        return None
+    outcome = result.get("outcome", "not_run")
+    if outcome != "passed":
+        return outcome
+    evidence = [item for item in result.get("contract_evidence", [])
+                if item.get("kind") == "native_text_assertion" and item.get("contract_id") == flow.id]
+    complete = ([item.get("assertion_id") for item in evidence] == required
+                and all(item.get("action") == "assert_text" and item.get("comparison") == "passed"
+                        and item.get("observed") is True and item.get("timestamp_ns")
+                        for item in evidence)
+                and result.get("checks", 0) >= len(required))
+    return "passed" if complete else "inconclusive"
+
+
 def feature_matrix(state):
     screens = {screen.get('id', f'observed_{index}'): dict(screen, id=screen.get('id', f'observed_{index}'))
                for index, screen in enumerate(state.get('screens', []))}
@@ -25,6 +58,7 @@ def feature_matrix(state):
             auto[flow.id] = flow
     bindings, element_bindings, observed_matches = {}, {}, {}
     configured = []
+    text_outcomes = []
     ui_bindings = {}
     for screen in screens.values():
         for element in screen.get('elements', []):
@@ -50,8 +84,13 @@ def feature_matrix(state):
         outcome = result.get('outcome', 'blocked' if case.get('blocked') else 'not_run')
         if outcome == 'passed' and not passed(case['id']):
             outcome = 'inconclusive'
+        explicit = None if case.get('auto_flow_id') else flows.get(identifier)
+        text_status = approved_text_outcome(explicit, {**result, "outcome": outcome})
+        if text_status is not None:
+            text_outcomes.append(dict(id=case["id"], outcome=text_status))
         configured.append({'id': case['id'], 'title': case['title'], 'expected': case.get('expected', ''), 'outcome': outcome,
-                           'source': 'test_build' if case.get('auto_flow_id') else 'configured'})
+                           'source': 'test_build' if case.get('auto_flow_id') else 'configured',
+                           'approved_text_outcome': text_status or 'not_applicable'})
         for element_id in case.get('element_ids', []):
             element_bindings.setdefault(element_id, set()).add(case['id'])
         locators = []
@@ -104,6 +143,11 @@ def feature_matrix(state):
     ui_results = [results[c['id']] for c in cases if not functional(c) and c['id'] in results]
     return {'configured_features': configured, 'components': items,
             'functional_checks': {'configured': len(configured), **functional_counts},
+            'approved_text_outcomes': {'configured': len(text_outcomes),
+                                       **{status: sum(row['outcome'] == status for row in text_outcomes)
+                                          for status in ('passed', 'failed', 'error', 'blocked', 'inconclusive', 'not_run')},
+                                       'cases': text_outcomes,
+                                       'scope': 'Explicit approved post-action text expectations with complete native receipts; not general business coverage'},
             'ui_checks': {'passed': sum(r['outcome'] == 'passed' and r.get('checks', 0) > 0 for r in ui_results)},
             # Every observed control without a passing functional check, by name: no count without the list
             'controls_needing_functional_checks': [{'screen': c['screen'], 'name': c['name'], 'type': c['type'],

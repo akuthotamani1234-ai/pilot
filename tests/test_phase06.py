@@ -43,3 +43,90 @@ def test_parallel_excludes_navigation_and_submissions():
     assert qa_web.parallel_eligible(contract)
     contract.flows[0].steps[2].action = "tap"
     assert not qa_web.parallel_eligible(contract)
+
+
+def mixed_batch():
+    raw = batch().model_dump(exclude_none=True)
+    serial = dict(id="serial", title="Approved single-case disclosure", basis="Declared control relationship",
+                  approved=True, steps=[
+                      dict(action="assert_visible", locator=dict(strategy="css", value="#panel"), value="false"),
+                      dict(action="tap", locator=dict(strategy="css", value="#expand")),
+                      dict(action="assert_visible", locator=dict(strategy="css", value="#panel"), value="true")])
+    raw["flows"].insert(2, serial)
+    raw["approved_web_ids"].insert(2, "serial")
+    return parse_contract(raw)
+
+
+def test_mixed_preview_keeps_serial_barriers():
+    contract = mixed_batch()
+    assert not qa_web.parallel_eligible(contract)
+    assert qa_web.preview_parallel_ids(contract) == {flow.id for flow in contract.flows if flow.id != "serial"}
+
+
+def test_mixed_dispatch_isolated_readers_overlap_never_with_serial_barrier(tmp_path, monkeypatch):
+    import threading
+
+    contract = mixed_batch()
+    run = qa_web.run_contracts
+    ids = ["contract_" + f.id for f in contract.flows]
+    gate = threading.Barrier(2, timeout=3)
+    lock = threading.Lock()
+    active = set()
+    trace = []
+
+    def worker(*args, selected, **kwargs):
+        with lock:
+            trace.append(("start", selected))
+            active.add(selected)
+            if selected == "contract_serial":
+                assert active == {selected}
+            else:
+                assert "contract_serial" not in active
+        if selected != "contract_serial":
+            gate.wait()
+        with lock:
+            active.remove(selected)
+            trace.append(("end", selected))
+        return {"results": [{"id": selected, "outcome": "passed"}]}
+
+    monkeypatch.setattr(qa_web, "run_contracts", worker)
+    rows = run(tmp_path, "https://example.org", contract, workers=4)["results"]
+    assert [row["id"] for row in rows] == ids
+    assert all(row["outcome"] == "passed" for row in rows)
+    assert all(trace.index(("end", cid)) < trace.index(("start", "contract_serial")) for cid in ids[:2])
+    assert all(trace.index(("start", cid)) > trace.index(("end", "contract_serial")) for cid in ids[3:])
+
+
+def test_mixed_dispatch_stop_before_second_group(tmp_path, monkeypatch):
+    contract = mixed_batch()
+    run = qa_web.run_contracts
+    attempted = []
+
+    def worker(*args, selected, **kwargs):
+        attempted.append(selected)
+        if selected == "contract_serial":
+            (tmp_path / "STOP").touch()
+        return {"results": [{"id": selected, "outcome": "passed"}]}
+
+    monkeypatch.setattr(qa_web, "run_contracts", worker)
+    rows = run(tmp_path, "https://example.org", contract, workers=2)["results"]
+    assert len(attempted) == 3
+    assert [row["outcome"] for row in rows] == ["passed", "passed", "passed", "not_run", "not_run"]
+
+
+def test_mixed_dispatch_does_not_cross_barrier_after_uncertain_worker_shutdown(tmp_path, monkeypatch):
+    contract = mixed_batch()
+    run = qa_web.run_contracts
+    attempts = []
+
+    def worker(*args, selected, **kwargs):
+        attempts.append(selected)
+        if selected == "contract_" + contract.flows[0].id:
+            raise RuntimeError("private error")
+        return {"results": [{"id": selected, "outcome": "passed"}]}
+
+    monkeypatch.setattr(qa_web, "run_contracts", worker)
+    rows = run(tmp_path, "https://example.org", contract, workers=2)["results"]
+    assert len(attempts) == 2
+    assert rows[0]["outcome"] == "inconclusive"
+    assert all(row["outcome"] == "not_run" for row in rows[2:])

@@ -468,6 +468,7 @@ def report(state: dict) -> dict:
         "duration_s": state.get("execution_duration_s"),
         "coverage": coverage,
         'functional_checks': features['functional_checks'],
+        'approved_text_outcomes': features['approved_text_outcomes'],
         'ui_checks': features['ui_checks'],
         'controls_needing_functional_checks': features['controls_needing_functional_checks'],
         'controls_needing_functional_checks_count': features['controls_needing_functional_checks_count'],
@@ -767,7 +768,8 @@ pre{{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px}}code{{overflow-
 {bot_section}{early}{ai_warning}{incomplete_warning}{account_section}{dynamic_section}<div class="metrics">{cards}</div>{interaction_section}<section class="scope"><b>Coverage has limits</b><p>Only discovered controls and approved expectations were checked.
 Blocked, inferred and unexplored functionality is not counted as passed. A changed observed label needs review; business correctness requires explicit requirements.</p>
 <p>{summary["coverage"]["tested"]} controls have passing execution evidence across {summary["screens_visited"]} inspected screens. No whole-app accuracy percentage is claimed.</p></section>
-<p>Configured functional checks passed: <b>{summary.get('functional_checks', {}).get('passed', 0)}</b>. UI checks passed: <b>{summary.get('ui_checks', {}).get('passed', 0)}</b>. Observed controls still needing functional checks: <b>{summary.get('controls_needing_functional_checks_count', 0)}</b>.</p>
+<p>Configured checks passed (may include UI assertions): <b>{summary.get('functional_checks', {}).get('passed', 0)}</b>. UI checks passed: <b>{summary.get('ui_checks', {}).get('passed', 0)}</b>. Observed controls still needing configured checks: <b>{summary.get('controls_needing_functional_checks_count', 0)}</b>.</p>
+<p>Approved post-action text outcomes with complete assertion evidence: <b>{summary.get('approved_text_outcomes', {}).get('passed', 0)}</b> of <b>{summary.get('approved_text_outcomes', {}).get('configured', 0)}</b>. This does not establish complete business coverage.</p>
 <p class="actions"><a href="test_cases.xlsx">Download Excel results</a><a href="test_cases.json">Test cases JSON</a><a href="results.json">Execution evidence</a><a href="summary.json">Run summary</a><a href="features.json">Feature coverage JSON</a></p>
 {controls_section}<section><h2>Quality gates</h2><div class="table"><table><tr><th>Gate</th><th>Status</th><th>Evidence</th></tr>{gates}</table></div></section>
 <section><h2>Test cases</h2><p>Scenario source / script source distinguishes actual AI output from rules and templates.</p><div class="table"><table><tr><th>Case</th><th>Result</th><th>Expected behavior</th><th>Generation source</th></tr>{rows}</table></div></section>

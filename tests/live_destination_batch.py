@@ -40,11 +40,39 @@ def run_batch(root, url, contract, workers):
                          for item in row.get("contract_evidence", [])])
         for flow, row in zip(contract.flows, rows)], intervals=[
         [row["assertions_started_ns"], row["assertions_finished_ns"]]
-        for row in rows if "assertions_started_ns" in row and "assertions_finished_ns" in row])
+        for row in rows if "assertions_started_ns" in row and "assertions_finished_ns" in row],
+        cleanup_errors=[{"id": row["contract_id"], "errors": row["browser_cleanup"]}
+                        for row in rows if row.get("browser_cleanup")])
 
 
 def overlapping(intervals):
     return any(max(a[0], b[0]) < min(a[1], b[1]) for i, a in enumerate(intervals) for b in intervals[i+1:])
+
+
+def dependent_acceptance(args, provenance):
+    """Execute only independently specified properties behind proved disclosures."""
+    plan = autonomous_plan(args.url, exploration_budget=args.actions,
+                           exploration_depth=args.depth, page_budget=args.pages)
+    write(args.output / "plan.json", plan)
+    bases = {"Declared field constraints", "Approved filter and restoration property", "Reviewed line arithmetic"}
+    flows = [f for f in (plan["contract"] or {}).get("flows", [])
+             if f["id"].startswith("dependent_") and f.get("basis") in bases][:args.cases]
+    cleanup = plan.get("model", {}).get("browser_cleanup", [])
+    summary = dict(**provenance, planned=len(flows), discovery_cleanup=cleanup,
+                   scope="Selected disclosed panel properties; not whole-application coverage")
+    if not flows:
+        summary.update(verdict="not measured", reason="No independently specified replayable property was discovered")
+    else:
+        contract = parse_contract(dict(advanced_web=True, test_environment=True, flows=flows,
+                                       approved_web_ids=[f["id"] for f in flows]))
+        serial = run_batch(args.output / "serial", args.url, contract, 1)
+        verified = reviewed_catalog_scope([args.output / "serial"], args.url)
+        accepted = len(verified or set()) == len(flows) and not serial["cleanup_errors"] and not cleanup
+        summary.update(verdict="pass" if accepted else "not accepted",
+                       verified=len(verified or set()), serial=serial)
+    write(args.output / "summary.json", summary)
+    print(json.dumps({k: v for k, v in summary.items() if k != "serial"}, indent=2))
+    return {"pass": 0, "not accepted": 1, "not measured": 2}[summary["verdict"]]
 
 
 def main():
@@ -54,12 +82,18 @@ def main():
     parser.add_argument("--output", type=Path, required=True, help="New local evidence directory")
     parser.add_argument("--pages", type=int, default=12)
     parser.add_argument("--cases", type=int, default=3)
+    parser.add_argument("--dependent", action="store_true", help="Serial validation of proved disclosure-dependent properties")
+    parser.add_argument("--actions", type=int, default=10)
+    parser.add_argument("--depth", type=int, default=5)
     args = parser.parse_args()
-    if not args.authorized_read_only or not 2 <= args.cases <= 8 or not 2 <= args.pages <= 30:
-        parser.error("Confirm authorized read-only testing; choose 2–8 cases and 2–30 pages")
+    if (not args.authorized_read_only or not (1 if args.dependent else 2) <= args.cases <= 8
+            or not 2 <= args.pages <= 30 or not 1 <= args.actions <= 100 or not 1 <= args.depth <= 12):
+        parser.error("Confirm authorized read-only testing and choose bounded cases, pages, actions and depth")
     args.output.mkdir(parents=True, exist_ok=False)
     provenance = {key: subprocess.check_output(["git", *command], text=True).strip()
                   for key, command in (("commit", ["rev-parse", "HEAD"]), ("status", ["status", "--short"]))}
+    if args.dependent:
+        return dependent_acceptance(args, provenance)
     plan = autonomous_plan(args.url, exploration_budget=1, exploration_depth=4, page_budget=args.pages)
     write(args.output / "plan.json", plan)
     flows = sorted([f for f in (plan["contract"] or {}).get("flows", [])
@@ -80,10 +114,13 @@ def main():
     parity = serial["cases"] == parallel["cases"]
     verified = len(reviewed_catalog_scope([args.output / "serial", args.output / "parallel"], args.url))
     overlap = overlapping(parallel["intervals"])
-    accepted = parity and overlap and verified == len(flows)
+    cleanup = plan.get("model", {}).get("browser_cleanup", [])
+    accepted = (parity and overlap and verified == len(flows)
+                and not cleanup and not serial["cleanup_errors"] and not parallel["cleanup_errors"])
     summary = dict(verdict="pass" if accepted else "not accepted", **provenance, parity=parity,
                    overlapping_execution=overlap, verified=verified, planned=len(flows),
-                   serial=serial, parallel=parallel, scope="Selected observed catalog properties, not site-wide acceptance")
+                   serial=serial, parallel=parallel, discovery_cleanup=cleanup,
+                   scope="Selected observed catalog properties, not site-wide acceptance")
     write(args.output / "summary.json", summary)
     print(json.dumps({k: v for k, v in summary.items() if k not in ("serial", "parallel")}, indent=2))
     return 0 if accepted else 1

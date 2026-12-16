@@ -528,10 +528,15 @@ def run_local_record_probe(driver, config, *, approved_offline_create=False):
     if title.text and str(title.get_attribute("showing-hint")).lower() != "true":
         raise ValueError("Cannot establish a blank editor")
     runtime.execute(flow.id)
+    from .android_features import approved_text_outcome
+    receipts = [item for item in runtime.evidence if item.get("kind") == "native_text_assertion"]
+    if approved_text_outcome(flow, {"outcome": "passed", "checks": runtime.checks,
+                                    "contract_evidence": receipts}) != "passed":
+        raise ValueError("Persistence probe lacks complete assertion evidence")
     actual = adapter.text(adapter.find(flow.steps[-1].locator))
     if actual != flow.steps[0].value:
         raise AssertionError("Relaunched record identity changed")
     return dict(create=candidates[0], contract=contract.model_dump(exclude_none=True), checks=runtime.checks,
-                steps=runtime.steps, expected=flow.steps[0].value, actual=actual,
+                steps=runtime.steps, assertion_evidence=receipts, expected=flow.steps[0].value, actual=actual,
                 states=[hashlib.sha256(frame_key(s).encode()).hexdigest() for s in (initial, editor, observe())],
                 duration_s=round(time.monotonic()-start, 3))

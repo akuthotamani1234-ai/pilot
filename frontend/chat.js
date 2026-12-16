@@ -872,7 +872,8 @@
           const casesUrl = `/api/cases/${encodeURIComponent(result.run)}/download`;
           const excelUrl = `/api/excel/${encodeURIComponent(result.run)}/download`;
           say(`<div class="card"><p><b>${esc(summary.verdict || "Android run finished")}</b></p>
-            ${summary.functional_checks ? `<p>${esc(summary.functional_checks.passed)} configured functional checks passed · ${esc(summary.ui_checks?.passed || 0)} UI checks passed · ${esc(summary.controls_needing_functional_checks_count ?? (Array.isArray(summary.controls_needing_functional_checks) ? summary.controls_needing_functional_checks.length : summary.controls_needing_functional_checks || 0))} observed controls still need functional checks.</p>` : ''}
+            ${summary.functional_checks ? `<p>${esc(summary.functional_checks.passed)} configured checks passed (may include UI assertions) · ${esc(summary.ui_checks?.passed || 0)} UI checks passed · ${esc(summary.controls_needing_functional_checks_count ?? (Array.isArray(summary.controls_needing_functional_checks) ? summary.controls_needing_functional_checks.length : summary.controls_needing_functional_checks || 0))} observed controls still need configured checks.</p>` : ''}
+            ${summary.approved_text_outcomes ? `<p>${esc(summary.approved_text_outcomes.passed)} of ${esc(summary.approved_text_outcomes.configured)} approved post-action text outcomes have complete assertion evidence.</p>` : ''}
             ${account?.detail ? `<p><b>Test account: ${esc(account.status)}</b> — ${esc(account.detail)}</p>` : ''}
             ${aiWarnings}${reasons ? `<ul>${reasons}</ul>` : ""}<p class="actions">
             <a class="secondary" href="${reportUrl}" target="_blank" rel="noopener">📄 Android report</a>

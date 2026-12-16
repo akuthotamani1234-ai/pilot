@@ -178,12 +178,16 @@ class Step(Model):
     value: str | None = Field(default=None, max_length=1000)
     secret_ref: str | None = Field(default=None, pattern=SECRET_REF)
     purpose: Literal["navigation", "test_form"] = "navigation"
+    reveal_panel: str | None = Field(default=None, pattern=r"^#[a-zA-Z][\w-]{0,60}$")
     sensitive: bool = False
     permission: str | None = None
     permissions: list[str] | None = Field(default=None, min_length=1, max_length=10)
 
     @model_validator(mode="after")
     def valid_step(self, info: ValidationInfo):
+        if self.reveal_panel is not None and (self.action != "tap" or self.purpose != "navigation"
+                                              or not self.locator or self.locator.strategy != "css"):
+            raise ValueError("A disclosure binding belongs to a reviewed browser tap only")
         if self.action in ("open", "assert_alert"):
             if self.locator is not None or self.target is not None:
                 raise ValueError("Open and assert_alert steps act on the browser, not a control")
@@ -281,13 +285,30 @@ def navigation_assertion(steps, index):
     return None
 
 
+def disclosure_assertion(steps, tap_index):
+    """Return a proved disclosure prerequisite's target (zero-based tap)."""
+    if not 0 < tap_index < len(steps) - 2:
+        return None
+    before, tap, after = steps[tap_index - 1:tap_index + 2]
+    if (before.action == after.action == "assert_visible" and before.value == "false"
+            and after.value == "true" and before.locator == after.locator
+            and tap.action == "tap" and tap.purpose == "navigation"
+            and tap.reveal_panel and before.locator and tap.reveal_panel == before.locator.value
+            and all(loc and loc.strategy == "css" and not loc.component_tag and not loc.item_path
+                    and re.fullmatch(r"#[a-zA-Z][\w-]{0,60}", loc.value)
+                    for loc in (before.locator, tap.locator)) and before.locator != tap.locator):
+        return before.locator.value
+    return None
+
+
 def property_start(steps):
-    """Find the property after a series of observed three-step route transitions."""
+    """Find the actual property after proven route or disclosure prerequisites."""
     index = 0
     while index + 2 < len(steps):
         before = steps[index]
-        if (before.action not in ("assert_visible", "assert_text", "assert_title")
-                or not navigation_assertion(steps, index + 1)):
+        navigation = (before.action in ("assert_visible", "assert_text", "assert_title")
+                      and navigation_assertion(steps, index + 1))
+        if not (navigation or disclosure_assertion(steps, index + 1)):
             break
         index += 3
     return index
@@ -435,6 +456,13 @@ class Contract(Model):
 
     @model_validator(mode="after")
     def references(self):
+        for flow in self.flows:
+            reveals = [i for i, step in enumerate(flow.steps) if step.reveal_panel is not None]
+            if reveals and (not self.advanced_web or flow.frame or flow.isolated
+                            or any(not disclosure_assertion(flow.steps, i) or i >= property_start(flow.steps)
+                                   for i in reveals)
+                            or any(navigation_assertion(flow.steps, i) for i in range(reveals[0] + 1, len(flow.steps)))):
+                raise ValueError("Review a complete, serial disclosure path before its same-document property")
         if not self.advanced_web and any(flow.basis for flow in self.flows):
             raise ValueError("Property sources require approved advanced flows")
         if self.advanced_web and self.generated_web:

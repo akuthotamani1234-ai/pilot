@@ -12,6 +12,7 @@ from selenium.common.exceptions import NoSuchElementException, StaleElementRefer
 from .qa_contracts import (
     contract_case_budget,
     displayed_number,
+    disclosure_assertion,
     evaluate,
     finite_decimal,
     origin,
@@ -37,7 +38,9 @@ def assertion_phase(steps, index, *, destination_aware=False):
     """Index is one-based. Local prerequisites stay prerequisites after navigation."""
     start = property_start(steps) if destination_aware else 0
     if index <= start:
-        start = 0
+        # Each proved three-step setup transition has its own precondition
+        # and postcondition, including subsequent same-document reveals.
+        return "precondition" if (index - 1) % 3 == 0 else "postcondition"
     if (any(not s.action.startswith("assert_") for s in steps[index:])
             and all(s.action.startswith("assert_") for s in steps[start:index])):
         return "precondition"
@@ -287,6 +290,10 @@ class ContractRuntime:
                         if isinstance(self.adapter, AndroidContractAdapter):
                             self.adapter.tap(element, refind=lambda locator=step.locator: self._find(locator))
                         else:
+                            if self.contract.advanced_web:
+                                panel = disclosure_assertion(flow.steps, index - 1)
+                                if panel and index <= property_start(flow.steps):
+                                    self.adapter.validate_disclosure(element, step.locator.value, panel)
                             if self.contract.advanced_web and flow.isolated:
                                 from .qa_contracts import navigation_assertion
                                 self.adapter.validate_isolated_navigation(
@@ -307,6 +314,15 @@ class ContractRuntime:
                                     raise RuntimeError("Android device/session is unavailable during the input step.") from None
                             raise RuntimeError(f"The configured input step failed ({type(error).__name__}); entered values were omitted.") from None
                     elif step.action == "assert_text":
+                        native_receipt = None
+                        if isinstance(self.adapter, AndroidContractAdapter):
+                            # A native assertion receipt contains comparison metadata,
+                            # not arbitrary account data, field contents or screen text.
+                            native_receipt = dict(kind="native_text_assertion", contract_id=flow.id,
+                                                  assertion_id=f"{flow.id}:{index}", action="assert_text",
+                                                  comparison="unobserved", observed=False,
+                                                  timestamp_ns=time.time_ns())
+                            self.evidence.append(native_receipt)
                         deadline = min(self.deadline, time.monotonic() + 8)
                         actual = ""
                         while True:
@@ -315,6 +331,9 @@ class ContractRuntime:
                                 if element is not None and self.adapter.input_sensitive(element):
                                     raise ValueError("Input contents cannot be asserted as report text")
                                 actual = self.adapter.text(element) if element is not None else ""
+                                if native_receipt is not None:
+                                    native_receipt.update(observed=element is not None and actual is not None,
+                                                          timestamp_ns=time.time_ns())
                                 if self.assertion is not None:
                                     self.assertion.update(actual=actual if element is not None else None,
                                                           timestamp_ns=time.time_ns())
@@ -328,10 +347,14 @@ class ContractRuntime:
                             if time.monotonic() >= deadline:
                                 if self.assertion is not None and element is not None:
                                     self.assertion["comparison"] = "mismatch"
+                                if native_receipt is not None and native_receipt["observed"]:
+                                    native_receipt["comparison"] = "mismatch"
                                 detail = "control was not visible" if element is None else f"found {actual[:200]!r}"
                                 raise AssertionError(f"Expected text {step.value!r}; {detail}.")
                             time.sleep(.15)
                             element = self._find(step.locator, optional=True)
+                        if native_receipt is not None:
+                            native_receipt["comparison"] = "passed"
                         if self.assertion is not None:
                             self.assertion["comparison"] = "passed"
                             if getattr(self.adapter, "model", None):

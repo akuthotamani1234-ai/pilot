@@ -3649,14 +3649,16 @@ def preview_objectives(req: RunRequest, authorization: str | None = Header(defau
             plan["inventory_xlsx"] = base64.b64encode(stream.getvalue()).decode()
             plan["inventory_html"] = "<meta charset=utf-8><h1>Discovery observations only</h1>" + property_html(inventory)
     if req.parallel_local and plan["contract"]:
-        from .qa_web import parallel_eligible
+        from .qa_web import preview_parallel_ids
         from .qa_contracts import parse_contract
-        if not parallel_eligible(parse_contract(plan["contract"])):
-            raise HTTPException(400, "Parallel execution needs multiple independent read-only cases. Only navigation followed by an exact path assertion is supported; submissions are excluded.")
+        concurrent = preview_parallel_ids(parse_contract(plan["contract"]))
+        if not concurrent:
+            raise HTTPException(400, "Parallel execution needs adjacent independent read-only cases. Only navigation followed by an exact path assertion is supported; submissions are serial.")
         for flow in plan["contract"]["flows"]:
-            flow["isolated"] = True
+            flow["isolated"] = flow["id"] in concurrent
         for item in plan["review"]:
-            item["steps"].append("Independent browser session, up to two concurrent cases")
+            item["steps"].append("Independent browser session, up to two concurrent read-only cases"
+                                 if item["id"] in concurrent else "Runs alone; no other approved case active")
     plan["approval"] = _approval(req.source, req.objective_text, plan["contract"])
     return plan
 

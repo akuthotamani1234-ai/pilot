@@ -4,6 +4,7 @@ import hashlib
 import re
 from urllib.parse import urlsplit
 
+from .browser_lifecycle import close_guarded_browser
 from .qa_contracts import evaluate, parse_contract, protected
 from .safety import Scope, guard_context, read_only_request
 
@@ -82,11 +83,7 @@ def observe(url, *, model_out=None, scroll=False, link=None):
               return controls;
             }""")
         finally:
-            for active in browser.contexts:
-                for tab in active.pages:
-                    tab.close()
-                active.close()
-            browser.close()
+            close_guarded_browser(browser)
 
 
 def normalize(text):
@@ -280,11 +277,7 @@ def discover_objective(url, text, suggest=None):
             model = ApplicationModel(page, url)
             return record_plan(page, model, url, text, action, name)
         finally:
-            for active in browser.contexts:
-                for tab in active.pages:
-                    tab.close()
-                active.close()
-            browser.close()
+            close_guarded_browser(browser)
 
 
 def safe_detail(url, address):
@@ -576,6 +569,76 @@ def property_flows(fields):
     return flows
 
 
+def plan_dependent_properties(current, initial, replay, data, state, flows, contains):
+    """Promote only newly visible, panel-local properties along a proved path.
+
+    The prefix is a prerequisite, not a substitute for the business assertion.
+    Unreplayable actions and unknown candidate shapes remain explicit gaps.
+    """
+    dependent = data.setdefault("dependent_candidates", {})
+    existing = {flow["id"] for flow in flows}
+    path = list(replay or ())
+    panel = path[-1]["locator"]["value"] if path else None
+    for group, controls in current.items():
+        for control in controls:
+            if control in initial.get(group, []):
+                continue
+            key = hashlib.sha256(repr((group, control, path)).encode()).hexdigest()[:20]
+            row = dependent.setdefault(key, dict(group=group, state=state, status="Not tested",
+                                                 reason="requires reviewed interaction path"))
+            if not panel or row.get("case_ids"):
+                continue
+            # Each relation needs independent witnesses inside the revealed
+            # panel. Do not infer an API, business rule, or submission.
+            if group == "fields":
+                selectors = ["#" + control["id"]]
+                if control["type"] == "reveal":
+                    # A hidden nested panel is still in the DOM, but is not
+                    # itself an independent business outcome.
+                    selectors.append("#" + control["dest"])
+            elif group == "filters":
+                selectors = ["#" + control["id"], f'input[type=search][aria-controls="{control["id"]}"]']
+            elif group == "memberships":
+                selectors = [control["field"], control["body"]]
+            elif group == "lines":
+                selectors = control
+            else:
+                row["reason"] = "no supported panel-local property"
+                continue
+            if not contains(panel, selectors):
+                row["reason"] = "property not uniquely contained in revealed panel"
+                continue
+            if group == "fields":
+                proposals = property_flows([control])
+            else:
+                partial = dict(choices=[], filters=[], radios=[])
+                partial[group] = [control]
+                proposals = relationship_flows(partial, {})
+            for proposal in proposals:
+                steps = path + proposal["steps"]
+                if len(steps) > 40 or len(flows) >= MAX_AUTONOMOUS_PROPOSALS:
+                    row["reason"] = "proposal or step budget"
+                    break
+                suffix = hashlib.sha256(repr(steps).encode()).hexdigest()[:20]
+                cid = "dependent_" + suffix
+                if cid not in existing:
+                    flow = dict(proposal, id=cid, title=("Revealed panel — " + proposal["title"])[:180],
+                                steps=steps)
+                    # Check the same validator used at the approval boundary.
+                    try:
+                        parse_contract(dict(test_environment=True, advanced_web=True,
+                                            flows=[flow], approved_web_ids=[cid]))
+                    except ValueError:
+                        row["reason"] = "property contract rejected"
+                        continue
+                    flows.append(flow)
+                    existing.add(cid)
+                row.setdefault("case_ids", []).append(cid)
+                row["reason"] = "planned; independent assertion evidence required"
+            if not proposals:
+                row["reason"] = "no independently specified property"
+
+
 def autonomous_plan(url, *, exploration_budget=0, exploration_depth=4, page_budget=2, prior=None, verified_scope=None):
     from playwright.sync_api import sync_playwright
     from .web_state import ApplicationModel, ready
@@ -610,16 +673,20 @@ def autonomous_plan(url, *, exploration_budget=0, exploration_depth=4, page_budg
                 flows.append(cart)
             if exploration_budget:
                 from .web_state import explore_states
-                def discover_more():
+                def contains(panel, selectors):
+                    return page.evaluate("""([panel,selectors])=>{
+                        const roots=document.querySelectorAll(panel);
+                        if(roots.length!==1) return false;
+                        return selectors.every(q=>{
+                            const matches=document.querySelectorAll(q);
+                            return matches.length===1&&roots[0].contains(matches[0]);
+                        });
+                    }""", [panel, selectors])
+
+                def discover_more(replay):
                     current = page.evaluate(CANDIDATES)
-                    # Only initial-state controls can be replayed without a path.
-                    for group, controls in current.items():
-                        for control in controls:
-                            if control not in candidates[group]:
-                                model.data.setdefault("dependent_candidates", {}).setdefault(
-                                    hashlib.sha256(repr(control).encode()).hexdigest()[:16],
-                                    dict(group=group, state=model.previous, status="Not tested",
-                                         reason="requires reviewed interaction path"))
+                    plan_dependent_properties(current, candidates, replay if prior is None else None,
+                                              model.data, model.previous, flows, contains)
                 explore_states(model, exploration_budget, exploration_depth, observe=discover_more)
             if exploration_budget and prior is None:
                 details = walk_public_graph(page, model, url, initial_state, root_records, root_links,
@@ -629,13 +696,10 @@ def autonomous_plan(url, *, exploration_budget=0, exploration_depth=4, page_budg
                 details = walk_records(page, model, url, initial_state, root_records, page_budget, exploration_depth,
                                        max(0, MAX_AUTONOMOUS_PROPOSALS - len(flows)))
         finally:
-            for active in browser.contexts:
-                for tab in active.pages:
-                    tab.close()
-                active.unroute_all(behavior="wait")
-                active.close()
-            browser.close()
+            cleanup = close_guarded_browser(browser)
     data = model.data
+    if cleanup:
+        data["browser_cleanup"] = cleanup
     review = [dict(id=f["id"], steps=[f["title"], "Expected from " + f["basis"]] + [
         describe_step(s)
         for s in f["steps"]]) for f in flows]
@@ -669,7 +733,8 @@ def schedule_autonomous_cases(flows, review, data, verified_scope=None):
                          scheduled=len(selected), deferred=len(pending)-len(selected),
                          deferred_ids=[f["id"] for f in pending[MAX_APPROVED_BATCH:]])
     if verified_scope is not None:
-        coverage.update(discovery_gaps=len(data.get("record_gaps", [])) + len(data.get("dependent_candidates", {})),
+        coverage.update(discovery_gaps=len(data.get("record_gaps", [])) + sum(
+                            not row.get("case_ids") for row in data.get("dependent_candidates", {}).values()),
                         complete_site_claim=False, scheduled=len(selected),
                         deferred=len(pending)-len(selected))
         data["closure"] = coverage

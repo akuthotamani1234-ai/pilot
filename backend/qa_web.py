@@ -6,6 +6,7 @@ import time
 from pathlib import Path
 from urllib.parse import urldefrag, urlsplit
 
+from .browser_lifecycle import close_guarded_browser, close_guarded_context
 from .qa_contracts import contract_cases, membership_control, navigation_assertion, origin, parse_contract
 from .qa_oracles import resolve_private_inputs
 from .qa_runtime import ContractRuntime
@@ -23,6 +24,7 @@ class BrowserContractAdapter:
         self.marker = None
         self.reserved = False
         self.cart_post = None
+        self.local_disclosure_url = None
         self.owned_items = {}
         self.expected_form = None
         self.component_trace = []
@@ -38,6 +40,8 @@ class BrowserContractAdapter:
         if origin(self.page.url) not in self.origins:
             raise ValueError("The browser contract left its approved origins")
 
+        if getattr(self, "local_disclosure_url", None) and self.page.url != self.local_disclosure_url:
+            raise ValueError("Disclosure flow left its approved document")
         if self.contract.strict_web and urldefrag(self.page.url)[0] != self.document_url:
             raise ValueError("The strict flow left its approved document")
 
@@ -132,6 +136,15 @@ class BrowserContractAdapter:
         if action == "tap" and element.evaluate("e => !!e.form || !!e.closest('form')"):
             raise ValueError("Generated form submissions are unavailable")
 
+    def validate_disclosure(self, element, button, panel):
+        """Revalidate the declared link between the live button and hidden panel."""
+        from .web_state import REPLAY_REVEAL, reveal_steps
+        observed = reveal_steps(element.evaluate(REPLAY_REVEAL))
+        if (not observed or not self.contract.advanced_web or not self.contract.approved_web_ids
+                or observed[1]["locator"]["value"] != button or observed[0]["locator"]["value"] != panel):
+            raise ValueError("Observed disclosure binding no longer matches the approved path")
+        self.local_disclosure_url = self.page.url
+
     def validate_isolated_navigation(self, element, expected_path):
         """Recheck the live link before a concurrent worker may follow it."""
         from .qa_contracts import public_route_path
@@ -168,7 +181,8 @@ class BrowserContractAdapter:
             raise ValueError("Membership filter is not independently specified")
         from .qa_contracts import property_start
         start = property_start(flow.steps)
-        self.membership_path = flow.steps[start - 1].value if start else urlsplit(self.start_url).path or "/"
+        self.membership_path = next((step.value for step in reversed(flow.steps[:start])
+                                     if step.action == "assert_url"), urlsplit(self.start_url).path or "/")
         self.item_metadata = {}
         self.initial_items = None
         self.membership_trace = []
@@ -516,17 +530,43 @@ def _write_contract_text(run_dir, name: str, text: str) -> bool:
     return write_text_unless_linked(folder, name, text)
 
 
-def parallel_eligible(contract):
-    """Only isolated, read-only control cases and path-asserted navigation are eligible.
-
-    At execution the live anchor is revalidated. Form submits and basket operations
-    remain serial, even when a user marks their browser context isolated.
-    """
+def flow_parallel_eligible(flow):
+    """Read-only actions; exact path and live anchor checks for navigation."""
     local = {"select", "check", "uncheck", "fill", "clear", "capture_text", "capture_title", "capture_number"}
-    return (contract.advanced_web and len(contract.flows) > 1 and
-            all(step.action.startswith("assert_") or step.action in local or
-                (step.action == "tap" and navigation_assertion(flow.steps, index))
-                for flow in contract.flows for index, step in enumerate(flow.steps)))
+    return all(step.action.startswith("assert_") or step.action in local or
+               (step.action == "tap" and navigation_assertion(flow.steps, index))
+               for index, step in enumerate(flow.steps))
+
+
+def parallel_eligible(contract):
+    """Compatibility: whether an entire batch has eligible read-only cases."""
+    return contract.advanced_web and len(contract.flows) > 1 and all(
+        flow_parallel_eligible(flow) for flow in contract.flows)
+
+
+def execution_groups(items, eligible):
+    """Contiguous eligible cases may overlap; every other case is a barrier."""
+    groups = []
+    concurrent = []
+    for item in items:
+        if eligible(item):
+            concurrent.append(item)
+        else:
+            if concurrent:
+                groups.append(concurrent)
+                concurrent = []
+            groups.append([item])
+    if concurrent:
+        groups.append(concurrent)
+    return groups
+
+
+def preview_parallel_ids(contract):
+    """Do not mark a serial-only case isolated or promise concurrency across it."""
+    if not contract.advanced_web:
+        return set()
+    return {flow.id for group in execution_groups(contract.flows, flow_parallel_eligible)
+            if len(group) > 1 for flow in group}
 
 
 def run_contracts(run_dir, url, contract_value, headless=True, completed=None, slow_mo_ms=0, on_first_page=None, *, workers=1, selected=None):
@@ -557,15 +597,18 @@ def run_contracts(run_dir, url, contract_value, headless=True, completed=None, s
         )
     if selected is None:
         _write_contract_text(run_dir, "qa_contracts.json", contract.model_dump_json(indent=2))
-    parallel = (workers > 1 and headless and parallel_eligible(contract)
-                and all(f.isolated for f in contract.flows) and on_first_page is None)
+    pending = [(c, f) for c, f in zip(cases, contract.flows)
+               if "qa_contracts.json::test_" + c["id"] not in (completed or ())]
+    groups = execution_groups(pending, lambda pair: pair[1].isolated and flow_parallel_eligible(pair[1]))
+    parallel = (workers > 1 and headless and contract.advanced_web
+                and any(len(group) > 1 for group in groups) and on_first_page is None)
     if (contract.strict_web or parallel) and selected is None and len(cases) > 1:
         from concurrent.futures import ThreadPoolExecutor
         from .approved_web import pending_row
 
         def run_one(pair):
             case, flow = pair
-            if not flow.isolated:
+            if contract.strict_web and not flow.isolated:
                 return pending_row(case, "blocked", "Confirm independent data isolation for batch execution.")
             from .runctl import stopping
             marker = Path(run_dir) / (("strict-started-" if contract.strict_web else "started-") + case["id"])
@@ -576,13 +619,30 @@ def run_contracts(run_dir, url, contract_value, headless=True, completed=None, s
                 return run_contracts(run_dir, url, contract, headless, slow_mo_ms=slow_mo_ms,
                                      selected=case["id"])["results"][0]
             except Exception as exc:
-                return pending_row(case, "inconclusive", "Worker interrupted: " + type(exc).__name__)
+                return dict(pending_row(case, "inconclusive", "Worker interrupted: " + type(exc).__name__),
+                            worker_shutdown_unverified=True)
 
-        pending = [(c, f) for c, f in zip(cases, contract.flows)
-                   if "qa_contracts.json::test_" + c["id"] not in (completed or ())]
-        limit = min(workers, 2) if parallel else workers
-        with ThreadPoolExecutor(max_workers=max(1, min(limit if headless else 1, len(pending)))) as pool:
-            rows = list(pool.map(run_one, pending))
+        if contract.strict_web:
+            with ThreadPoolExecutor(max_workers=max(1, min(workers if headless else 1, len(pending)))) as pool:
+                rows = list(pool.map(run_one, pending))
+        else:
+            rows = []
+            cleanup_uncertain = False
+            for group in groups:
+                # A serial-only case is a barrier: the prior pool has joined
+                # and the next pool starts only after this case has returned.
+                if cleanup_uncertain:
+                    rows.extend(pending_row(case, "not_run", "Prior worker shutdown was not established")
+                                for case, _ in group)
+                    continue
+                if len(group) == 1:
+                    batch = [run_one(group[0])]
+                else:
+                    with ThreadPoolExecutor(max_workers=min(workers, 2, len(group))) as pool:
+                        batch = list(pool.map(run_one, group))
+                rows.extend(batch)
+                cleanup_uncertain = any(row.get("browser_cleanup") or row.get("worker_shutdown_unverified")
+                                        for row in batch)
         _write_contract_text(run_dir, "contract_results.json", json.dumps(rows, indent=2))
         return {"test_cases": cases, "results": rows}
     if selected:
@@ -641,6 +701,9 @@ def run_contracts(run_dir, url, contract_value, headless=True, completed=None, s
                             origin(url),
                             *[origin(u) for u in contract.allowed_origins],
                         }:
+                            route.abort("blockedbyclient")
+                        elif (runtime.adapter.local_disclosure_url and request.is_navigation_request()
+                              and request.frame.parent_frame is None):
                             route.abort("blockedbyclient")
                         elif (contract.strict_web and request.is_navigation_request()
                               and request.frame.parent_frame is None and request.url != runtime.adapter.document_url):
@@ -707,9 +770,9 @@ def run_contracts(run_dir, url, contract_value, headless=True, completed=None, s
                             live_steps=runtime.steps,
                             authentication_verified=runtime.authentication_verified,
                         )
-                        if getattr(runtime.adapter, "model", None):
-                            page.close()
-                        context.close()
+                        cleanup = close_guarded_context(context)
+                        if cleanup:
+                            record["browser_cleanup"] = cleanup
                         if contract.approved_web_ids:
                             approved_web.finish(record, runtime, flows[case["contract_id"]], secrets + secret_values())
                             if runtime.adapter.component_trace:
@@ -728,7 +791,7 @@ def run_contracts(run_dir, url, contract_value, headless=True, completed=None, s
                 if contract.approved_web_ids and record["outcome"] != "not_run":
                     _write_contract_text(run_dir, "results-" + case["id"] + ".jsonl", json.dumps(record) + "\n")
         finally:
-            browser.close()
+            close_guarded_browser(browser)
     if selected is None:
         _write_contract_text(run_dir, "contract_results.json", redact(json.dumps(results, indent=2), secrets))
     return {"test_cases": cases, "results": results}
