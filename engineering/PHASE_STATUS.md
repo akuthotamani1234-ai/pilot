@@ -33,3 +33,6 @@ Phase 07 remains blocked on live Atlassian connections. Toolshop Studio verified
 ## 2026-12-16 · 6f6a883 independent work
 
 01–06 retain bounded acceptance. Additional Oscar closure and Toolshop facet evidence is recorded separately. 07 remains BLOCKED for live Jira and Confluence imports and revision validation. Queued and resumed execution now rechecks imported versions. 08–09 have one offline Android create/persistence probe after onboarding. They remain unaccepted. 10–12 remain unaccepted. No release determination.
+
+## 2026-12-16 · bundle-recovery continuation
+Restored newer checkpoint 4fbdb9d. See [Independent continuation](INDEPENDENT_CONTINUATION.md) for new commits, measured live data verification, partial AFCC improvements and the unresolved scope. No further phase has been accepted in full, and live Atlassian remains blocked. The latest focused code gate passed 74 tests.

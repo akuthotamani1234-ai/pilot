@@ -18,7 +18,11 @@ def test_properties_and_missing_result_metadata():
     candidates["sorts"][0]["items"] = "a span"
     flows = relationship_flows(candidates, {})
     value = dict(advanced_web=True, test_environment=True, flows=flows, approved_web_ids=[f["id"] for f in flows])
-    assert len(parse_contract(value).flows) == 4
+    assert len(parse_contract(value).flows) == 3
+    sort, = [f for f in flows if f["basis"] == "Declared numeric ordering"]
+    assert [s["value"] for s in sort["steps"] if s["action"] == "assert_order"] == ["ascending", "descending", "ascending"]
+    assert [s["value"] for s in sort["steps"] if s["action"] == "assert_value"] == ["price,asc", "price,desc", "price,asc"]
+    assert not any(f["basis"] == "Reviewed price sort direction" for f in flows)
     assert protected("sort")
     flows[-1]["steps"][-1]["value"] = "arbitrary"
     with pytest.raises(ValueError):
@@ -55,3 +59,79 @@ def test_linked_filters_require_positive_negative_and_restoration_checks():
         assert steps[excluded]["value"] == "0" and ":not(" in steps[excluded]["locator"]["value"]
         assert steps[excluded + 1]["action"] == "assert_visible"
         assert steps[-1]["action"] == "assert_same"
+
+
+def test_record_walk_is_breadth_first_and_stable(monkeypatch):
+    from backend import web_objectives as web
+
+    home = "https://example.test/"
+    def edge(name):
+        return ("Open", name, {"url": home + name})
+
+    page = SimpleNamespace(url=home, evaluate=lambda _: {})
+    model = SimpleNamespace(data={}, previous="root")
+    opened = []
+    def record(page, model, url, title, action, name, source):
+        opened.append(name)
+        page.url = source["url"]
+        model.previous = name
+        steps = [{"action": "step", "value": i} for i in range(7)]
+        return {"contract": {"flows": [{"id": "compare_record", "steps": steps}]},
+                "review": [{"id": "compare_record", "steps": [title]}]}
+
+    monkeypatch.setattr(web, "record_plan", record)
+    monkeypatch.setattr(web, "record_edges", lambda _page, url, _data: [edge("child"), edge("child")]
+                        if url.endswith("first") else [])
+    result = web.walk_records(page, model, home, "root", [edge("first"), edge("sibling")], 3, 4, 100)
+    assert opened == ["first", "sibling"]
+    assert model.data["record_gaps"] == [{"path": "/child", "reason": "page_budget", "status": "Not tested"}]
+    ids = {entry["review"][0]["steps"][-1]: entry["contract"]["flows"][0]["id"] for entry in result}
+    page.url, model.data = home, {}
+    result = web.walk_records(page, model, home, "root", [edge("sibling"), edge("first")], 3, 4, 100)
+    assert ids == {entry["review"][0]["steps"][-1]: entry["contract"]["flows"][0]["id"] for entry in result}
+
+
+@pytest.mark.parametrize("arrives, expected", [(6, "ready"), (100, "collection_unavailable")])
+def test_candidate_readiness_waits_for_collection_not_shell(monkeypatch, arrives, expected):
+    import time
+
+    from backend.web_objectives import ready_candidates
+
+    clock = [0.0]
+    monkeypatch.setattr(time, "monotonic", lambda: clock[0])
+    def observe(_):
+        present = clock[0] >= arrives
+        return {"sorts": [{"items": ".price" if present else None}], "records": ["item"] if present else []}
+
+    def wait(ms):
+        clock[0] += ms / 1000
+
+    model = {}
+    candidates = ready_candidates(SimpleNamespace(evaluate=observe, wait_for_timeout=wait), model,
+                                  collection_s=8)
+    assert model["candidate_readiness"]["status"] == expected
+    assert clock[0] == (6 if expected == "ready" else 8)
+    assert bool(candidates["records"]) == (expected == "ready")
+
+
+@pytest.mark.parametrize("observations,ready", [([None, None, "unordered"], True), ([None] * 10, False)])
+def test_order_witness_before_select(monkeypatch, observations, ready):
+    import time
+
+    clock = [0.0]
+    monkeypatch.setattr(time, "monotonic", lambda: clock[0])
+    values = iter(observations)
+
+    def wait(ms):
+        clock[0] += ms / 1000
+
+    adapter = SimpleNamespace(
+        guard=lambda: None, observe_property=lambda _: next(values),
+        page=SimpleNamespace(wait_for_timeout=wait),
+    )
+    if ready:
+        BrowserContractAdapter.wait_for_order_witness(adapter, None, timeout_s=.45)
+        assert clock[0] == .3
+    else:
+        with pytest.raises(ConnectionError, match="Comparable collection unavailable"):
+            BrowserContractAdapter.wait_for_order_witness(adapter, None, timeout_s=.45)

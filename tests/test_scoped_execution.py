@@ -91,13 +91,16 @@ def test_live_repeated_actions_are_bound_to_distinct_records():
 
 
 def test_exact_scope_ignores_worker_isolation_but_not_component_identity():
-    from backend.approved_web import catalog_gap
+    from backend.approved_web import catalog_gap, flow_signature
     from backend.qa_contracts import Flow
     raw = dict(id="case1", title="Check the selected entry", approved=True,
                steps=[dict(action="assert_visible", value="true",
                            locator=dict(strategy="css", value="button", item_path="/one"))])
-    verified = {Flow.model_validate(raw).model_dump_json(exclude={"isolated"})}
+    verified = {flow_signature(Flow.model_validate(raw))}
     assert catalog_gap([dict(raw, isolated=True)], verified)["verified"] == 1
+    renamed = catalog_gap([dict(raw, id="case_renamed")], verified)
+    assert renamed["verified"] == 1 and renamed["outside_current_scope"] == 0
+    assert "current application version not established" in renamed["evidence_scope"]
     raw["steps"][0]["locator"]["item_path"] = "/two"
     gap = catalog_gap([raw], verified)
     assert gap["missing"] == ["case1"] and gap["outside_current_scope"] == 1

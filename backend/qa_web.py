@@ -205,6 +205,17 @@ class BrowserContractAdapter:
         self.membership_trace.append(dict(phase=phase, visible=len(ids), matching=matches))
         return phase
 
+    def wait_for_order_witness(self, step, timeout_s=14):
+        """Do not dispatch sorting against an empty catalog or placeholder shell."""
+        deadline = time.monotonic() + timeout_s
+        while True:
+            self.guard()
+            if self.observe_property(step) is not None:
+                return
+            if time.monotonic() >= deadline:
+                raise ConnectionError("Comparable collection unavailable before ordering")
+            self.page.wait_for_timeout(150)
+
     def observe_property(self, step):
         from .qa_contracts import displayed_number
         if step.action == "assert_url":
@@ -613,6 +624,11 @@ def run_contracts(run_dir, url, contract_value, headless=True, completed=None, s
                             ready(page, url, target)
                             blocked = False
                             runtime.adapter.guard()
+                            if flows[case["contract_id"]].basis == "Declared numeric ordering":
+                                witness = next((step for step in flows[case["contract_id"]].steps
+                                                if step.action == "assert_order"), None)
+                                if witness is not None:
+                                    runtime.adapter.wait_for_order_witness(witness)
                             runtime.adapter.model.sample("initial")
                         elif contract.strict_web:
                             from .payment_nav import open_falling_back

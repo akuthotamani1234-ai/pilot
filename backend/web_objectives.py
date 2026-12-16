@@ -584,21 +584,7 @@ def autonomous_plan(url, *, exploration_budget=0, exploration_depth=4, page_budg
             ready(page, url)
             model.sample("entry")
             page.locator("a[href],input,[aria-controls],button,select").first.wait_for(state="attached", timeout=10000)
-            candidates = page.evaluate(CANDIDATES)
-            if not any(candidates.values()):
-                import time
-                deadline = time.monotonic() + 4
-                while not any(candidates.values()) and time.monotonic() < deadline:
-                    page.wait_for_timeout(200)
-                    candidates = page.evaluate(CANDIDATES)
-            if candidates.get("sorts") and not candidates["records"]:
-                # Allow asynchronously rendered collections to arrive after their controls.
-                from playwright.sync_api import TimeoutError as BrowserTimeout
-                try:
-                    page.locator("a[href] :is(h2,h3,h4,h5,h6)").first.wait_for(timeout=4000)
-                except BrowserTimeout:
-                    pass
-                candidates = page.evaluate(CANDIDATES)
+            candidates = ready_candidates(page, model.data)
             if not any(candidates.values()):
                 from .web_state import explore_scroll
                 explore_scroll(page, model, limit=1)
@@ -659,6 +645,36 @@ def autonomous_plan(url, *, exploration_budget=0, exploration_depth=4, page_budg
     contract = parse_contract(dict(test_environment=True, advanced_web=True, flows=flows,
                                    approved_web_ids=[f["id"] for f in flows]))
     return dict(model=data, contract=contract.model_dump(exclude_none=True), review=review)
+
+
+def ready_candidates(page, model, *, controls_s=4, collection_s=14):
+    """Wait for semantic candidates rather than a heading in the page shell.
+
+    Sort controls may render long before a read-only data request completes.
+    A navigation heading is not evidence that sortable prices exist. Keep the
+    observation bounded and record when the collection never became eligible.
+    """
+    import time
+
+    start = time.monotonic()
+    attempts = 0
+    while True:
+        candidates = page.evaluate(CANDIDATES)
+        attempts += 1
+        collection_pending = bool(candidates.get("sorts")) and not (
+            candidates.get("records") or candidates.get("catalogs")
+            or all(sort.get("items") for sort in candidates["sorts"])
+        )
+        pending = collection_pending or not any(candidates.values())
+        limit = collection_s if collection_pending else controls_s
+        elapsed = time.monotonic() - start
+        if not pending or elapsed >= limit:
+            model["candidate_readiness"] = {"attempts": attempts, "elapsed_s": round(elapsed, 3),
+                "status": "collection_unavailable" if collection_pending else "no_candidates" if pending else "ready"}
+            if collection_pending:
+                model.setdefault("unknown", []).append("Sortable result collection not observed within readiness budget")
+            return candidates
+        page.wait_for_timeout(min(250, max(1, int((limit - elapsed) * 1000))))
 
 
 def covering_rows(domains, covered=()):
@@ -769,16 +785,16 @@ def relationship_flows(candidates, model, *, prior=None):
             field = sort["selector"]
             low, high = sort["values"]
             steps = [step("assert_enabled", field, "true")]
-            for value in (low, high, low):
-                steps.extend([step("select", field, value), step("assert_value", field, value)])
-            emit("Reviewed price sort direction", "Price sort control retains ascending, descending and restored selection", steps)
             if sort["items"]:
-                steps = [step("assert_enabled", field, "true")]
-                for value, direction in ((low, "ascending"), (high, "descending")):
+                # Check the control AND the business result, including restoration.
+                for value, direction in ((low, "ascending"), (high, "descending"), (low, "ascending")):
                     steps.extend([step("select", field, value), step("assert_value", field, value),
                                   step("assert_order", sort["items"] + ":visible", direction)])
-                emit("Declared numeric ordering", "Visible prices follow both declared sort directions", steps)
+                emit("Declared numeric ordering", "Visible prices follow both sort directions and restore ascending order", steps)
             else:
+                for value in (low, high, low):
+                    steps.extend([step("select", field, value), step("assert_value", field, value)])
+                emit("Reviewed price sort direction", "Price sort control retains ascending, descending and restored selection", steps)
                 model.setdefault("unknown", []).append("Price order unverified: missing unambiguous repeated price cells")
         for left, right in candidates.get("facets", []):
             group = re.search(r'name="([\w-]+)"', left).group(1)
@@ -984,24 +1000,31 @@ def record_edges(page, url, candidates):
 
 
 def walk_records(page, model, url, initial_state, edges, pages, depth, capacity):
-    """Traverse distinct read-only record links. Retain the original source and the entire replay path."""
+    """Traverse distinct read-only record links in breadth-first order.
+
+    Prioritize shallower paths so a large detail hierarchy cannot consume the
+    budget before other entry-page records. Retain each original replay path.
+    """
+    from collections import deque
+
     from playwright.sync_api import TimeoutError as BrowserTimeout
+
     from .web_state import AccessRestricted
 
-    frontier = [(initial_state, edge, [], []) for edge in reversed(edges)]
+    frontier = deque((initial_state, edge, [], []) for edge in edges)
     visited, results = {url, page.url}, []
     attempts = 0
     gaps = model.data.setdefault("record_gaps", [])
     while frontier:
-        before, (action, name, hit), prefix, path = frontier.pop()
+        before, (action, name, hit), prefix, path = frontier.popleft()
         destination = hit["url"]
         if destination in visited:
             continue
+        visited.add(destination)
         if attempts >= pages - 1 or len(path) >= depth or len(results) >= capacity or len(prefix)+7 > 40:
             reason = "page_budget" if attempts >= pages - 1 else "path_or_contract_budget"
             gaps.append(dict(path=urlsplit(destination).path, reason=reason, status="Not tested"))
             continue
-        visited.add(destination)
         attempts += 1
         model.previous = before
         verb = f'Open "{name}"' if action == name else f'Open "{action}" for "{name}"'
@@ -1016,10 +1039,9 @@ def walk_records(page, model, url, initial_state, edges, pages, depth, capacity)
             continue
         flow = result["contract"]["flows"][0]
         steps = flow["steps"]
-        if results:
-            flow["id"] = "record_" + hashlib.sha256(destination.encode()).hexdigest()[:14]
-            result["contract"]["approved_web_ids"] = [flow["id"]]
-            result["review"][0]["id"] = flow["id"]
+        flow["id"] = "record_" + hashlib.sha256(destination.encode()).hexdigest()[:14]
+        result["contract"]["approved_web_ids"] = [flow["id"]]
+        result["review"][0]["id"] = flow["id"]
         flow["steps"] = prefix + steps
         review = result["review"][0]
         review["steps"] = path + review["steps"]
@@ -1029,7 +1051,7 @@ def walk_records(page, model, url, initial_state, edges, pages, depth, capacity)
         # Prefix has only the source check, navigation and URL check. Captures belong to the last edge.
         route = prefix + [steps[0], steps[3], steps[4]]
         more = record_edges(page, destination, page.evaluate(CANDIDATES))
-        for edge in reversed(more):
+        for edge in more:
             frontier.append((model.previous, edge, route, path + [f'Follow "{name}" to {urlsplit(destination).path}']))
     model.data["record_walk"] = dict(attempts=attempts, resolved=len(results), pages=pages,
                                      termination="budget" if any(g["status"]=="Not tested" for g in gaps) else "exhausted")
