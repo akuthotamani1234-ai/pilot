@@ -56,3 +56,6 @@ The independent live evaluation of 307a466 returned NOT ACCEPTED. This is not su
 ## 2026-12-17 · integration/qpilot-consolidated
 
 See [frozen completion gate ledger](ISSUE_GATE_LEDGER.md). Package A has bounded technical evidence with disclosure blocked and independent review pending. Android returned a finite ANR receipt, not business coverage. No later gate or release is accepted.
+
+### Frozen package checkpoint · 17 December 2026
+B remains open, holdout failed at 8f789aa (0/34 minimum scenarios generated). 0123ee5 has focused regression evidence only. A independent review remains pending. No downstream acceptance, roadmap changes or release recommendation.

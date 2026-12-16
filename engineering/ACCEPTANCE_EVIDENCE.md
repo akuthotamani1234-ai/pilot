@@ -156,3 +156,6 @@ Focused regressions at ffd683e used ../management/.venv/bin/python -m pytest -q 
 ## 2026-12-17 · frozen completion
 
 [Issue-to-gate evidence](ISSUE_GATE_LEDGER.md) records the authorized Oscar, Toolshop and Tasks.org diagnostics, exact commit lineage, retained failures, tested denominator and limitations. Previous results remain historical.
+
+### Frozen B · 17 December 2026
+See ISSUE_GATE_LEDGER.md and runs/gate-b. At 8f789aa real Studio Oscar download matched both executed cases and nine assertion IDs. Browser constraint matrix separately passed on Expand Testing. Aurora blind discovery failed to generate a single executable scenario under either budget. No acceptance credit for navigation. The subsequent 0123ee5 traversal change has 33 focused checks only. Independent inventory and both original plans retained separately.
