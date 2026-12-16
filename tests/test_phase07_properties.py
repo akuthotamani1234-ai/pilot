@@ -157,7 +157,8 @@ def test_public_navigation_scope_deduplicates_and_rejects_sensitive_routes():
         entry+"/catalog", entry+"/category"]
 
 
-def test_public_graph_replays_multihop_before_child_property(monkeypatch):
+@pytest.mark.parametrize("siblings", [False, True])
+def test_public_graph_replays_multihop_before_child_property(monkeypatch, siblings):
     from backend import web_objectives as web
     from backend import web_state
 
@@ -185,7 +186,13 @@ def test_public_graph_replays_multihop_before_child_property(monkeypatch):
     monkeypatch.setattr(web, "relationship_flows", lambda *_: [])
     monkeypatch.setattr(web, "record_edges", lambda *_: [])
     monkeypatch.setattr(web, "public_navigation_edges", lambda *_: [edge("/nested")] if page.url.endswith("/category") else [])
-    result = web.walk_public_graph(page, model, entry, "root", [], [edge("/category")], 3, 4, 10)
+    links = [edge("/category")]
+    if siblings:
+        links.append(edge("/sibling"))
+    result = web.walk_public_graph(page, model, entry, "root", [], links, 3, 4, 10)
+    if siblings:
+        assert any(g["path"] == "/store/sibling" and g["reason"] == "page_or_path_budget"
+                   for g in model.data["record_gaps"])
     assert opened==[entry+"/category", entry+"/nested"]
     flow, = result[0]["contract"]["flows"]
     assert [s["action"] for s in flow["steps"]]==[

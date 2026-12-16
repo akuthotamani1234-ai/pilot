@@ -1340,7 +1340,7 @@ def public_navigation_edges(page, entry, records):
 
 
 def walk_public_graph(page, model, entry, initial_state, records, links, pages, depth, capacity, *, expand_options=False):
-    """Explore public navigation and priced record links with one shared BFS budget.
+    """Explore public navigation and priced record links with one shared traversal budget.
 
     Reaching a document is observation, not proof. Generate a destination property
     only when an existing independent oracle applies, and replay its exact
@@ -1357,7 +1357,11 @@ def walk_public_graph(page, model, entry, initial_state, records, links, pages, 
                    [("link", x) for x in links if not x["nav"]])
         return [(kind, item, before, prefix, path) for kind, item in ordered]
 
+    def address(edge):
+        return (edge[1][2] if edge[0] == "record" else edge[1])["url"]
+
     queue = deque(candidates_for(records, links, initial_state, [], []))
+    scheduled = {address(edge) for edge in queue}
     seen = {entry, page.url}
     results = []
     gaps = model.data.setdefault("record_gaps", [])
@@ -1373,6 +1377,7 @@ def walk_public_graph(page, model, entry, initial_state, records, links, pages, 
             continue
         attempts += 1
         model.previous = before
+        stage = "record_binding" if kind == "record" else "navigation"
         try:
             if kind == "record":
                 action, name, hit = item
@@ -1403,6 +1408,7 @@ def walk_public_graph(page, model, entry, initial_state, records, links, pages, 
                     raise ValueError("Review redirected destination separately")
                 model.sample("public route")
                 routes_resolved += 1
+            stage = "destination_properties"
             current = ready_candidates(page, model.data)
             model.sample("route candidates")
             local_model = {}
@@ -1435,14 +1441,26 @@ def walk_public_graph(page, model, entry, initial_state, records, links, pages, 
                 gaps.append(dict(path=urlsplit(destination).path, reason="no_eligible_independent_property", status="Not tested"))
             more_records = record_edges(page, entry, current)
             more_links = public_navigation_edges(page, entry, more_records)
-            queue.extend(candidates_for(more_records, more_links, model.previous, route,
-                                        path + [f"Follow {urlsplit(destination).path}"]))
+            children = candidates_for(more_records, more_links, model.previous, route,
+                                      path + [f"Follow {urlsplit(destination).path}"])
+            # Give a barren entry branch one chance to reach a new child before
+            # spending every page on siblings. Preserve shorter queued paths.
+            if kind == "link" and not path and not eligible and len(path) + 1 < depth:
+                novel = [e for e in children if address(e) not in scheduled and address(e) not in seen]
+                if novel:
+                    child = next((e for e in novel if e[0] == "record"), novel[0])
+                    children.remove(child)
+                    queue.appendleft(child)
+                    scheduled.add(address(child))
+            scheduled.update(map(address, children))
+            queue.extend(children)
         except AccessRestricted:
             model.data.update(incomplete=True, discovery_error=dict(status="blocked", reason="destination_restricted"))
             gaps.append(dict(path=urlsplit(destination).path, reason="access_restricted", status="Blocked"))
             break
-        except (ValueError, BrowserError, ConnectionError):
-            gaps.append(dict(path=urlsplit(destination).path, reason="route_or_property_unresolved", status="Inconclusive"))
+        except (ValueError, BrowserError, ConnectionError) as exc:
+            gaps.append(dict(path=urlsplit(destination).path, reason="route_or_property_unresolved",
+                             stage=stage, error_type=type(exc).__name__, status="Inconclusive"))
     model.data["record_walk"] = dict(attempts=attempts, resolved=records_resolved, pages=pages,
         termination="budget" if any(g["reason"] in ("page_or_path_budget", "contract_step_budget") for g in gaps) else "exhausted")
     model.data["navigation_walk"] = dict(attempts=attempts, routes_resolved=routes_resolved,
