@@ -17,7 +17,7 @@ def device_unavailable(error):
     while error is not None and id(error) not in seen:
         seen.add(id(error))
         if re.search(r"device ['\"]?[^\s'\"]+['\"]? not found|device.*offline|no connected.*device|could not find a connected android device|"
-                     r"invalid session id|session.*(?:terminated|not found)|instrumentation.*not running|"
+                     r"system process is not responding|system ui repeatedly stopped|invalid session id|session.*(?:terminated|not found)|instrumentation.*not running|"
                      r"uiautomator2.*(?:not running|cannot be proxied)|connection refused|actively refused|"
                      r"failed to establish a new connection|android device/session is unavailable", str(error), re.I):
             return True

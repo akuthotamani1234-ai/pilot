@@ -114,6 +114,17 @@ def setup_agent(state):
         except ValueError as e:
             raise AndroidEnvironmentError("The APK must be inside this run's private folder.") from e
     environment = android_environment(config["appium_url"])
+    if sys.platform == "darwin":
+        try:
+            pressure = subprocess.run(["/usr/bin/memory_pressure", "-Q"], capture_output=True,
+                                      text=True, timeout=3, check=False)
+            match = re.search(r"free percentage:\s*(\d+)%", pressure.stdout)
+            if match:
+                environment["host_memory_available_percent"] = int(match[1])
+                if int(match[1]) < 5:
+                    environment.update(ok=False, errors=[*environment["errors"], "Critical host memory pressure"])
+        except (OSError, subprocess.TimeoutExpired):
+            environment["host_memory_check"] = "unavailable"
     _save_json(_run_dir(state) / "android_environment.json", environment)
     if not environment["ok"]:
         raise AndroidEnvironmentError("; ".join(environment["errors"]))
@@ -176,6 +187,53 @@ def start_logged_out(driver, config: dict) -> bool:
 
 
 def discovery_agent(state):
+    """One monotonic budget from session creation through cleanup, even for a stuck RPC."""
+    from concurrent.futures import Future, TimeoutError as WaitTimeout
+    from contextvars import copy_context
+    from threading import Thread
+    from .android import discovery_limit
+
+    root = _run_dir(state)
+    if _folder_is_linked(root):
+        raise AndroidEnvironmentError("The Android run is a link.")
+    started = time.monotonic()
+    seconds = int(state["config"].get("discovery_timeout_s") or 300)
+    end = started + seconds
+    limit = dict(end=end, work=end-min(10, seconds/10), stage="session")
+    future = Future()
+
+    def work():
+        token = discovery_limit.set(limit)
+        try:
+            future.set_result(_bounded_discovery(state, limit))
+        except BaseException as error:
+            future.set_exception(error)
+        finally:
+            discovery_limit.reset(token)
+
+    context = copy_context()
+    worker = Thread(target=context.run, args=(work,), daemon=True, name="android-discovery")
+    worker.start()
+    status = "blocked"
+    try:
+        try:
+            result = future.result(timeout=max(0, end-time.monotonic()))
+        except WaitTimeout:
+            if future.done():
+                raise
+            limit["expired"] = True
+            status = "watchdog_timeout"
+            # Never forcibly release DeviceLock or retry a command with an unknown outcome.
+            raise AndroidEnvironmentError("Android discovery deadline reached. Unconfirmed session remains quarantined.") from None
+        status = "incomplete" if result.get("incomplete") or result.get("setup_error") else "finished"
+        return result
+    finally:
+        _save_json(root / "device_deadline.json", dict(status=status, phase=limit["stage"],
+                   budget_s=seconds, elapsed_s=round(time.monotonic()-started, 3),
+                   cleanup=limit.get("cleanup", "unconfirmed")))
+
+
+def _bounded_discovery(state, limit):
     config = state["config"].copy()
     run_dir = _run_dir(state)
     if _folder_is_linked(run_dir):
@@ -187,12 +245,9 @@ def discovery_agent(state):
     from .android_dynamic import set_progress_log
     set_progress_log(run_dir / "progress.log")
     driver = create_session(config)
-    start_logged_out(driver, config)
+    limit["stage"] = "discovery"
     screens, actions, issues, unvisited = [], [], [], []
-    from .android import EXHAUSTIVE_WALL_CLOCK_S
-    discovery_timeout = int(config.get("discovery_timeout_s") or 0)
-    # 0 = until exhausted; still apply an emergency wall-clock so a stuck driver cannot run forever.
-    deadline = time.monotonic() + (discovery_timeout or EXHAUSTIVE_WALL_CLOCK_S)
+    deadline = limit["work"]
     seen = set()
     budget = {"used": 0, "recovery": 0}
     observed_destinations, skipped = {}, []
@@ -728,9 +783,10 @@ def discovery_agent(state):
         blocker = interaction_blocker(config)
         if blocker:
             return {"enabled": False, "reason": blocker} if config.get("interaction_testing") else None
-        from .android import EXHAUSTIVE_WALL_CLOCK_S
-        interaction_timeout = int(config.get("interaction_timeout_s") or 0)
-        deadline = time.monotonic() + (interaction_timeout or EXHAUSTIVE_WALL_CLOCK_S)
+        limit["stage"] = "interaction"
+        interaction_timeout = int(config.get("interaction_timeout_s") or 300)
+        deadline = min(deadline, time.monotonic() + interaction_timeout)
+        limit["work"] = deadline
         # What exploration itself used; the replays of user-like testing restore screens too, which is not exploring
         budget.setdefault("discovery_recovery", budget["recovery"])
         budget["interaction_phase"] = True  # the session counts its own tries; replays are not "recovery"
@@ -860,6 +916,7 @@ def discovery_agent(state):
 
     interaction, lost = None, False
     try:
+        start_logged_out(driver, config)
         try:
             from .android import interaction_blocker
 
@@ -869,7 +926,7 @@ def discovery_agent(state):
                 reset_for_check(driver, config, config["package_name"])
                 wait_for_app(30)
             initial = inspect_driver(driver, config)
-            launch_deadline = time.monotonic() + 30
+            launch_deadline = min(deadline, time.monotonic() + 30)
             while (not any(e.get("visible") and e.get("locators") and
                            (e.get("text") or e.get("accessibility_id") or e.get("clickable") or e.get("input_capable"))
                            for e in initial["elements"])
@@ -921,7 +978,7 @@ def discovery_agent(state):
 
             issues.append({"error": redact(str(e))[:300]})
             lost = device_unavailable(e)
-        if screens and not lost and not _discovery_stopped():
+        if screens and not lost and time.monotonic() < deadline and not _discovery_stopped():
             try:
                 interaction = user_like_testing()
             except Exception as e:  # the safe exploration's evidence stands even if user-like testing breaks
@@ -951,7 +1008,9 @@ def discovery_agent(state):
         if getattr(driver, "_blowai_platform_recoveries", []):
             issues.append({"error": "Android System UI recovery was required during discovery.",
                            "platform_recoveries": driver._blowai_platform_recoveries})
+        limit["stage"] = "teardown"
         cleanup = close_session(driver)
+        limit["cleanup"] = "unconfirmed" if cleanup else "confirmed"
         if cleanup:
             issues.append({"error": cleanup})
         # Preserve all valid evidence even when the device disappears or quit() fails.
@@ -1012,6 +1071,8 @@ def discovery_agent(state):
         "bot_check": bot_check_result(bot_gate),
         "log": state.get("log", []) + log,
     }
+    if lost or cleanup or time.monotonic() >= deadline:
+        result.update(incomplete=True, incomplete_reason="Device unavailable, cleanup uncertain or execution budget reached")
     if interaction and interaction.get("session_loss"):
         result.update(incomplete=True,
                       incomplete_reason=interaction.get("incomplete_reason")

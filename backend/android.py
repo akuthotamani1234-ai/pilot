@@ -1,5 +1,6 @@
 """Android/Appium environment, APK validation and UI hierarchy helpers."""
 
+from contextvars import ContextVar
 import hashlib
 import json
 import os
@@ -58,6 +59,20 @@ SAFE_NAVIGATION = re.compile(
 
 class AndroidEnvironmentError(RuntimeError):
     """A missing or invalid Android/Appium prerequisite, with a user-facing explanation."""
+
+
+# Scoped to the discovery worker. Never accept a deadline from uploaded capabilities.
+discovery_limit = ContextVar("discovery_limit", default=None)
+
+
+def check_device_budget(teardown=False):
+    limit = discovery_limit.get()
+    if limit is None:
+        return None
+    remaining = limit["end" if teardown else "work"] - time.monotonic()
+    if remaining <= 0 or limit.get("expired"):
+        raise AndroidEnvironmentError("Android device/session is unavailable: monotonic deadline reached")
+    return remaining
 
 
 def _local_appium_url(server_url: str) -> str:
@@ -832,11 +847,22 @@ def create_session(config: dict):
         class SensitiveConnection(AppiumConnection):
             extra_headers = {"X-Appium-Is-Sensitive": "1"}
 
+            def execute(self, command, params):
+                left = check_device_budget(teardown=command == "quit")
+                previous = client.timeout
+                if left is not None:
+                    client.timeout = min(previous, left)
+                try:
+                    return super().execute(command, params)
+                finally:
+                    client.timeout = previous
+
         connection = SensitiveConnection(client_config=client)
         driver = webdriver.Remote(connection, options=options, client_config=client)
         client.timeout = cfg["command_timeout_s"]
         return driver, client
 
+    check_device_budget()
     device_lock = DeviceLock(config["device_id"])
     device_lock.__enter__()
     try:
@@ -1665,7 +1691,11 @@ def inspect_driver(driver, config: dict) -> dict:
         if config.get("app_mode") == "web":
             from .android_web import inspect_web
             return inspect_web(driver, config)
+        check_device_budget()
         actual = driver.current_package
+        if actual in ("android", "com.android.systemui"):
+            recover_system_ui(driver)
+            actual = driver.current_package
         expected = config.get("package_name")
         if expected and actual != expected:
             actual = bring_app_back(driver, config) or expected

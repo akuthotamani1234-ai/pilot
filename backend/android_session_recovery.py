@@ -5,6 +5,7 @@ local device quarantine after the operator confirms both owned processes were
 restarted and the local Appium status endpoint reports readiness.
 """
 import argparse
+import time
 import re
 
 import requests
@@ -21,7 +22,16 @@ def recover(device_id, appium_url, *, confirmed=False):
             return False
         with requests.Session() as client:
             client.trust_env = False
-            response = client.get(url.rstrip("/") + "/status", timeout=(3, 10))
+            for attempt in range(3):
+                try:
+                    response = client.get(url.rstrip("/") + "/status", timeout=(1, 2), allow_redirects=False)
+                    if response.status_code == 200 and response.json().get("value", {}).get("ready") is True:
+                        break
+                except (requests.ConnectionError, requests.Timeout):
+                    if attempt == 2:
+                        raise AndroidEnvironmentError("Appium unreachable. Quarantine retained.") from None
+                if attempt < 2:
+                    time.sleep(.5)
         if response.status_code != 200 or response.json().get("value", {}).get("ready") is not True:
             raise AndroidEnvironmentError("Local Appium readiness could not be established; quarantine retained")
         lock.session_state("0")
