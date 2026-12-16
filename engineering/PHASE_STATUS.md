@@ -36,3 +36,6 @@ Phase 07 remains blocked on live Atlassian connections. Toolshop Studio verified
 
 ## 2026-12-16 · bundle-recovery continuation
 Restored newer checkpoint 4fbdb9d. See [Independent continuation](INDEPENDENT_CONTINUATION.md) for new commits, measured live data verification, partial AFCC improvements and the unresolved scope. No further phase has been accepted in full, and live Atlassian remains blocked. The latest focused code gate passed 74 tests.
+
+## 2026-12-16 · consolidated implementation
+The Mac and independent histories were reconciled at 0e9705e. A live two-contract catalog run found a coverage-accounting defect: Not run vetoed a later verified receipt. Fixed at 379964a; fresh planning credited both cases and scheduled no further contracts. The unified Toolshop sort contract passed seven live assertions. See [consolidation report](CONSOLIDATION_REPORT.md). This is bounded evidence; no new full phase acceptance.

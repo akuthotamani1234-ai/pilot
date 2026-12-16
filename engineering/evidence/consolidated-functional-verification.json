@@ -1,0 +1,337 @@
+{
+  "execution_commit": "0e9705e5a9f26facb2d553e1923fb9568f502a1b",
+  "reconciliation_commit": "379964a3aef3b801d5f4cc4dc1acaf9056279cad",
+  "scope": "Guarded public read-only applications, direct Qpilot planner and runner, one worker, not Studio UI",
+  "live_summary": {
+    "afcc": {
+      "initial_model": {
+        "attempts": 2,
+        "resolved": 2,
+        "pages": 3,
+        "termination": "budget"
+      },
+      "before": {
+        "unit": "contracts",
+        "total": 2,
+        "verified": 1,
+        "remaining": 1,
+        "missing": [
+          "record_a66f2023e81fad"
+        ],
+        "outside_current_scope": 0,
+        "evidence_scope": "Prior approved receipts; current application version not established"
+      },
+      "followup_plan": {
+        "unit": "contracts",
+        "total": 2,
+        "verified": 1,
+        "remaining": 1,
+        "missing": [
+          "record_a66f2023e81fad"
+        ],
+        "outside_current_scope": 0,
+        "evidence_scope": "Prior approved receipts; current application version not established"
+      },
+      "after": {
+        "unit": "contracts",
+        "total": 2,
+        "verified": 1,
+        "remaining": 1,
+        "missing": [
+          "record_a66f2023e81fad"
+        ],
+        "outside_current_scope": 0,
+        "evidence_scope": "Prior approved receipts; current application version not established"
+      },
+      "elapsed_s": 36.65
+    },
+    "sort": {
+      "outcome": "passed",
+      "checks": 7,
+      "readiness": {
+        "attempts": 25,
+        "elapsed_s": 6.219,
+        "status": "ready"
+      },
+      "assertions": [
+        {
+          "type": "assert_enabled",
+          "expected": "true",
+          "actual": "true",
+          "comparison": "passed"
+        },
+        {
+          "type": "assert_value",
+          "expected": "price,asc",
+          "actual": "price,asc",
+          "comparison": "passed"
+        },
+        {
+          "type": "assert_order",
+          "expected": "ascending",
+          "actual": "ascending",
+          "comparison": "passed"
+        },
+        {
+          "type": "assert_value",
+          "expected": "price,desc",
+          "actual": "price,desc",
+          "comparison": "passed"
+        },
+        {
+          "type": "assert_order",
+          "expected": "descending",
+          "actual": "descending",
+          "comparison": "passed"
+        },
+        {
+          "type": "assert_value",
+          "expected": "price,asc",
+          "actual": "price,asc",
+          "comparison": "passed"
+        },
+        {
+          "type": "assert_order",
+          "expected": "ascending",
+          "actual": "ascending",
+          "comparison": "passed"
+        }
+      ],
+      "elapsed_s": 26.2
+    }
+  },
+  "rechecked_coverage": {
+    "reconciled": {
+      "unit": "contracts",
+      "total": 2,
+      "verified": 2,
+      "remaining": 0,
+      "missing": [],
+      "outside_current_scope": 0,
+      "evidence_scope": "Prior approved receipts; current application version not established"
+    },
+    "fresh_plan": {
+      "unit": "contracts",
+      "total": 2,
+      "verified": 2,
+      "remaining": 0,
+      "missing": [],
+      "outside_current_scope": 0,
+      "evidence_scope": "Prior approved receipts; current application version not established"
+    },
+    "generated_cases": 0,
+    "elapsed_s": 9.57
+  },
+  "runs": [
+    {
+      "run": "baseline",
+      "site": "https://webscraper.io/test-sites/e-commerce/static/phones/touch",
+      "planned_cases": [
+        "record_8329b6d5393bca",
+        "record_a66f2023e81fad"
+      ],
+      "not_run": [
+        "record_a66f2023e81fad"
+      ],
+      "results": [
+        {
+          "contract_id": "record_8329b6d5393bca",
+          "title": "Open \"Nokia 123\" then verify the same name and price",
+          "outcome": "passed",
+          "checks": 4,
+          "duration_s": 6.303,
+          "assertions": [
+            {
+              "assertion_id": "record_8329b6d5393bca:1",
+              "type": "assert_text",
+              "expected": "Nokia 123",
+              "actual": "Nokia 123",
+              "comparison": "passed",
+              "timestamp_ns": 1797403842721570740,
+              "source": "Approved cross-page consistency",
+              "state": "precondition"
+            },
+            {
+              "assertion_id": "record_8329b6d5393bca:5",
+              "type": "assert_url",
+              "expected": "/test-sites/e-commerce/static/product/1",
+              "actual": "/test-sites/e-commerce/static/product/1",
+              "comparison": "passed",
+              "timestamp_ns": 1797403843327784791,
+              "source": "Approved cross-page consistency",
+              "state": "postcondition"
+            },
+            {
+              "assertion_id": "record_8329b6d5393bca:6",
+              "type": "assert_same",
+              "expected": "[redacted]",
+              "actual": "[redacted]",
+              "comparison": "passed",
+              "timestamp_ns": 1797403844059233070,
+              "source": "Approved cross-page consistency",
+              "state": "postcondition"
+            },
+            {
+              "assertion_id": "record_8329b6d5393bca:7",
+              "type": "assert_number",
+              "expected": "24.99",
+              "actual": "24.99",
+              "comparison": "passed",
+              "timestamp_ns": 1797403844089002768,
+              "source": "Approved cross-page consistency",
+              "state": "postcondition"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "run": "followup",
+      "site": "https://webscraper.io/test-sites/e-commerce/static/phones/touch",
+      "planned_cases": [
+        "record_a66f2023e81fad"
+      ],
+      "not_run": [],
+      "results": [
+        {
+          "contract_id": "record_a66f2023e81fad",
+          "title": "Open \"LG Optimus\" then verify the same name and price",
+          "outcome": "passed",
+          "checks": 4,
+          "duration_s": 6.502,
+          "assertions": [
+            {
+              "assertion_id": "record_a66f2023e81fad:1",
+              "type": "assert_text",
+              "expected": "LG Optimus",
+              "actual": "LG Optimus",
+              "comparison": "passed",
+              "timestamp_ns": 1797403857927979622,
+              "source": "Approved cross-page consistency",
+              "state": "precondition"
+            },
+            {
+              "assertion_id": "record_a66f2023e81fad:5",
+              "type": "assert_url",
+              "expected": "/test-sites/e-commerce/static/product/2",
+              "actual": "/test-sites/e-commerce/static/product/2",
+              "comparison": "passed",
+              "timestamp_ns": 1797403858486803537,
+              "source": "Approved cross-page consistency",
+              "state": "postcondition"
+            },
+            {
+              "assertion_id": "record_a66f2023e81fad:6",
+              "type": "assert_same",
+              "expected": "[redacted]",
+              "actual": "[redacted]",
+              "comparison": "passed",
+              "timestamp_ns": 1797403859184566117,
+              "source": "Approved cross-page consistency",
+              "state": "postcondition"
+            },
+            {
+              "assertion_id": "record_a66f2023e81fad:7",
+              "type": "assert_number",
+              "expected": "57.99",
+              "actual": "57.99",
+              "comparison": "passed",
+              "timestamp_ns": 1797403859223115804,
+              "source": "Approved cross-page consistency",
+              "state": "postcondition"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "run": "sort",
+      "site": "https://practicesoftwaretesting.com/",
+      "planned_cases": [
+        "relation_127154aacef045"
+      ],
+      "not_run": [],
+      "results": [
+        {
+          "contract_id": "relation_127154aacef045",
+          "title": "Visible prices follow both sort directions and restore ascending order",
+          "outcome": "passed",
+          "checks": 7,
+          "duration_s": 12.307,
+          "assertions": [
+            {
+              "assertion_id": "relation_127154aacef045:1",
+              "type": "assert_enabled",
+              "expected": "true",
+              "actual": "true",
+              "comparison": "passed",
+              "timestamp_ns": 1797403883703189916,
+              "source": "Declared numeric ordering",
+              "state": "precondition"
+            },
+            {
+              "assertion_id": "relation_127154aacef045:3",
+              "type": "assert_value",
+              "expected": "price,asc",
+              "actual": "price,asc",
+              "comparison": "passed",
+              "timestamp_ns": 1797403883863910580,
+              "source": "Declared numeric ordering",
+              "state": "postcondition"
+            },
+            {
+              "assertion_id": "relation_127154aacef045:4",
+              "type": "assert_order",
+              "expected": "ascending",
+              "actual": "ascending",
+              "comparison": "passed",
+              "timestamp_ns": 1797403884229731055,
+              "source": "Declared numeric ordering",
+              "state": "postcondition"
+            },
+            {
+              "assertion_id": "relation_127154aacef045:6",
+              "type": "assert_value",
+              "expected": "price,desc",
+              "actual": "price,desc",
+              "comparison": "passed",
+              "timestamp_ns": 1797403884377622345,
+              "source": "Declared numeric ordering",
+              "state": "postcondition"
+            },
+            {
+              "assertion_id": "relation_127154aacef045:7",
+              "type": "assert_order",
+              "expected": "descending",
+              "actual": "descending",
+              "comparison": "passed",
+              "timestamp_ns": 1797403884886644154,
+              "source": "Declared numeric ordering",
+              "state": "postcondition"
+            },
+            {
+              "assertion_id": "relation_127154aacef045:9",
+              "type": "assert_value",
+              "expected": "price,asc",
+              "actual": "price,asc",
+              "comparison": "passed",
+              "timestamp_ns": 1797403885011280986,
+              "source": "Declared numeric ordering",
+              "state": "postcondition"
+            },
+            {
+              "assertion_id": "relation_127154aacef045:10",
+              "type": "assert_order",
+              "expected": "ascending",
+              "actual": "ascending",
+              "comparison": "passed",
+              "timestamp_ns": 1797403885381067795,
+              "source": "Declared numeric ordering",
+              "state": "postcondition"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
