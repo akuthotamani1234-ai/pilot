@@ -52,3 +52,7 @@ The user-supplied clean `bb6814a` Mac receipt establishes bounded live 3/3 catal
 ### Independent validation corrections (16 December 2026)
 
 The independent live evaluation of 307a466 returned NOT ACCEPTED. This is not superseded by unit/regression results. Implementation e462cc9 adds main-document HTTP witnesses, range-rejection semantics, incomplete-discovery receipts, conservative inventory gaps, business-property scheduling priority, guarded browser cleanup and persistent Appium session quarantine. 209 focused checks passed on e462cc9; 9 were deselected (live/browser cases), including the existing-fixture HTTP 500 browser regression. Chromium download was refused in the execution workspace; no Android device/Appium server was available. Live acceptance remains open, including broad Android execution, AFCC and Atlassian. See INDEPENDENT_VALIDATION_REPAIRS.md.
+
+## 2026-12-17 · integration/qpilot-consolidated
+
+See [frozen completion gate ledger](ISSUE_GATE_LEDGER.md). Package A has bounded technical evidence with disclosure blocked and independent review pending. Android returned a finite ANR receipt, not business coverage. No later gate or release is accepted.
