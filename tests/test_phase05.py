@@ -48,3 +48,50 @@ def test_pair_closure_resumes_only_uncovered_representatives():
     prior["rows"].extend(model["combinations"]["rows"])
     assert measure_pairs(model["combinations"], prior["rows"])["remaining"] == 0
     assert relationship_flows(candidates, {}, prior=prior) == []
+
+
+def test_catalog_closure_retains_verified_cases_from_partial_runs(tmp_path):
+    import json
+
+    import pytest
+
+    from backend.approved_web import flow_signature, freeze, reviewed_catalog_scope
+    from backend.qa_contracts import contract_cases, parse_contract
+
+    url = "https://example.test/"
+    def contract(*identifiers):
+        flows = [{"id": cid, "title": "Check " + label, "approved": True, "steps": [
+            {"action": "fill", "locator": {"strategy": "css", "value": "#" + label}, "value": "A"},
+            {"action": "assert_value", "locator": {"strategy": "css", "value": "#" + label}, "value": "A"}]}
+            for cid, label in identifiers]
+        return parse_contract({"advanced_web": True, "test_environment": True, "flows": flows,
+                               "approved_web_ids": [f["id"] for f in flows]})
+
+    def run(name, planned, outcomes):
+        root = tmp_path / name
+        root.mkdir()
+        cases = contract_cases(planned)
+        for case in cases:
+            case["tests"] = ["test_" + case["id"]]
+        freeze(planned, url, root, cases)
+        rows = []
+        for flow, outcome in zip(planned.flows, outcomes):
+            if outcome is None:
+                continue
+            row = passed(flow.id)
+            row["outcome"] = outcome
+            rows.append(row)
+        for file, data in (("qa_contracts.json", planned.model_dump()), ("test_cases.json", cases), ("results.json", rows)):
+            (root / file).write_text(json.dumps(data))
+        return root
+
+    planned = contract(("a", "alpha"), ("b", "beta"), ("c", "gamma"))
+    partial = run("partial", planned, ["passed", "failed", None])
+    signature = flow_signature(planned.flows[0])
+    assert reviewed_catalog_scope([partial], url) == {signature}
+    renamed = contract(("new_id", "alpha"))
+    assert flow_signature(renamed.flows[0]) == signature
+    conflict = run("conflict", renamed, ["failed"])
+    assert reviewed_catalog_scope([partial, conflict], url) == set()
+    with pytest.raises(ValueError, match="manifest"):
+        reviewed_catalog_scope([partial], "https://different.test/")

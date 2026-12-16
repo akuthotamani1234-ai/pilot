@@ -238,23 +238,42 @@ def closure_result(model, root, url):
                 runs=[*names, actual["run"]])
 
 
+def flow_signature(flow):
+    """Identify an exact scenario independently of scheduler IDs and worker isolation."""
+    return flow.model_dump_json(exclude={"id", "isolated"})
+
+
 def reviewed_catalog_scope(roots, url):
-    """Credit only identical, evidence-complete reviewed flows on the same target."""
+    """Credit evidence-complete flows; leave missing or conflicting receipts open.
+
+    A partially executed batch is useful evidence for the independently verified
+    cases. It must not prevent the remaining cases from being reviewed again,
+    and it must not erase a conflicting outcome from another supplied run.
+    """
     from .qa_contracts import parse_contract
-    verified = set()
+    if not 1 <= len(roots) <= 8:
+        raise ValueError("Choose one to eight completed runs")
+    verified, unresolved = set(), set()
+    option_batches = False
     for root in roots:
+        root = Path(root)
         contract = parse_contract(read_json(root / "qa_contracts.json", {}))
         if not contract.advanced_web or not contract.approved_web_ids:
             raise ValueError("Only approved advanced discovery runs may supply coverage")
-        if any(flow.basis == "Approved option retention" for flow in contract.flows):
-            return None
         cases = read_json(root / "test_cases.json", [])
         validate(contract, dict(run_dir=root, contract_only=True, test_cases=cases, url=url))
         rows = reconcile(cases, read_json(root / "results.json", []))
         if len(rows) != len(contract.flows):
             raise ValueError("Incomplete prior run")
+        option_batches |= any(flow.basis == "Approved option retention" for flow in contract.flows)
         for flow, row in zip(contract.flows, rows):
-            if classify(row, flow) != "passed" or row["outcome"] != "passed":
-                raise ValueError("Reconcile unresolved cases before extending coverage")
-            verified.add(flow.model_dump_json(exclude={"isolated"}))
-    return verified
+            signature = flow_signature(flow)
+            if row["outcome"] == "passed" and classify(row, flow) == "passed":
+                verified.add(signature)
+            else:
+                unresolved.add(signature)
+    # Preserve the existing finite-option closure algorithm. All supplied
+    # manifests are validated even when this specialized path is selected.
+    if option_batches:
+        return None
+    return verified - unresolved

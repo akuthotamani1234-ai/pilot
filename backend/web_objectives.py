@@ -641,13 +641,16 @@ def autonomous_plan(url, *, exploration_budget=0, exploration_depth=4, page_budg
         flows.extend(detail["contract"]["flows"])
         review.extend(detail["review"])
     if verified_scope is not None:
+        from .approved_web import flow_signature
         from .qa_contracts import Flow
+
         total = len(flows)
-        flows = [f for f in flows if Flow.model_validate(f).model_dump_json(exclude={"isolated"}) not in verified_scope]
+        flows = [f for f in flows if flow_signature(Flow.model_validate(f)) not in verified_scope]
         remaining = {f["id"] for f in flows}
         review = [item for item in review if item["id"] in remaining]
         data["closure"] = dict(unit="contracts", total=total, verified=total-len(flows),
-                               remaining=len(flows), missing=sorted(remaining))
+                               remaining=len(flows), missing=sorted(remaining),
+                               evidence_scope="Prior approved receipts; current application version not established")
     data["unknown"] = list(dict.fromkeys(data["unknown"]))
     data["scenarios"] = [scenario_info(f) for f in flows]
     if not flows:
@@ -935,24 +938,31 @@ def record_edges(page, url, candidates):
 
 
 def walk_records(page, model, url, initial_state, edges, pages, depth, capacity):
-    """Traverse distinct read-only record links. Retain the original source and the entire replay path."""
+    """Traverse distinct read-only record links in breadth-first order.
+
+    Prioritize shallower paths so a large detail hierarchy cannot consume the
+    budget before other entry-page records. Retain each original replay path.
+    """
+    from collections import deque
+
     from playwright.sync_api import TimeoutError as BrowserTimeout
+
     from .web_state import AccessRestricted
 
-    frontier = [(initial_state, edge, [], []) for edge in reversed(edges)]
+    frontier = deque((initial_state, edge, [], []) for edge in edges)
     visited, results = {url, page.url}, []
     attempts = 0
     gaps = model.data.setdefault("record_gaps", [])
     while frontier:
-        before, (action, name, hit), prefix, path = frontier.pop()
+        before, (action, name, hit), prefix, path = frontier.popleft()
         destination = hit["url"]
         if destination in visited:
             continue
+        visited.add(destination)
         if attempts >= pages - 1 or len(path) >= depth or len(results) >= capacity or len(prefix)+7 > 40:
             reason = "page_budget" if attempts >= pages - 1 else "path_or_contract_budget"
             gaps.append(dict(path=urlsplit(destination).path, reason=reason, status="Not tested"))
             continue
-        visited.add(destination)
         attempts += 1
         model.previous = before
         title = f'Open "{name}" then verify the same name and price'
@@ -966,10 +976,9 @@ def walk_records(page, model, url, initial_state, edges, pages, depth, capacity)
             continue
         flow = result["contract"]["flows"][0]
         steps = flow["steps"]
-        if results:
-            flow["id"] = "record_" + hashlib.sha256(destination.encode()).hexdigest()[:14]
-            result["contract"]["approved_web_ids"] = [flow["id"]]
-            result["review"][0]["id"] = flow["id"]
+        flow["id"] = "record_" + hashlib.sha256(destination.encode()).hexdigest()[:14]
+        result["contract"]["approved_web_ids"] = [flow["id"]]
+        result["review"][0]["id"] = flow["id"]
         flow["steps"] = prefix + steps
         review = result["review"][0]
         review["steps"] = path + review["steps"]
@@ -979,7 +988,7 @@ def walk_records(page, model, url, initial_state, edges, pages, depth, capacity)
         # Prefix has only the source check, navigation and URL check. Captures belong to the last edge.
         route = prefix + [steps[0], steps[3], steps[4]]
         more = record_edges(page, destination, page.evaluate(CANDIDATES))
-        for edge in reversed(more):
+        for edge in more:
             frontier.append((model.previous, edge, route, path + [f'Follow "{name}" to {urlsplit(destination).path}']))
     model.data["record_walk"] = dict(attempts=attempts, resolved=len(results), pages=pages,
                                      termination="budget" if any(g["status"]=="Not tested" for g in gaps) else "exhausted")

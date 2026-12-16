@@ -18,7 +18,11 @@ def test_properties_and_missing_result_metadata():
     candidates["sorts"][0]["items"] = "a span"
     flows = relationship_flows(candidates, {})
     value = dict(advanced_web=True, test_environment=True, flows=flows, approved_web_ids=[f["id"] for f in flows])
-    assert len(parse_contract(value).flows) == 4
+    assert len(parse_contract(value).flows) == 3
+    sort, = [f for f in flows if f["basis"] == "Declared numeric ordering"]
+    assert [s["value"] for s in sort["steps"] if s["action"] == "assert_order"] == ["ascending", "descending"]
+    assert [s["value"] for s in sort["steps"] if s["action"] == "assert_value"] == ["price,asc", "price,desc"]
+    assert not any(f["basis"] == "Reviewed price sort direction" for f in flows)
     assert protected("sort")
     flows[-1]["steps"][-1]["value"] = "arbitrary"
     with pytest.raises(ValueError):
@@ -55,3 +59,33 @@ def test_linked_filters_require_positive_negative_and_restoration_checks():
         assert steps[excluded]["value"] == "0" and ":not(" in steps[excluded]["locator"]["value"]
         assert steps[excluded + 1]["action"] == "assert_visible"
         assert steps[-1]["action"] == "assert_same"
+
+
+def test_record_walk_is_breadth_first_and_stable(monkeypatch):
+    from backend import web_objectives as web
+
+    home = "https://example.test/"
+    def edge(name):
+        return ("Open", name, {"url": home + name})
+
+    page = SimpleNamespace(url=home, evaluate=lambda _: {})
+    model = SimpleNamespace(data={}, previous="root")
+    opened = []
+    def record(page, model, url, title, action, name, source):
+        opened.append(name)
+        page.url = source["url"]
+        model.previous = name
+        steps = [{"action": "step", "value": i} for i in range(7)]
+        return {"contract": {"flows": [{"id": "compare_record", "steps": steps}]},
+                "review": [{"id": "compare_record", "steps": [title]}]}
+
+    monkeypatch.setattr(web, "record_plan", record)
+    monkeypatch.setattr(web, "record_edges", lambda _page, url, _data: [edge("child"), edge("child")]
+                        if url.endswith("first") else [])
+    result = web.walk_records(page, model, home, "root", [edge("first"), edge("sibling")], 3, 4, 100)
+    assert opened == ["first", "sibling"]
+    assert model.data["record_gaps"] == [{"path": "/child", "reason": "page_budget", "status": "Not tested"}]
+    ids = {entry["review"][0]["steps"][-1]: entry["contract"]["flows"][0]["id"] for entry in result}
+    page.url, model.data = home, {}
+    result = web.walk_records(page, model, home, "root", [edge("sibling"), edge("first")], 3, 4, 100)
+    assert ids == {entry["review"][0]["steps"][-1]: entry["contract"]["flows"][0]["id"] for entry in result}
