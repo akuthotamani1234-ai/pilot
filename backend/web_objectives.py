@@ -5,7 +5,7 @@ import re
 from urllib.parse import urlsplit
 
 from .browser_lifecycle import close_guarded_browser
-from .qa_contracts import evaluate, parse_contract, protected
+from .qa_contracts import evaluate, origin, parse_contract, protected
 from .safety import Scope, guard_context, read_only_request
 
 
@@ -522,7 +522,19 @@ CANDIDATES = r"""() => {
      catalogs.push(catalog);
    }
  }
- return {fields:fields.slice(0,25),records:records.slice(0,12),filters,choices,radios,sorts,facets,pages,lines,memberships,catalogs};
+ const pairs=[];
+ for(const form of list('form')){
+   const allowed=[...form.elements].filter(e=>e.matches('input[required]')&&visible(e)&&safe(e)&&
+     !e.readOnly&&e.willValidate&&e.value===e.defaultValue&&!e.oninput&&!e.onchange&&
+     !/phone|email|login|address|account|otp|card|payment|pass|token|secret|credit|billing|order|checkout/i
+       .test([e.name,e.id,e.ariaLabel,e.placeholder].join(' ')));
+   const text=allowed.find(e=>e.type==='text'&&safeId(e.id)&&document.querySelectorAll('#'+e.id).length===1&&
+      !e.pattern&&e.minLength<=1&&e.maxLength!==0);
+   const dates=allowed.filter(e=>e.type==='date'&&!e.value&&!e.min&&!e.max&&(!e.step||['1','any'].includes(e.step))&&
+      safeId(e.name)&&form.querySelectorAll('input[type=date][name="'+e.name+'"]').length===1);
+   if(text && dates.length===1) pairs.push([text.id,dates[0].name]);
+ }
+ return {pairs,fields:fields.slice(0,25),records:records.slice(0,12),filters,choices,radios,sorts,facets,pages,lines,memberships,catalogs};
 }"""
 
 
@@ -675,6 +687,8 @@ def autonomous_plan(url, *, exploration_budget=0, exploration_depth=4, page_budg
             initial_state = model.previous
             root_records = record_edges(page, url, candidates)
             root_links = public_navigation_edges(page, url, root_records) if exploration_budget and prior is None else []
+            if prior is None and (retrieval := search_submission(page, root_records)):
+                flows.append(retrieval)
             if prior is None and (cart := private_cart_flow(page, candidates)):
                 flows.append(cart)
             if exploration_budget:
@@ -856,6 +870,9 @@ def scenario_info(flow):
         if step["action"] == "assert_valid" and inputs:
             decision_rows.append(dict(inputs[-1], valid=step["value"] == "true",
                                       partition="valid" if step["value"] == "true" else "invalid"))
+    if flow.get("basis") == "Reviewed GET retrieval":
+        decision_rows.append(dict(source="declared form action and parameter", expected=steps[-2]["value"]))
+        decision_rows.append(dict(source="known-item retrieval requires review", expected=steps[-1]["value"]))
     return dict(id=flow["id"], property=flow["title"], source="inferred", basis=flow["basis"],
                 proof_scope=proof_scope(flow),
                 decision_rows=decision_rows,
@@ -879,6 +896,21 @@ def relationship_flows(candidates, model, *, prior=None, expand_options=False):
         flows.append(dict(id="relation_" + key, basis=basis, title=title, steps=steps, approved=True))
 
     if prior is None:
+        for text_id, date_name in candidates.get("pairs", []):
+            if protected(text_id+" "+date_name) or not all(
+                    re.fullmatch(r"[a-zA-Z][\w-]{0,60}", k) for k in (text_id, date_name)):
+                continue
+            text = f"#{text_id}"
+            date = f'form:has({text}) input[type=date][name="{date_name}"]'
+            inputs = f'form:has({text}) :is({text},input[type=date][name="{date_name}"])'
+            checks = [step("assert_count", inputs, "2"), step("fill", text, ""), step("assert_value", text, ""),
+                      step("assert_value", date, ""), step("assert_count", inputs+":invalid", "2")]
+            # Traverse all four required/empty combinations, changing one factor per edge.
+            for field, value, invalid in ((text,"A",1), (date,"2000-02-29",0), (text,"",1), (date,"",2)):
+                checks.extend([step("fill", field, value), step("assert_value", field, value),
+                               step("assert_valid", field, "true" if value else "false"),
+                               step("assert_count", inputs+":invalid", str(invalid))])
+            emit("Declared field constraints", f"Verify required text and date combinations for {text_id} and {date_name}", checks)
         for catalog in candidates.get("catalogs", []):
             titles, first = catalog["titles"], catalog["first"]
             if pager := catalog.get("pager"):
@@ -1050,6 +1082,63 @@ def measure_pairs(target, rows):
         seen.update(pairs(row))
     return dict(total=len(goals), verified=len(seen), remaining=len(goals - seen),
                 missing=sorted(goals - seen))
+
+
+# Shared discovery and live-dispatch predicate. Never return a field's contents.
+GET_SEARCH = r"""(button, expected)=>{
+ const f=button.form, target=f && new URL(f.action);
+ if(!f || f.method!=='get'||f.target||f.onsubmit||!f.hasAttribute('action')||
+    target.origin!==location.origin||target.search||target.hash||target.username||target.password||
+    !/^\/(?:[a-z0-9_-]+\/)*(search|find|results)\/?$/i.test(target.pathname)||
+    !button.matches('button[type=submit]:enabled')||button.name||button.onclick||
+    [...button.attributes].some(a=>a.name.startsWith("form"))||
+    !/^search$/i.test((button.ariaLabel||button.innerText).trim())||
+    !button.getClientRects().length||f.elements.length!==2) return null;
+ const input=[...f.elements].find(n=>n!==button);
+ if(!input || !input.matches('input:enabled')||!['search','text'].includes(input.type)||
+    input.readOnly||input.value!==expected||!input.getClientRects().length||
+    !/^(q|query|search|term)$/i.test(input.name)||!/^[a-z][a-z0-9_-]{0,60}$/i.test(input.id)||
+    document.querySelectorAll('#'+input.id).length!==1||input.onchange||input.oninput||
+    !/search/i.test([input.type,input.ariaLabel,input.placeholder].join(' '))) return null;
+ const data=[...new FormData(f)];
+ if(data.length!==1||data[0][0]!==input.name||data[0][1]!==expected) return null;
+ return {id:input.id, name:input.name, path:target.pathname};
+}"""
+
+
+def search_submission(page, records):
+    """Offer a reviewable retrieval property for a public item and a declared single-field GET."""
+    from urllib.parse import urlencode
+    from .qa_contracts import public_route_path
+    if not records:
+        return None
+    forms = page.locator("form[method=get] button[type=submit]:visible").evaluate_all(
+        "buttons=>buttons.map(button=>(" + GET_SEARCH + ")(button, ''))")
+    eligible = [f for f in forms if f and public_route_path(f["path"]) and safe_detail(page.url, origin(page.url)+f["path"])]
+    if len(eligible) != 1:
+        return None
+    form = eligible[0]
+    field = "#" + form["id"]
+    submit = f'form:has({field}) button[type=submit]'
+    for _, name, hit in records:
+        path = urlsplit(hit["url"]).path
+        if (not re.fullmatch(r"[A-Za-z][A-Za-z0-9 -]{2,64}", name) or protected(name)
+                or not re.fullmatch(r"/[\w/.-]{1,250}", path)):
+            continue
+        result = f':is(h1,h2,h3,h4,h5,h6) a[href="{path}"]'
+        if page.locator(result).count() != 1:
+            continue
+        op = "assert_title" if hit["truncated"] else "assert_text"
+        expected = form["path"] + "?" + urlencode({form["name"]:name})
+        def step(action, selector, value=None):
+            return dict(action=action, locator=dict(strategy="css", value=selector), value=value)
+        steps = [step(op, result, name), step("assert_value", field, ""),
+                 step("fill", field, name), step("assert_valid", field, "true"),
+                 dict(step("tap", submit), purpose="test_form"),
+                 step("assert_url", "html", expected), step(op, result, name)]
+        return dict(id="retrieve_"+hashlib.sha256(repr(steps).encode()).hexdigest()[:14],
+                    title=f'Submit the declared search and verify retrieval of "{name}" by identity',
+                    basis="Reviewed GET retrieval", steps=steps, approved=True)
 
 
 def bind_component(page, selector):

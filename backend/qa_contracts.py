@@ -273,6 +273,15 @@ def public_route_path(path):
                                   r"payment|register|consent", path, re.I))
 
 
+def retrieval_destination(route, term):
+    """Only a single literal search term may cross the reviewed form boundary."""
+    from urllib.parse import quote_plus
+    match = re.fullmatch(r"(/[a-zA-Z0-9_/-]*/?(?:search|find|results)/?)\?(q|query|search|term)=([^&]+)",
+                         route or "", re.I)
+    return bool(match and public_route_path(match[1]) and match[1].strip("/").split("/")[-1].lower()
+                in {"search", "find", "results"} and match[3] == quote_plus(term or ""))
+
+
 def navigation_assertion(steps, index):
     """A navigation tap must have an immediately following exact public path."""
     step = steps[index]
@@ -333,7 +342,7 @@ def membership_control(steps):
 
 
 class Flow(Model):
-    basis: Literal["Approved disposable basket", "Reviewed item membership", "Reviewed exact name search", "Reviewed page transition", "Reviewed line arithmetic", "Reviewed price sort direction", "Declared field constraints", "Native radio group exclusion",
+    basis: Literal["Reviewed GET retrieval", "Approved disposable basket", "Reviewed item membership", "Reviewed exact name search", "Reviewed page transition", "Reviewed line arithmetic", "Reviewed price sort direction", "Declared field constraints", "Native radio group exclusion",
                    "Approved filter and restoration property", "Approved option retention",
                    "Declared numeric ordering", "Independent checkbox states",
                    "Declared control relationship", "Approved cross-page consistency"] | None = None
@@ -488,6 +497,20 @@ class Contract(Model):
                                "assert_count", "assert_checked", "assert_valid"}
                     if self.advanced_web:
                         allowed.update({"assert_range_rejected", "capture_title", "assert_title", "capture_text", "assert_same", "capture_number", "cart_add", "cart_update", "assert_membership", "assert_order", "assert_items"})
+                    if flow.basis == "Reviewed GET retrieval":
+                        if (not self.advanced_web or len(steps) != 7
+                                or steps[0].action not in ("assert_title", "assert_text")
+                                or steps[0] != steps[-1] or steps[0].value != steps[2].value
+                                or not re.fullmatch(r"[A-Za-z][A-Za-z0-9 -]{2,64}", steps[2].value or "")
+                                or [s.action for s in steps[1:6]] != ["assert_value","fill","assert_valid","tap","assert_url"]
+                                or not retrieval_destination(steps[5].value, steps[2].value)
+                                or steps[1].value != "" or steps[3].value != "true"
+                                or not steps[2].locator or not steps[4].locator
+                                or not re.fullmatch(r"#[a-zA-Z][a-zA-Z0-9_-]{0,60}", steps[2].locator.value)
+                                or not steps[1].locator == steps[2].locator == steps[3].locator
+                                or steps[4].locator.value != f"form:has({steps[2].locator.value}) button[type=submit]"
+                                or steps[4].purpose != "test_form"):
+                            raise ValueError("GET retrieval requires an approved known record, query and destination")
                     variables, texts = {}, set()
                     for index, step in enumerate(steps):
                         if step.action in ("capture_number", "capture_text", "capture_title"):

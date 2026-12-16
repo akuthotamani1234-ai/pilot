@@ -302,12 +302,16 @@ class ContractRuntime:
                                 from .qa_contracts import navigation_assertion
                                 destination = navigation_assertion(flow.steps, index - 1)
                                 self.adapter.approved_destination = None
-                                if flow.isolated or destination:
+                                if flow.basis == "Reviewed GET retrieval":
+                                    self.adapter.validate_retrieval(flow, element, filled=True)
+                                elif flow.isolated or destination:
                                     self.adapter.validate_isolated_navigation(element, destination)
                             self.adapter.tap(element)
                     elif step.action in ("check", "uncheck"):
                         element.set_checked(step.action == "check", timeout=5000)
                     elif step.action == "fill":
+                        if flow.basis == "Reviewed GET retrieval":
+                            self.adapter.validate_retrieval(flow, self._find(flow.steps[4].locator), filled=False)
                         self.sensitive = True  # Filled forms never enter screenshots or model input.
                         value = self.private["secrets"][step.secret_ref] if step.secret_ref else step.value
                         try:

@@ -61,6 +61,8 @@ class BrowserContractAdapter:
         self.stop_path = Path(stop_path) if stop_path else None
         self.origins = {origin(start_url), *[origin(u) for u in contract.allowed_origins]}
         self.approved_destination = None
+        self.search_destination = None
+        self.search_status = None
         self.document_error = None
         self.document_statuses = []
         self.range_observation = None
@@ -77,6 +79,10 @@ class BrowserContractAdapter:
             # A detached frame or service-worker request is not proof of a top-level document.
             top = False
         if top:
+            if (self.search_destination and self.approved_destination == self.search_destination
+                    and request.url == self.search_destination and request.method == "GET"
+                    and not request.redirected_from and 200 <= response.status < 300):
+                self.search_status = response.status
             if len(self.document_statuses) < 100:
                 self.document_statuses.append(response.status)
             if response.status >= 400 and self.document_error is None:
@@ -185,6 +191,11 @@ class BrowserContractAdapter:
         kind = element.evaluate("e => e.type || e.localName")
         if protected(self.identity(element)) or kind in ("password", "file", "hidden", "reset"):
             raise ValueError("Protected or submitting control")
+        if action == "fill" and kind == "date" and self.contract.advanced_web:
+            if not element.evaluate("""e=>e.required && !e.min && !e.max && !e.readOnly &&
+                !e.onchange && !e.oninput && ['', '1', 'any'].includes(e.step)"""):
+                raise ValueError("Date constraints changed")
+            return
         if action == "fill" and kind not in ("text", "textarea", "search", "number"):
             raise ValueError("Unsupported input type")
         if action == "search":
@@ -193,6 +204,21 @@ class BrowserContractAdapter:
                 raise ValueError("Only an identified read-only search is permitted")
         if action == "tap" and element.evaluate("e => !!e.form || !!e.closest('form')"):
             raise ValueError("Generated form submissions are unavailable")
+
+    def validate_retrieval(self, flow, button, *, filled):
+        from .web_objectives import GET_SEARCH, safe_detail
+        from urllib.parse import urlencode
+        term = flow.steps[2].value
+        form = button.evaluate(GET_SEARCH, term if filled else "")
+        if not form or "#" + form["id"] != flow.steps[2].locator.value:
+            raise ValueError("Search form changed before submission")
+        path = form["path"] + "?" + urlencode({form["name"]:term})
+        if path != flow.steps[5].value or not safe_detail(self.page.url, origin(self.page.url)+form["path"]):
+            raise ValueError("Search destination differs from reviewed route")
+        self.search_destination = urlsplit(self.page.url)._replace(
+            path=form["path"], query=urlencode({form["name"]:term}), fragment="").geturl()
+        if filled:
+            self.approved_destination = self.search_destination
 
     def validate_disclosure(self, element, button, panel):
         """Revalidate the declared link between the live button and hidden panel."""
@@ -344,6 +370,8 @@ class BrowserContractAdapter:
             except PlaywrightTimeout:
                 pass  # The runtime owns the overall assertion deadline.
             self.guard()
+            if self.search_destination and not self.search_status:
+                return None  # History API changes alone cannot prove that the form was submitted.
             return route(self.page.url)
         locator = self.surface.locator(step.locator.value)
         if step.action == "assert_membership":
@@ -770,6 +798,10 @@ def run_contracts(run_dir, url, contract_value, headless=True, completed=None, s
                         if (contract.approved_web_ids and request.is_navigation_request()
                                 and is_payment_url(request.url)):
                             route.abort("blockedbyclient")
+                        elif (runtime.adapter.search_destination and request.is_navigation_request() and
+                              (request.method != "GET" or request.frame != page.main_frame or request.redirected_from
+                               or request.url != runtime.adapter.approved_destination)):
+                            route.abort("blockedbyclient")
                         elif contract.advanced_web and not read_only_request(request, url) and not runtime.adapter.consume_cart_post(request):
                             route.abort("blockedbyclient")
                         elif request.is_navigation_request() and origin(request.url) not in {
@@ -855,6 +887,8 @@ def run_contracts(run_dir, url, contract_value, headless=True, completed=None, s
                         cleanup = close_guarded_context(context)
                         if contract.approved_web_ids:
                             record["document_statuses"] = runtime.adapter.document_statuses
+                            if runtime.adapter.search_destination:
+                                record["retrieval_response"] = dict(method="GET", status=runtime.adapter.search_status)
                         if runtime.adapter.document_error:
                             record["document_response_error"] = runtime.adapter.document_error
                         if cleanup:
