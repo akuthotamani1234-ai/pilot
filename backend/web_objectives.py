@@ -632,6 +632,11 @@ def autonomous_plan(url, *, exploration_budget=0, exploration_depth=4, page_budg
             details = walk_records(page, model, url, initial_state, root_records, page_budget, exploration_depth,
                                    max(0, 100 - len(flows)))
         finally:
+            for active in browser.contexts:
+                for tab in active.pages:
+                    tab.close()
+                active.unroute_all(behavior="wait")
+                active.close()
             browser.close()
     data = model.data
     review = [dict(id=f["id"], steps=[f["title"], "Expected from " + f["basis"]] + [
@@ -642,13 +647,11 @@ def autonomous_plan(url, *, exploration_budget=0, exploration_depth=4, page_budg
         flows.extend(detail["contract"]["flows"])
         review.extend(detail["review"])
     if verified_scope is not None:
-        from .qa_contracts import Flow
-        total = len(flows)
-        flows = [f for f in flows if Flow.model_validate(f).model_dump_json(exclude={"isolated"}) not in verified_scope]
-        remaining = {f["id"] for f in flows}
+        from .approved_web import catalog_gap
+        data["closure"] = catalog_gap(flows, verified_scope)
+        remaining = set(data["closure"]["missing"])
+        flows = [flow for flow in flows if flow["id"] in remaining]
         review = [item for item in review if item["id"] in remaining]
-        data["closure"] = dict(unit="contracts", total=total, verified=total-len(flows),
-                               remaining=len(flows), missing=sorted(remaining))
     data["unknown"] = list(dict.fromkeys(data["unknown"]))
     data["scenarios"] = [scenario_info(f) for f in flows]
     if not flows:

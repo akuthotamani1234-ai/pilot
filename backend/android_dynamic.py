@@ -4,8 +4,10 @@ A wait ends when visible content is stable, or when its ceiling is reached. It d
 analytics to go quiet. A popup is dismissed only by an exact safe label, or by one approved contract choice.
 A stale or covered control is tried once more. The same control on the same screen is not tried again after that.
 """
+import hashlib
 import json
 import re
+import time
 from pathlib import Path
 
 from selenium.common.exceptions import ElementClickInterceptedException, StaleElementReferenceException
@@ -478,3 +480,58 @@ def local_record_contract(screen, config, *, approved_offline_create=False):
     return parse_contract(dict(test_environment=True, test_mode=True, android_package=package,
                                flows=[dict(id="record_persistence", title="Saved title survives relaunch",
                                            steps=steps, approved=True, timeout_s=240)]))
+
+
+def run_local_record_probe(driver, config, *, approved_offline_create=False):
+    """Discover one create affordance on an offline test emulator and verify persistence."""
+    from .android import _adb_path, _run_cli, find_unique, inspect_driver
+    from .android_runtime import settled_screen
+    from .qa_runtime import AndroidContractAdapter, ContractRuntime
+
+    device = config.get("device_id", "")
+    package = config.get("package_name")
+    if (not approved_offline_create or not config.get("interaction_testing")
+            or config.get("app_mode") != "installed" or not re.fullmatch(r"emulator-\d+", device)
+            or device != driver.capabilities.get("udid") or not package or driver.current_package != package
+            or driver.current_context != "NATIVE_APP"):
+        raise ValueError("Approved native test emulator required")
+
+    def offline():
+        for setting, expected in (("airplane_mode_on", "1"), ("wifi_on", "0")):
+            result = _run_cli(_adb_path(), ["-s", device, "shell", "settings", "get", "global", setting], timeout=5)
+            if result.returncode or result.stdout.strip() != expected:
+                raise ValueError("Offline test session required")
+
+    def observe():
+        return settled_screen(lambda: inspect_driver(driver, config), timeout=15)
+
+    offline()
+    start = time.monotonic()
+    initial = observe()
+    candidates = []
+    for e in initial["elements"]:
+        label = e.get("accessibility_id") or e.get("text") or ""
+        if (e["clickable"] and e["enabled"] and e["visible"]
+                and re.fullmatch(r"(?:create|add)(?: new)? (?:task|note|item|record)", label, re.I)):
+            candidates.append(dict(strategy="accessibility_id" if e.get("accessibility_id") else "text", value=label))
+    if len(candidates) != 1 or security_reason(initial) or driver.current_package != package:
+        raise ValueError("No unique approved create action")
+    find_unique(driver, candidates[0]).click()
+    editor = observe()
+    contract = local_record_contract(editor, config, approved_offline_create=True)
+    flow = contract.flows[0]
+    adapter = AndroidContractAdapter(driver, {**config, "dynamic_retries": 0}, contract)
+    runtime = ContractRuntime(adapter, contract.model_dump())
+    offline()
+    adapter.guard()
+    title = adapter.find(flow.steps[0].locator)
+    if title.text and str(title.get_attribute("showing-hint")).lower() != "true":
+        raise ValueError("Cannot establish a blank editor")
+    runtime.execute(flow.id)
+    actual = adapter.text(adapter.find(flow.steps[-1].locator))
+    if actual != flow.steps[0].value:
+        raise AssertionError("Relaunched record identity changed")
+    return dict(create=candidates[0], contract=contract.model_dump(exclude_none=True), checks=runtime.checks,
+                steps=runtime.steps, expected=flow.steps[0].value, actual=actual,
+                states=[hashlib.sha256(frame_key(s).encode()).hexdigest() for s in (initial, editor, observe())],
+                duration_s=round(time.monotonic()-start, 3))

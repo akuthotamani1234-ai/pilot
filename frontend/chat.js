@@ -1484,8 +1484,9 @@
           }
           const gap = plan.model?.closure;
           if (gap) review.append((gap.unit === "contracts" ? "\nPreviously verified contracts " : "\nPrior verified pairs ") + gap.verified + "/" + gap.total + " · remaining " + gap.remaining);
+          if (gap?.outside_current_scope) review.append("\nEarlier contracts outside this scope " + gap.outside_current_scope + " (no credit)");
           if (!plan.contract) {
-            if (gap && !gap.remaining) { note.textContent = gap.unit === "contracts" ? "All current proposals have earlier evidence." : "All sampled pairs are covered."; return false; }
+            if (gap && gap.total && !gap.remaining) { note.textContent = gap.unit === "contracts" ? "All current proposals have earlier evidence." : "All sampled pairs are covered."; return false; }
             note.textContent = "No independently justified checks found. Supply a requirement to continue.";
             return false;
           }

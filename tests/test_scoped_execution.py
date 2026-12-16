@@ -50,3 +50,63 @@ def test_native_editor_requires_approval_and_empty_record():
     field["text"] = "existing"
     with pytest.raises(ValueError):
         local_record_contract(screen, config, approved_offline_create=True)
+
+
+def test_live_repeated_actions_are_bound_to_distinct_records():
+    """Opt-in read-only probe. Never substitutes a fixture if the local catalog is unavailable."""
+    import os
+    from urllib.parse import urlsplit
+    from playwright.sync_api import sync_playwright
+    from backend.qa_contracts import Locator, parse_contract
+    from backend.web_objectives import public_context, CANDIDATES, record_edges, private_cart_flow
+
+    url = os.getenv("QPILOT_PRIVATE_CATALOG", "")
+    if not url or not private_cart_target(url):
+        pytest.skip("Requires an opted-in loopback catalog")
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        try:
+            page = public_context(browser, url).new_page()
+            page.goto(url)
+            edges = record_edges(page, url, page.evaluate(CANDIDATES))
+            paths = list(dict.fromkeys(urlsplit(hit["url"]).path for _, _, hit in edges))
+            assert len(paths) >= 2
+            flow = private_cart_flow(page, page.evaluate(CANDIDATES))
+            contract = parse_contract(dict(test_environment=True, advanced_web=True, flows=[flow],
+                                           approved_web_ids=[flow["id"]]))
+            adapter = BrowserContractAdapter(page, url, contract)
+            query = dict(strategy="css", value="article form button[type=submit]", component_tag="button")
+            with pytest.raises(ValueError, match="ambiguous"):
+                adapter.find(Locator(**query))
+            actions = []
+            for path in paths[:2]:
+                node = adapter.find(Locator(**query, item_path=path))
+                assert node.evaluate("e=>e.closest('article').querySelector('a[href]').pathname") == path
+                actions.append(node.evaluate("e=>e.form.action"))
+            assert len(set(actions)) == 2
+            assert adapter.find(Locator(**query, item_path="/unavailable"), optional=True) is None
+            print(adapter.component_trace)
+        finally:
+            browser.close()
+
+
+def test_exact_scope_ignores_worker_isolation_but_not_component_identity():
+    from backend.approved_web import catalog_gap
+    from backend.qa_contracts import Flow
+    raw = dict(id="case1", title="Check the selected entry", approved=True,
+               steps=[dict(action="assert_visible", value="true",
+                           locator=dict(strategy="css", value="button", item_path="/one"))])
+    verified = {Flow.model_validate(raw).model_dump_json(exclude={"isolated"})}
+    assert catalog_gap([dict(raw, isolated=True)], verified)["verified"] == 1
+    raw["steps"][0]["locator"]["item_path"] = "/two"
+    gap = catalog_gap([raw], verified)
+    assert gap["missing"] == ["case1"] and gap["outside_current_scope"] == 1
+    with pytest.raises(ValueError):
+        catalog_gap([raw, raw], verified)
+
+
+def test_native_probe_rejects_physical_device_before_inspection():
+    from backend.android_dynamic import run_local_record_probe
+    with pytest.raises(ValueError):
+        run_local_record_probe(None, dict(interaction_testing=True, app_mode="installed",
+                                         device_id="physical"), approved_offline_create=True)

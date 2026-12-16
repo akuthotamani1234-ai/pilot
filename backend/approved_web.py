@@ -31,7 +31,9 @@ def coverage_scope(contract):
     for flow in contract.flows:
         if not flow.basis:
             continue
-        signature = [(s.action, s.locator.value if s.locator else None) for s in flow.steps]
+        signature = [(s.action, s.locator.model_dump(exclude_none=True)
+                      if s.locator and (s.locator.item_path or s.locator.component_tag)
+                      else s.locator.value if s.locator else None) for s in flow.steps]
         key = hashlib.sha256(json.dumps([flow.basis, signature]).encode()).hexdigest()[:16]
         group = groups.setdefault(key, dict(property_id=key, basis=flow.basis, members=[]))
         group["members"].append(flow.id)
@@ -236,6 +238,24 @@ def closure_result(model, root, url):
     return dict(before=measure_pairs(target, baseline["rows"]),
                 after=measure_pairs(target, baseline["rows"] + actual["rows"]),
                 runs=[*names, actual["run"]])
+
+
+def catalog_gap(proposals, verified_scope):
+    """Compare the current, fixed proposal set against validated evidence, never IDs alone."""
+    from .qa_contracts import Flow
+    current = {}
+    missing = []
+    for raw in proposals:
+        flow = Flow.model_validate(raw)
+        if flow.id in current:
+            raise ValueError("Duplicate proposed case")
+        key = flow.model_dump_json(exclude={"isolated"})
+        current[flow.id] = key
+        if key not in verified_scope:
+            missing.append(flow.id)
+    return dict(unit="contracts", total=len(current), verified=len(current)-len(missing),
+                remaining=len(missing), missing=sorted(missing),
+                outside_current_scope=len(verified_scope.difference(current.values())))
 
 
 def reviewed_catalog_scope(roots, url):

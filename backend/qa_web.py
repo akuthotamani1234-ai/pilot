@@ -66,10 +66,13 @@ class BrowserContractAdapter:
                 const hits=visible.filter(e=>{
                     if(tag && e.localName!==tag) return false;
                     if(!path) return true;
-                    for(let n=e.parentElement;n;n=n.parentElement){
+                    for(let n=e.parentElement;n && n!==document.body;n=n.parentElement){
                         if(visible.some(other=>other!==e && n.contains(other))) return false;
-                        if([...n.querySelectorAll('a[href]')].some(a=>a.origin===location.origin &&
-                            a.pathname===path && !a.search && !a.hash)) return true;
+                        const keys=new Set([...n.querySelectorAll('a[href]')].filter(a=>
+                            a.origin===location.origin && a.pathname!==location.pathname && !a.search && !a.hash && a.getClientRects().length)
+                            .map(a=>a.pathname));
+                        if(keys.size) return keys.size===1 && keys.has(path);
+                        if(n.matches('article,tr,li,[role=row],[role=listitem]')) return false;
                     }
                     return false;
                 });
@@ -314,12 +317,12 @@ class BrowserContractAdapter:
                 or not self.contract.advanced_web or not self.contract.approved_web_ids):
             raise ValueError("Only session-owned basket lines may change")
         self.page.wait_for_load_state("load", timeout=8000)
-        payload = field.evaluate(r"""(e,[owned,q])=>{
+        payload = field.evaluate(r"""(e,[owned,q,path])=>{
             const f=e.form;
             if(!f || f.method!=='post'|| f.action!==location.href || f.target ||
                !e.matches('input[type=number]:enabled') || e.readOnly || +e.min>+q) return;
             const lines=[...f.querySelectorAll('input[name$="quantity"]')];
-            if(lines.length!==Object.keys(owned).length) return;
+            if(!lines.includes(e) || lines.length!==Object.keys(owned).length) return;
             const seen=new Set();
             for(const line of lines){
                 let n=line.parentElement, key;
@@ -328,7 +331,7 @@ class BrowserContractAdapter:
                     key=[...n.querySelectorAll('a[href]')].find(a=>a.origin===location.origin && Object.hasOwn(owned,a.pathname))?.pathname;
                     n=n.parentElement;
                 }
-                if(!key || seen.has(key) || line.value!==String(owned[key])) return;
+                if(!key || (line===e && key!==path) || seen.has(key) || line.value!==String(owned[key])) return;
                 seen.add(key);
             }
             const entries=[...new FormData(f)];
@@ -336,7 +339,7 @@ class BrowserContractAdapter:
                !(/^[\w-]+-(?:TOTAL_FORMS|INITIAL_FORMS|MIN_NUM_FORMS|MAX_NUM_FORMS|\d+-(?:id|quantity))$/.test(k) && /^\d*$/.test(v)))) return;
             if(new Set(entries.map(([k])=>k)).size!==entries.length || !entries.some(([k])=>k===e.name)) return;
             return Object.fromEntries(entries.map(([k,v])=>[k,[k===e.name?q:v]]))
-        }""", [self.owned_items,quantity])
+        }""", [self.owned_items,quantity,path])
         if not payload:
             raise ValueError("Unrecognized or changed quantity form")
         self.submit_basket(field, target, payload, quantity)
