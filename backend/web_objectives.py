@@ -25,6 +25,7 @@ def public_context(browser, url):
             route.fallback()
 
     context.route("**/*", gate)
+    context._qpilot_payment_guarded = True
     return context
 
 
@@ -559,8 +560,11 @@ def property_flows(fields):
                 prop = f"Declared range {low} to {high} accepts both endpoints and rejects adjacent values"
             for value, valid in values:
                 add("fill", value)
-                add("assert_value", value)
-                add("assert_valid", str(valid).lower())
+                if field["type"] != "required" and not valid:
+                    add("assert_range_rejected", f"{value}:{low}:{high}")
+                else:
+                    add("assert_value", value)
+                    add("assert_valid", str(valid).lower())
         basis = "Declared control relationship" if field["type"] == "reveal" else "Declared field constraints"
         flows.append(dict(basis=basis, id="property_" + hashlib.sha256(key.encode()).hexdigest()[:12],
                           title=f"{key} — {prop}", steps=steps, approved=True))
@@ -640,9 +644,11 @@ def plan_dependent_properties(current, initial, replay, data, state, flows, cont
 
 
 def autonomous_plan(url, *, exploration_budget=0, exploration_depth=4, page_budget=2, prior=None, verified_scope=None):
-    from playwright.sync_api import sync_playwright
-    from .web_state import ApplicationModel, ready
+    from playwright.sync_api import sync_playwright, TimeoutError as BrowserTimeout
+    from .web_state import AccessRestricted, ApplicationModel, ready
 
+    flows, details = [], []
+    model = None
     with sync_playwright() as pw:
         browser = pw.chromium.launch()
         try:
@@ -695,6 +701,18 @@ def autonomous_plan(url, *, exploration_budget=0, exploration_depth=4, page_budg
             else:
                 details = walk_records(page, model, url, initial_state, root_records, page_budget, exploration_depth,
                                        max(0, MAX_AUTONOMOUS_PROPOSALS - len(flows)))
+        except (BrowserTimeout, AccessRestricted, ConnectionError) as exc:
+            # Do not publish partially constructed executable proposals after a failed exploration.
+            flows, details = [], []
+            if model is None:
+                from types import SimpleNamespace
+                model = SimpleNamespace(data={"states": {}, "transitions": [], "network": [], "unknown": [],
+                                              "workflows": [], "pages": [], "features": {}, "inaccessible_frames": []})
+            model.data["discovery_error"] = {
+                "status": "blocked" if isinstance(exc, AccessRestricted) else "inconclusive",
+                "type": type(exc).__name__
+            }
+            model.data["unknown"].append("Discovery stopped before candidate readiness was established")
         finally:
             cleanup = close_guarded_browser(browser)
     data = model.data
@@ -720,6 +738,15 @@ def autonomous_plan(url, *, exploration_budget=0, exploration_depth=4, page_budg
     return dict(model=data, contract=contract.model_dump(exclude_none=True), review=review)
 
 
+CONTROL_PROPERTY_BASES = frozenset({"Approved option retention", "Independent checkbox states",
+                                    "Reviewed price sort direction", "Declared field constraints",
+                                    "Declared control relationship"})
+
+
+def proof_scope(flow):
+    return "control_property" if flow.get("basis") in CONTROL_PROPERTY_BASES else "candidate_functional_property"
+
+
 def schedule_autonomous_cases(flows, review, data, verified_scope=None):
     """Separate the observed proposal inventory from an individually approved batch."""
     from .approved_web import catalog_gap
@@ -727,18 +754,34 @@ def schedule_autonomous_cases(flows, review, data, verified_scope=None):
     coverage = catalog_gap(flows, verified_scope if verified_scope is not None else set())
     remaining = set(coverage["missing"])
     pending = [flow for flow in flows if flow["id"] in remaining]
+    # Prioritize relationships with observable application outcomes over
+    # option selection/readback, while retaining the latter for explicit review.
+    pending.sort(key=lambda flow: proof_scope(flow) == "control_property")
     selected = pending[:MAX_APPROVED_BATCH]
-    scheduled = {flow["id"] for flow in selected}
     data["batch"] = dict(proposed=len(flows), previously_verified=coverage["verified"],
                          scheduled=len(selected), deferred=len(pending)-len(selected),
                          deferred_ids=[f["id"] for f in pending[MAX_APPROVED_BATCH:]])
+    # Proposal coverage is not discovered-functionality coverage. Until there is an
+    # independently evidenced feature-to-outcome binding, keep the observed inventory open.
+    interactive = {key: row for key, row in data.get("features", {}).items()
+                   if row.get("action") not in (None, "inspect")}
+    data["feature_coverage"] = {
+        "observed_interactive": len(interactive),
+        "business_outcomes_bound": 0,
+        "unresolved_interactive": len(interactive),
+        "blocked": sum(row.get("status") == "Blocked" for row in interactive.values()),
+        "status": "unresolved" if interactive or data.get("discovery_error") else "unknown",
+        "basis": "Observed feature identities; no independent feature-to-outcome binding",
+    }
     if verified_scope is not None:
         coverage.update(discovery_gaps=len(data.get("record_gaps", [])) + sum(
-                            not row.get("case_ids") for row in data.get("dependent_candidates", {}).values()),
+                            not row.get("case_ids") for row in data.get("dependent_candidates", {}).values())
+                            + len(interactive) + bool(data.get("discovery_error")),
                         complete_site_claim=False, scheduled=len(selected),
                         deferred=len(pending)-len(selected))
         data["closure"] = coverage
-    return selected, [item for item in review if item["id"] in scheduled]
+    by_id = {item["id"]: item for item in review}
+    return selected, [by_id[flow["id"]] for flow in selected if flow["id"] in by_id]
 
 
 def ready_candidates(page, model, *, controls_s=4, collection_s=14):
@@ -812,6 +855,7 @@ def scenario_info(flow):
             decision_rows.append(dict(inputs[-1], valid=step["value"] == "true",
                                       partition="valid" if step["value"] == "true" else "invalid"))
     return dict(id=flow["id"], property=flow["title"], source="inferred", basis=flow["basis"],
+                proof_scope=proof_scope(flow),
                 decision_rows=decision_rows,
                 preconditions=["Authorized public test page", "Unique visible enabled target"] +
                               [describe_step(s) for s in steps[:first]],

@@ -8,6 +8,7 @@ compares the one- and two-worker receipts. It never declares release readiness.
 import argparse
 import json
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -75,6 +76,35 @@ def dependent_acceptance(args, provenance):
     return {"pass": 0, "not accepted": 1, "not measured": 2}[summary["verdict"]]
 
 
+def shutdown_trace_counts(stderr):
+    """Count asynchronous callback failures even when the browser close call returned."""
+    return {name: stderr.count(name) for name in ("CancelledError", "Exception in callback",
+                                                  "Task exception was never retrieved")
+            if name in stderr}
+
+
+def monitored_run(args):
+    # A separate process captures shutdown errors that occur even after the
+    # final Python receipt, including callbacks during Playwright.__exit__.
+    if args.output.exists():
+        raise FileExistsError("Use a new evidence directory")
+    completed = subprocess.run([sys.executable, "-m", "tests.live_destination_batch",
+                                *sys.argv[1:], "--inner"], capture_output=True, text=True, check=False)
+    counts = shutdown_trace_counts(completed.stderr)
+    target = args.output / "summary.json"
+    if target.is_file():
+        summary = json.loads(target.read_text(encoding="utf-8"))
+        summary["asynchronous_shutdown_errors"] = counts
+        if counts or completed.returncode != {"pass": 0, "not accepted": 1, "not measured": 2}.get(summary["verdict"]):
+            summary.update(verdict="not accepted", reason="Asynchronous browser or process failure")
+        write(target, summary)
+        print(json.dumps({k: v for k, v in summary.items() if k not in ("serial", "parallel")}, indent=2))
+        return {"pass": 0, "not accepted": 1, "not measured": 2}[summary["verdict"]]
+    print("No terminal summary was produced. Child return code:", completed.returncode,
+          "Callback errors:", counts, file=sys.stderr)
+    return 1
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--url", required=True, help="Authorized public catalog URL")
@@ -85,10 +115,13 @@ def main():
     parser.add_argument("--dependent", action="store_true", help="Serial validation of proved disclosure-dependent properties")
     parser.add_argument("--actions", type=int, default=10)
     parser.add_argument("--depth", type=int, default=5)
+    parser.add_argument("--inner", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
     if (not args.authorized_read_only or not (1 if args.dependent else 2) <= args.cases <= 8
             or not 2 <= args.pages <= 30 or not 1 <= args.actions <= 100 or not 1 <= args.depth <= 12):
         parser.error("Confirm authorized read-only testing and choose bounded cases, pages, actions and depth")
+    if not args.inner:
+        return monitored_run(args)
     args.output.mkdir(parents=True, exist_ok=False)
     provenance = {key: subprocess.check_output(["git", *command], text=True).strip()
                   for key, command in (("commit", ["rev-parse", "HEAD"]), ("status", ["status", "--short"]))}

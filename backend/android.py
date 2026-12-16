@@ -678,10 +678,12 @@ def build_capabilities(config: dict) -> dict:
 class DeviceLock:
     """OS-held lock: it is automatically released even if the controlling process dies."""
 
-    def __init__(self, device_id: str):
+    def __init__(self, device_id: str, *, recovery=False):
+        self.recovery = recovery
         key = hashlib.sha256(device_id.encode()).hexdigest()
         self.path = Path(tempfile.gettempdir()) / "blowai-device-locks" / (key + ".lock")
         self.stream = None
+        self.state_path = self.path.with_suffix(".state")
 
     def __enter__(self):
         self.path.parent.mkdir(exist_ok=True)
@@ -706,7 +708,34 @@ class DeviceLock:
             raise AndroidEnvironmentError(
                 "The selected Android device is already controlled by another session."
             ) from e
+        if self.state_path.is_symlink() or (self.state_path.exists() and not self.recovery):
+            self.__exit__()
+            raise AndroidEnvironmentError(
+                "Android device/session is unavailable: prior Appium teardown is unconfirmed. "
+                "Reconcile the owned session before starting another.")
         return self
+
+    def session_state(self, value):
+        # Only while holding the OS lock; the persistent state survives process death.
+        if value == "0":
+            self.state_path.unlink(missing_ok=True)
+            return
+        # Atomically publish a durable marker before starting a remote session.
+        # Failed replacement leaves the previous uncertainty marker intact.
+        with tempfile.NamedTemporaryFile(dir=self.state_path.parent, delete=False) as out:
+            temporary = Path(out.name)
+            out.write(value.encode("ascii"))
+            out.flush()
+            os.fsync(out.fileno())
+        try:
+            os.replace(temporary, self.state_path)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+    def clear_confirmed(self, session_id):
+        if self.state_path.is_file() and not self.state_path.is_symlink() and (
+                self.state_path.read_bytes() == ("1:" + session_id).encode("ascii")):
+            self.session_state("0")
 
     def __exit__(self, *_args):
         if self.stream is not None:
@@ -715,16 +744,32 @@ class DeviceLock:
 
 
 class _LockedDriver:
-    def __init__(self, driver, device_lock):
+    def __init__(self, driver, device_lock, client=None, cleanup_timeout=300):
         self.driver = driver
         self.device_lock = device_lock
+        self.client = client
+        self.cleanup_timeout = cleanup_timeout
+        self.close_attempted = False
+        self.close_error = None
 
     def __getattr__(self, name):
         return getattr(self.driver, name)
 
     def quit(self):
+        if self.close_attempted:
+            if self.close_error:
+                raise self.close_error
+            return
+        self.close_attempted = True
         try:
+            if self.client is not None:
+                # A teardown may execute multiple bounded ADB commands.
+                self.client.timeout = self.cleanup_timeout
             self.driver.quit()
+            self.device_lock.session_state("0")
+        except BaseException as exc:
+            self.close_error = exc
+            raise
         finally:
             self.device_lock.__exit__()
 
@@ -790,20 +835,14 @@ def create_session(config: dict):
         connection = SensitiveConnection(client_config=client)
         driver = webdriver.Remote(connection, options=options, client_config=client)
         client.timeout = cfg["command_timeout_s"]
-        if cfg["app_mode"] == "web":
-            try:
-                driver.set_page_load_timeout(20)
-                driver.get(cfg["start_url"])
-            except BaseException:
-                close_session(driver)
-                raise
-        return driver
+        return driver, client
 
     device_lock = DeviceLock(config["device_id"])
     device_lock.__enter__()
     try:
+        device_lock.session_state("creating")
         try:
-            driver = _connect(config)
+            driver, client = _connect(config)
         except BaseException as first:
             # MainActivity is often not exported; retry with the real LAUNCHER activity (SplashActivity).
             detail = str(first)
@@ -820,7 +859,7 @@ def create_session(config: dict):
                 if launcher and launcher not in aliases:
                     retry = dict(config)
                     retry["app_activity"] = launcher
-                    driver = _connect(retry)
+                    driver, client = _connect(retry)
                     # Persist onto both the validated config and the caller dict used by discovery/pytest.
                     config["app_activity"] = launcher
                     original["app_activity"] = launcher
@@ -828,7 +867,18 @@ def create_session(config: dict):
                     raise
             else:
                 raise
-        return _LockedDriver(driver, device_lock)
+        session_id = getattr(driver, "session_id", None)
+        if isinstance(session_id, str) and re.fullmatch(r"[A-Za-z0-9-]{1,128}", session_id):
+            device_lock.session_state("1:" + session_id)
+        locked = _LockedDriver(driver, device_lock, client, config["session_timeout_s"])
+        if config["app_mode"] == "web":
+            try:
+                driver.set_page_load_timeout(20)
+                driver.get(config["start_url"])
+            except BaseException:
+                close_session(locked)
+                raise
+        return locked
     except BaseException as e:
         device_lock.__exit__()
         if isinstance(e, (KeyboardInterrupt, SystemExit)):

@@ -124,7 +124,7 @@ def test_mixed_and_destination_option_receipts_do_not_invoke_root_only_closure(t
                              timestamp_ns=index, state="postcondition")
                         for index, s in enumerate(flow.steps, 1) if s.action.startswith("assert_")]
             receipts.append(dict(id="contract_" + flow.id, contract_id=flow.id,
-                                 outcome="passed", checks=len(evidence), contract_evidence=evidence))
+                                 outcome="passed", checks=len(evidence), contract_evidence=evidence, document_statuses=[200]))
         for path, data in (("qa_contracts.json", contract.model_dump()), ("test_cases.json", cases), ("results.json", receipts)):
             (root / path).write_text(json.dumps(data))
         return root
@@ -140,8 +140,14 @@ def test_mixed_and_destination_option_receipts_do_not_invoke_root_only_closure(t
     other = save("destination", [destination])
     assert reviewed_catalog_scope([other], URL) == {flow_signature(Flow.model_validate(destination))}
     assert reviewed_catalog_scope([root, other], URL) == expected | {flow_signature(Flow.model_validate(destination))}
-    pure = save("legacy", opts)
+    pure = save("current-option", opts)
     assert reviewed_catalog_scope([pure], URL) is None
+    legacy = save("pre-document-gate", [local])
+    old_receipts = json.loads((legacy / "results.json").read_text())
+    old_receipts[0].pop("document_statuses")
+    (legacy / "results.json").write_text(json.dumps(old_receipts))
+    assert reviewed_catalog_scope([legacy], URL) == set()
+    assert reviewed_catalog_scope([legacy, root], URL) == expected
 
 
 def test_parallel_accepts_only_path_asserted_navigation_with_safe_live_anchor():

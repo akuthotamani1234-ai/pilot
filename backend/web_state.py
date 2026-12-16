@@ -144,8 +144,13 @@ class ApplicationModel:
                 actions = {"a": "navigate", "button": "activate", "select": "select",
                            "input": "validate", "textarea": "validate", "form": "validate",
                            "details": "expand", "dialog": "inspect", "summary": "expand"}
+                role_action = {"button": "activate", "link": "navigate", "menuitem": "activate",
+                               "checkbox": "check", "radio": "select", "switch": "check", "tab": "activate",
+                               "combobox": "select", "listbox": "select", "textbox": "validate",
+                               "slider": "validate", "spinbutton": "validate"}
                 name = kind + " " + node["id"]
-                feature = self.data["features"].setdefault(name, dict(action=node["probe"] or actions.get(tag, "inspect"),
+                feature = self.data["features"].setdefault(name, dict(
+                    action=node["probe"] or actions.get(tag) or role_action.get(kind, "inspect"),
                     source="observed", preconditions=["visible", "enabled"],
                     status="Requirements needed" if tag in ("form", "button", "input", "select") else "Not tested"))
                 if not node["visible"] or not node["enabled"]:

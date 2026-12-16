@@ -13,6 +13,35 @@ from .qa_runtime import ContractRuntime
 from .safety import Scope, guard_context, redact, read_only_request
 
 
+def range_rejection(observation, expression):
+    """Check rejection, not an assumed presentation of an invalid number."""
+    from decimal import Decimal, InvalidOperation
+
+    try:
+        attempted, low, high = map(Decimal, expression.split(":"))
+        if (not isinstance(observation, dict) or
+                any(type(observation.get(key)) is not bool for key in ("valid", "underflow", "overflow", "required"))
+                or not all(x.is_finite() for x in (attempted, low, high))
+                or low >= high or not (attempted < low or attempted > high)
+                or observation["type"] != "number" or Decimal(observation["min"]) != low
+                or Decimal(observation["max"]) != high):
+            return None
+        if observation["value"] == "":
+            # Empty optional fields do not establish a validated range rejection.
+            return "rejected" if observation["required"] and not observation["valid"] else None
+        actual = Decimal(observation["value"])
+        if not actual.is_finite():
+            return None
+    except (InvalidOperation, KeyError, TypeError, ValueError, AttributeError):
+        return None
+    if actual == attempted:
+        invalid_range = observation["underflow"] if actual < low else observation["overflow"]
+        return "rejected" if invalid_range and not observation["valid"] else "accepted"
+    if low <= actual <= high and observation["valid"]:
+        return "rejected"  # clamped or otherwise normalized to a valid number
+    return None
+
+
 class BrowserContractAdapter:
     def __init__(self, page, start_url, contract, stop_path=None):
         if contract.android_package:
@@ -31,12 +60,37 @@ class BrowserContractAdapter:
         self.page, self.start_url, self.contract = page, start_url, contract
         self.stop_path = Path(stop_path) if stop_path else None
         self.origins = {origin(start_url), *[origin(u) for u in contract.allowed_origins]}
+        self.document_error = None
+        self.document_statuses = []
+        self.range_observation = None
+        if hasattr(page, "on"):
+            page.on("response", self.observe_document_response)
+
+    def observe_document_response(self, response):
+        # A successful DOM read does not establish a successful HTTP document.
+        # Keep the first bad document response, even if later navigation recovers.
+        request = response.request
+        try:
+            top = request.is_navigation_request() and request.frame == self.page.main_frame
+        except Exception:
+            # A detached frame or service-worker request is not proof of a top-level document.
+            top = False
+        if top:
+            if len(self.document_statuses) < 100:
+                self.document_statuses.append(response.status)
+            if response.status >= 400 and self.document_error is None:
+                self.document_error = {"status": response.status, "scope": "main_document"}
 
     def guard(self):
         from .qa_runtime import _user_stopped
 
         if _user_stopped(self.stop_path):
             raise InterruptedError("The approved browser flow was stopped by the user")
+        if getattr(self, "document_error", None):
+            if self.document_error["status"] in (401, 403, 429):
+                from .web_state import AccessRestricted
+                raise AccessRestricted("Main document access restricted")
+            raise ConnectionError("Main document HTTP " + str(self.document_error["status"]))
         if origin(self.page.url) not in self.origins:
             raise ValueError("The browser contract left its approved origins")
 
@@ -330,6 +384,18 @@ class BrowserContractAdapter:
                 return element.input_value()
             self.validate_control(element, "read")
             return element.input_value()
+        if step.action == "assert_range_rejected":
+            self.validate_control(element, "read")
+            observation = element.evaluate("""e => ({
+                type:e.type, min:e.min, max:e.max, value:e.value,
+                valid:e.validity.valid, underflow:e.validity.rangeUnderflow,
+                overflow:e.validity.rangeOverflow, required:e.required
+            })""")
+            import re
+            self.range_observation = {key: value for key, value in observation.items()
+                                      if isinstance(value, bool) or (key == "type" and value == "number") or (key in ("value", "min", "max")
+                                      and re.fullmatch(r"-?\d{0,8}(?:\.\d{1,8})?", str(value)))}
+            return range_rejection(observation, step.value)
         if step.action == "assert_valid":
             return str(element.evaluate("e => e.validity.valid")).lower()
         return str(self.checked(element) if step.action == "assert_checked" else self.enabled(element)).lower()
@@ -695,7 +761,11 @@ def run_contracts(run_dir, url, contract_value, headless=True, completed=None, s
                     # Enforce approved origins on every navigation, before sending its request.
                     def route_request(route):
                         request = route.request
-                        if contract.advanced_web and not read_only_request(request, url) and not runtime.adapter.consume_cart_post(request):
+                        from .swarm import is_payment_url
+                        if (contract.approved_web_ids and request.is_navigation_request()
+                                and is_payment_url(request.url)):
+                            route.abort("blockedbyclient")
+                        elif contract.advanced_web and not read_only_request(request, url) and not runtime.adapter.consume_cart_post(request):
                             route.abort("blockedbyclient")
                         elif request.is_navigation_request() and origin(request.url) not in {
                             origin(url),
@@ -712,6 +782,8 @@ def run_contracts(run_dir, url, contract_value, headless=True, completed=None, s
                             route.fallback()
 
                     context.route("**/*", route_request)
+                    if contract.approved_web_ids:
+                        context._qpilot_payment_guarded = True
                     page = context.new_page()
                     runtime = ContractRuntime(
                         BrowserContractAdapter(page, url, contract, stop_path=Path(run_dir) / "STOP"), contract.model_dump(), private
@@ -752,6 +824,11 @@ def run_contracts(run_dir, url, contract_value, headless=True, completed=None, s
                         record["assertions_started_ns"] = time.time_ns()
                         try:
                             runtime.execute(case["contract_id"])
+                            if contract.approved_web_ids:
+                                page.evaluate("() => true")  # drain pending navigation response events
+                                if not any(200 <= status < 300 for status in runtime.adapter.document_statuses):
+                                    raise ConnectionError("No successful main document response was observed")
+                            runtime.adapter.guard()
                         finally:
                             record["assertions_finished_ns"] = time.time_ns()
                             if not runtime.sensitive and not contract.approved_web_ids:
@@ -771,6 +848,10 @@ def run_contracts(run_dir, url, contract_value, headless=True, completed=None, s
                             authentication_verified=runtime.authentication_verified,
                         )
                         cleanup = close_guarded_context(context)
+                        if contract.approved_web_ids:
+                            record["document_statuses"] = runtime.adapter.document_statuses
+                        if runtime.adapter.document_error:
+                            record["document_response_error"] = runtime.adapter.document_error
                         if cleanup:
                             record["browser_cleanup"] = cleanup
                         if contract.approved_web_ids:
@@ -791,7 +872,15 @@ def run_contracts(run_dir, url, contract_value, headless=True, completed=None, s
                 if contract.approved_web_ids and record["outcome"] != "not_run":
                     _write_contract_text(run_dir, "results-" + case["id"] + ".jsonl", json.dumps(record) + "\n")
         finally:
-            close_guarded_browser(browser)
+            shutdown = close_guarded_browser(browser)
+        if shutdown:
+            for record in results:
+                record.setdefault("browser_cleanup", []).extend(shutdown)
+                if contract.approved_web_ids and record.get("outcome") == "passed":
+                    record.update(outcome="inconclusive", failure_kind="automation",
+                                  error="Browser shutdown was not established")
+                if contract.approved_web_ids and record.get("outcome") != "not_run":
+                    _write_contract_text(run_dir, "results-" + record["id"] + ".jsonl", json.dumps(record) + "\n")
     if selected is None:
         _write_contract_text(run_dir, "contract_results.json", redact(json.dumps(results, indent=2), secrets))
     return {"test_cases": cases, "results": results}

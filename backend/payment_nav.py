@@ -307,6 +307,12 @@ def open_falling_back(page, url: str, *, timeout: int, wait_until: str = "domcon
 
     if not hasattr(page, "route"):
         return page.goto(url, wait_until=wait_until, timeout=timeout), ""
+    if getattr(getattr(page, "context", None), "_qpilot_payment_guarded", False):
+        # The owning context already blocks payment navigations for its entire
+        # lifetime. Avoid installing/removing a page route while callbacks run.
+        if is_payment_url(url):
+            return None, url
+        return page.goto(url, wait_until=wait_until, timeout=timeout), ""
     blocked = {"url": ""}
 
     def handle(route):

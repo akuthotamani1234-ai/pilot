@@ -148,10 +148,15 @@ def pytest_runtest_setup(item):
 def appium_driver():
     if _user_stopped():
         raise AndroidEnvironmentError("The mobile run was stopped by the user.")
-    driver = create_session(CONFIG)
     session_file = RUN / ".private" / "active_appium_session.json"
-    if _is_linked(session_file):
+    if _is_linked(session_file) or _is_linked(UNAVAILABLE):
         raise AndroidEnvironmentError("The Android run is a link.")
+    try:
+        driver = create_session(CONFIG)
+    except AndroidEnvironmentError as exc:
+        UNAVAILABLE.write_text(json.dumps({"case": "session_setup", "error": redact(str(exc))[:300]}),
+                               encoding="utf-8")
+        raise
     try:
         session_file.write_text(json.dumps({"session_id": driver.session_id}), encoding="utf-8")
         if CONFIG.get("app_mode") == "installed" and not interaction_blocker(CONFIG):
@@ -159,6 +164,9 @@ def appium_driver():
             reset_for_check(driver, CONFIG, _app_package())
         yield driver
     finally:
+        # The parent must not send another DELETE if the worker dispatched one.
+        session_file.write_text(json.dumps({"session_id": driver.session_id, "cleanup_attempted": True}),
+                                encoding="utf-8")
         cleanup = close_session(driver)
         if not cleanup:
             session_file.unlink(missing_ok=True)

@@ -171,7 +171,7 @@ class Step(Model):
         # Android Chrome: open a page of the approved website, and check (then close) a browser message (alert)
         "open",
         "assert_alert",
-        "capture_title", "assert_title", "capture_text", "assert_same", "capture_number", "cart_add", "cart_update", "assert_membership", "assert_order", "assert_items", "check", "uncheck", "assert_value", "assert_valid", "assert_url", "assert_number", "assert_count",
+        "capture_title", "assert_title", "capture_text", "assert_same", "capture_number", "cart_add", "cart_update", "assert_membership", "assert_order", "assert_items", "check", "uncheck", "assert_value", "assert_valid", "assert_range_rejected", "assert_url", "assert_number", "assert_count",
     ]
     locator: Locator | None = None
     target: Locator | None = None
@@ -487,9 +487,9 @@ class Contract(Model):
                                "assert_visible", "assert_enabled", "assert_value", "assert_number",
                                "assert_count", "assert_checked", "assert_valid"}
                     if self.advanced_web:
-                        allowed.update({"capture_title", "assert_title", "capture_text", "assert_same", "capture_number", "cart_add", "cart_update", "assert_membership", "assert_order", "assert_items"})
+                        allowed.update({"assert_range_rejected", "capture_title", "assert_title", "capture_text", "assert_same", "capture_number", "cart_add", "cart_update", "assert_membership", "assert_order", "assert_items"})
                     variables, texts = {}, set()
-                    for step in steps:
+                    for index, step in enumerate(steps):
                         if step.action in ("capture_number", "capture_text", "capture_title"):
                             if not re.fullmatch(r"[a-z][a-z0-9_]{0,30}", step.value or "") or step.value in variables or step.value in texts:
                                 raise ValueError("Choose a unique typed reference name")
@@ -503,6 +503,16 @@ class Contract(Model):
                             evaluate(step.value or "", variables, validate_only=True)
                         elif step.action == "assert_count" and not re.fullmatch(r"[0-9]{1,6}", step.value or ""):
                             raise ValueError("Use a nonnegative item count")
+                        elif step.action == "assert_range_rejected":
+                            if not re.fullmatch(r"-?[0-9]{1,7}:-?[0-9]{1,6}:-?[0-9]{1,6}", step.value or ""):
+                                raise ValueError("Range rejection requires attempted:min:max integers")
+                            attempted, low, high = map(int, step.value.split(":"))
+                            previous = steps[index - 1] if index else None
+                            if (low >= high or attempted not in (low - 1, high + 1)
+                                    or flow.basis != "Declared field constraints"
+                                    or not previous or previous.action != "fill"
+                                    or previous.locator != step.locator or previous.value != str(attempted)):
+                                raise ValueError("Range rejection requires the preceding adjacent out-of-range fill")
                         elif step.action in ("assert_valid", "assert_visible") and step.value not in ("true", "false"):
                             raise ValueError("Specify true or false")
                         elif step.action == "cart_update" and (
@@ -541,7 +551,7 @@ class Contract(Model):
                     raise ValueError("Supply approved exact text preconditions, a navigation tap and a changed text outcome")
 
         if not (self.generated_web or self.advanced_web) and any(
-                s.action in {"capture_title", "assert_title", "capture_text", "assert_same", "capture_number", "cart_add", "cart_update", "assert_membership", "assert_order", "assert_items", "check", "uncheck", "assert_value", "assert_valid", "assert_url", "assert_number", "assert_count"}
+                s.action in {"capture_title", "assert_title", "capture_text", "assert_same", "capture_number", "cart_add", "cart_update", "assert_membership", "assert_order", "assert_items", "check", "uncheck", "assert_value", "assert_valid", "assert_range_rejected", "assert_url", "assert_number", "assert_count"}
                 for f in self.flows for s in f.steps):
             raise ValueError("Operation requires a reviewed web objective")
         if self.test_mode and not self.test_environment:

@@ -1487,15 +1487,28 @@
           if (gap) review.append((gap.unit === "contracts" ? "\nPreviously verified contracts " : "\nPrior verified pairs ") + gap.verified + "/" + gap.total + " · remaining " + gap.remaining);
           if (gap?.outside_current_scope) review.append("\nEarlier contracts outside this scope " + gap.outside_current_scope + " (no credit)");
           if (gap?.discovery_gaps) review.append("\nUnresolved discovery entries: " + gap.discovery_gaps + " (not verified)");
+          const inventory = plan.model?.feature_coverage;
+          if (inventory) review.append("\nObserved interactive features: " + inventory.observed_interactive
+            + " · business-outcome binding not established: " + inventory.unresolved_interactive);
+          if (plan.model?.discovery_error) {
+            review.append("\nDiscovery stopped: " + plan.model.discovery_error.status);
+          }
           const batch = plan.model?.batch;
           if (batch?.deferred) review.append("\nCurrent batch: " + batch.scheduled + " cases; " + batch.deferred + " deferred for a coverage follow-up.");
           if (!plan.contract) {
+            review.hidden = false;
+            if (plan.model?.discovery_error) { note.textContent = "Discovery incomplete: " + plan.model.discovery_error.status; return false; }
             if (gap && gap.total && !gap.remaining) { note.textContent = gap.unit === "contracts" ? "All current proposals have earlier evidence." : "All sampled pairs are covered."; return false; }
             note.textContent = "No independently justified checks found. Supply a requirement to continue.";
             return false;
           }
           reviewedObjective = {key, plan};
-          review.append("\n" + plan.review.map(item => item.steps.join("\n")).join("\n\n"));
+          const scenarioScopes = new Map((plan.model?.scenarios || []).map(s => [s.id, s.proof_scope]));
+          review.append("\n" + plan.review.map(item => {
+            const scope = scenarioScopes.get(item.id);
+            return (scope === "control_property" ? "Control-level check (not business-outcome proof)\n" :
+              scope ? "Candidate functional property\n" : "") + item.steps.join("\n");
+          }).join("\n\n"));
           if (plan.model) {
             review.append("\n\nObserved pages: " + plan.model.pages.join(" → "));
           }

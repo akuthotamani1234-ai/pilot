@@ -54,9 +54,10 @@ def test_url_only_range_and_reporting(tmp_path):
         output = run_contracts(tmp_path, site.url, plan["contract"])
         rows = output["results"]
         row = next(r for r in rows if "Declared range" in r["title"])
-        assert row["outcome"] == "passed" and row["checks"] == 8
-        assert [e["actual"] for e in row["contract_evidence"] if e["type"] == "assert_valid"] == [
-            "false", "true", "true", "false"]
+        assert row["outcome"] == "passed" and row["checks"] == 6
+        assert [e["actual"] for e in row["contract_evidence"] if e["type"] == "assert_valid"] == ["true", "true"]
+        assert [e["actual"] for e in row["contract_evidence"] if e["type"] == "assert_range_rejected"] == [
+            "rejected", "rejected"]
         cases = output["test_cases"]
         for key, value in output.items():
             (tmp_path / (key + ".json")).write_text(json.dumps(value))

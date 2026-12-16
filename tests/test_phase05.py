@@ -5,7 +5,7 @@ from backend.web_state import property_ledger
 
 
 def passed(cid):
-    return dict(id="contract_"+cid, contract_id=cid, checks=1, outcome="passed",
+    return dict(id="contract_"+cid, contract_id=cid, checks=1, outcome="passed", document_statuses=[200],
                 coverage_scope=dict(property_id="options", members=["a","b"]),
                 contract_evidence=[dict(case_id="contract_"+cid, assertion_id=cid+":2", timestamp_ns=1,
                     comparison="passed", state="postcondition", type="assert_value", expected="A", actual="A")])

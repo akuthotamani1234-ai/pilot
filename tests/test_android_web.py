@@ -90,6 +90,9 @@ def test_session_start_has_a_separate_bounded_timeout(monkeypatch):
         def __exit__(self, *args):
             pass
 
+        def session_state(self, value):
+            pass
+
     class Driver:
         def quit(self):
             pass

@@ -1147,19 +1147,31 @@ def _cleanup_worker_session(run_dir, config):
             or not session_file.is_file()):
         return ""
     try:
-        session_id = json.loads(session_file.read_text(encoding="utf-8"))["session_id"]
+        session = json.loads(session_file.read_text(encoding="utf-8"))
+        session_id = session["session_id"]
+        if session.get("cleanup_attempted"):
+            return "Prior Appium DELETE was dispatched; session teardown is unconfirmed. Reconcile before restarting."
         if not isinstance(session_id, str) or not re.fullmatch(r"[A-Za-z0-9-]{1,128}", session_id):
             raise ValueError("Invalid session identifier in worker evidence")
         url = _local_appium_url(config["appium_url"])
+        # Record dispatch before attempting a forced cleanup; never repeat a timed-out DELETE.
+        session_file.write_text(json.dumps({"session_id": session_id, "cleanup_attempted": True}),
+                                encoding="utf-8")
         with requests.Session() as client:
             client.trust_env = False
-            response = client.delete(url.rstrip("/") + "/session/" + session_id, timeout=(3, 10))
-        if response.status_code not in (200, 204, 404):
+            response = client.delete(url.rstrip("/") + "/session/" + session_id,
+                                     timeout=(3, config.get("session_timeout_s", 300)))
+        missing = response.status_code == 404 and response.json().get("value", {}).get("error") == "invalid session id"
+        if response.status_code not in (200, 204) and not missing:
             raise AndroidEnvironmentError(f"Appium session cleanup returned HTTP {response.status_code}")
+        if config.get("device_id"):
+            from .android import DeviceLock
+            with DeviceLock(config["device_id"], recovery=True) as lock:
+                lock.clear_confirmed(session_id)
         session_file.unlink(missing_ok=True)
         return ""
     except Exception as error:
-        return "Could not close this run's Appium session: " + str(error)
+        return "Could not close this run's Appium session: " + redact(str(error))
 
 
 def _execute_mobile(state):

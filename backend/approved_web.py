@@ -78,7 +78,18 @@ def validate(contract, state):
         raise ValueError("Execution scope differs from the approved case manifest")
 
 
+def document_witness(row):
+    """Older receipts without a main-document witness cannot close new coverage."""
+    statuses = row.get("document_statuses")
+    return (isinstance(statuses, list) and bool(statuses)
+            and all(type(status) is int and 100 <= status < 400 for status in statuses)
+            and any(200 <= status < 300 for status in statuses)
+            and not row.get("document_response_error"))
+
+
 def classify(record, flow):
+    if record.get("document_response_error") or ("document_statuses" in record and not document_witness(record)):
+        return "inconclusive"
     evidence = record.get("contract_evidence", [])
     assertions = [(i, s) for i, s in enumerate(flow.steps, 1) if s.action.startswith("assert_")]
     for (index, step), item in zip(assertions, evidence):
@@ -87,11 +98,16 @@ def classify(record, flow):
                 or item.get("case_id") != "contract_" + flow.id or item.get("type") != step.action
                 or not item.get("timestamp_ns") or actual is None):
             return "inconclusive"
+        if step.action == "assert_range_rejected":
+            from .qa_web import range_rejection
+            if range_rejection(item.get("range_observation") or {}, step.value) != actual:
+                return "inconclusive"
         if item.get("comparison") == "mismatch":
             return "blocked" if item["state"] == "precondition" else "failed"
         if item.get("comparison") != "passed" or " ".join(actual.split()) != " ".join(item["expected"].split()):
             return "inconclusive"
-    if not assertions or len(evidence) != len(assertions) or record["outcome"] != "passed":
+    if (not assertions or len(evidence) != len(assertions) or record["outcome"] != "passed"
+            or record.get("browser_cleanup") or record.get("worker_shutdown_unverified")):
         return "inconclusive"
     return "passed"
 
@@ -104,8 +120,11 @@ def finish(record, runtime, flow, secrets):
         record["error"] = "Observed text differs from the approved value."
     if record["outcome"] == "inconclusive":
         error = record.get("exception_type")
-        if error == "AccessRestricted":
+        status = (record.get("document_response_error") or {}).get("status")
+        if error == "AccessRestricted" or status in (401, 403, 429):
             record.update(outcome="blocked", failure_kind="access_restriction", error="Access restricted")
+        elif status is not None:
+            record.update(failure_kind="environment", error=f"Main document HTTP {status}; functional verification unavailable")
         elif error in ("TimeoutError", "ConnectionError") or "assertions_started_ns" not in record:
             record.update(failure_kind="environment", error="Document or target readiness unavailable")
         else:
@@ -128,6 +147,8 @@ def finish(record, runtime, flow, secrets):
                 allowed.add(item["actual"])
             if step.action == "assert_order":
                 allowed.update(("ascending", "descending", "unordered"))
+            if step.action == "assert_range_rejected":
+                allowed.update(("accepted", "rejected"))
             if step.action == "assert_membership":
                 allowed.update(("mixed", "matching", "restored", "nonmatching", "different"))
             item["actual"] = redact(item["actual"], secrets) if item["actual"] in allowed else "[redacted]"
@@ -146,6 +167,9 @@ def pending_row(case, outcome, error):
 
 
 def consistent_pass(row, case=None):
+    if (row.get("document_response_error") or row.get("browser_cleanup") or row.get("worker_shutdown_unverified")
+            or ("document_statuses" in row and not document_witness(row))):
+        return False
     evidence = row.get("contract_evidence") or []
     if not evidence or len(evidence) != row.get("checks"):
         return False
@@ -163,6 +187,13 @@ def consistent_pass(row, case=None):
                 or item.get("case_id") != row.get("id") or item.get("comparison") != "passed"
                 or not item.get("type", "").startswith("assert_")):
             return False
+        if item.get("type") == "assert_range_rejected":
+            from .qa_web import range_rejection
+            try:
+                if range_rejection(item.get("range_observation") or {}, item.get("expression", "")) != actual:
+                    return False
+            except (ValueError, ArithmeticError, TypeError):
+                return False
         if item.get("status") is not None and item.get("observed") != expected:
             return False
         if " ".join(actual.split()) != " ".join(expected.split()):
@@ -200,8 +231,8 @@ def verified_options(root, url):
     for flow, row in zip(contract.flows, rows):
         if flow.basis != "Approved option retention":
             continue
-        if row["outcome"] != "passed" or classify(row, flow) != "passed":
-            raise ValueError("Resolve failed or uncertain cases before extending the sample")
+        if row["outcome"] != "passed" or classify(row, flow) != "passed" or not document_witness(row):
+            raise ValueError("Resolve failed, uncertain or pre-document-gate cases before extending the sample")
         selected = [(s.locator.value, s.value) for s in flow.steps if s.action == "select"]
         asserted = [(s.locator.value, s.value) for s in flow.steps if s.action == "assert_value"]
         controls = [key.removeprefix("#") for key, _ in selected]
@@ -297,12 +328,14 @@ def reviewed_catalog_scope(roots, url):
             raise ValueError("Incomplete prior run")
         pure_root_option_batch &= all(
             flow.basis == "Approved option retention" and property_start(flow.steps) == 0
-            and row["outcome"] == "passed" and classify(row, flow) == "passed"
+            and row["outcome"] == "passed" and classify(row, flow) == "passed" and document_witness(row)
             for flow, row in zip(contract.flows, rows))
         for flow, row in zip(contract.flows, rows):
             signature = flow_signature(flow)
             if row["outcome"] == "passed" and classify(row, flow) == "passed":
-                verified.add(signature)
+                if document_witness(row):
+                    verified.add(signature)
+                # Pre-gate passes are historical, not verified or contradictory outcomes.
             elif (row["outcome"] == "not_run" and not row.get("checks")
                   and not row.get("contract_evidence")):
                 # No attempt, no verdict: a later independently verified

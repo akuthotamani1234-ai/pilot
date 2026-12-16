@@ -205,6 +205,8 @@ class ContractRuntime:
                         if step.action == "assert_number":
                             number = evaluate(step.value, self.adapter.numbers)
                             self.assertion.update(expected=format(number.normalize(), "f"), expression=step.value)
+                        if step.action == "assert_range_rejected":
+                            self.assertion.update(expected="rejected", expression=step.value)
                         if step.action == "assert_same":
                             self.assertion.update(expected=texts[step.value], expression=step.value)
                         self.evidence.append(self.assertion)
@@ -214,6 +216,8 @@ class ContractRuntime:
                             self._budget()
                             actual = self.adapter.observe_property(step)
                             self.assertion.update(actual=actual, timestamp_ns=time.time_ns())
+                            if step.action == "assert_range_rejected":
+                                self.assertion["range_observation"] = self.adapter.range_observation
                             if actual == self.assertion["expected"]:
                                 self.assertion["comparison"] = "passed"
                                 if getattr(self.adapter, "model", None):
