@@ -644,7 +644,7 @@ def plan_dependent_properties(current, initial, replay, data, state, flows, cont
 
 
 def autonomous_plan(url, *, exploration_budget=0, exploration_depth=4, page_budget=2, prior=None, verified_scope=None):
-    from playwright.sync_api import sync_playwright, TimeoutError as BrowserTimeout
+    from playwright.sync_api import sync_playwright, Error as BrowserError, TimeoutError as BrowserTimeout
     from .web_state import AccessRestricted, ApplicationModel, ready
 
     flows, details = [], []
@@ -701,14 +701,16 @@ def autonomous_plan(url, *, exploration_budget=0, exploration_depth=4, page_budg
             else:
                 details = walk_records(page, model, url, initial_state, root_records, page_budget, exploration_depth,
                                        max(0, MAX_AUTONOMOUS_PROPOSALS - len(flows)))
-        except (BrowserTimeout, AccessRestricted, ConnectionError) as exc:
-            # Do not publish partially constructed executable proposals after a failed exploration.
-            flows, details = [], []
+        except (BrowserError, AccessRestricted, ConnectionError) as exc:
+            # Keep complete candidates. Never manufacture a case from the failed operation.
             if model is None:
                 from types import SimpleNamespace
                 model = SimpleNamespace(data={"states": {}, "transitions": [], "network": [], "unknown": [],
                                               "workflows": [], "pages": [], "features": {}, "inaccessible_frames": []})
+            model.data.update(incomplete=True, termination="discovery_error")
             model.data["discovery_error"] = {
+                "reason": ("access_restricted" if isinstance(exc, AccessRestricted) else
+                           "readiness_timeout" if isinstance(exc, BrowserTimeout) else "document_unavailable"),
                 "status": "blocked" if isinstance(exc, AccessRestricted) else "inconclusive",
                 "type": type(exc).__name__
             }
@@ -1160,7 +1162,7 @@ def walk_records(page, model, url, initial_state, edges, pages, depth, capacity)
     """
     from collections import deque
 
-    from playwright.sync_api import TimeoutError as BrowserTimeout
+    from playwright.sync_api import Error as BrowserError
 
     from .web_state import AccessRestricted
 
@@ -1185,8 +1187,10 @@ def walk_records(page, model, url, initial_state, edges, pages, depth, capacity)
         try:
             result = record_plan(page, model, url, title, action, name, source=hit)
         except AccessRestricted:
-            raise
-        except (ValueError, BrowserTimeout, ConnectionError):
+            model.data.update(incomplete=True, discovery_error=dict(status="blocked", reason="destination_restricted"))
+            gaps.append(dict(path=urlsplit(destination).path, reason="access_restricted", status="Blocked"))
+            break
+        except (ValueError, BrowserError, ConnectionError):
             gaps.append(dict(path=urlsplit(destination).path, reason="record_unresolved", status="Inconclusive"))
             model.data["unknown"].append("Unresolved record comparison")
             continue
@@ -1254,7 +1258,7 @@ def walk_public_graph(page, model, entry, initial_state, records, links, pages, 
     observed anchor path before evaluating the property.
     """
     from collections import deque
-    from playwright.sync_api import TimeoutError as BrowserTimeout
+    from playwright.sync_api import Error as BrowserError
     from .web_state import AccessRestricted, ready
 
     def candidates_for(records, links, before, prefix, path):
@@ -1345,9 +1349,10 @@ def walk_public_graph(page, model, entry, initial_state, records, links, pages, 
             queue.extend(candidates_for(more_records, more_links, model.previous, route,
                                         path + [f"Follow {urlsplit(destination).path}"]))
         except AccessRestricted:
-            # An application access restriction stops exploration, rather than prompting evasion.
-            raise
-        except (ValueError, BrowserTimeout, ConnectionError):
+            model.data.update(incomplete=True, discovery_error=dict(status="blocked", reason="destination_restricted"))
+            gaps.append(dict(path=urlsplit(destination).path, reason="access_restricted", status="Blocked"))
+            break
+        except (ValueError, BrowserError, ConnectionError):
             gaps.append(dict(path=urlsplit(destination).path, reason="route_or_property_unresolved", status="Inconclusive"))
     model.data["record_walk"] = dict(attempts=attempts, resolved=records_resolved, pages=pages,
         termination="budget" if any(g["reason"] in ("page_or_path_budget", "contract_step_budget") for g in gaps) else "exhausted")

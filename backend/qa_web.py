@@ -60,6 +60,7 @@ class BrowserContractAdapter:
         self.page, self.start_url, self.contract = page, start_url, contract
         self.stop_path = Path(stop_path) if stop_path else None
         self.origins = {origin(start_url), *[origin(u) for u in contract.allowed_origins]}
+        self.approved_destination = None
         self.document_error = None
         self.document_statuses = []
         self.range_observation = None
@@ -80,6 +81,9 @@ class BrowserContractAdapter:
                 self.document_statuses.append(response.status)
             if response.status >= 400 and self.document_error is None:
                 self.document_error = {"status": response.status, "scope": "main_document"}
+                if (self.approved_destination and request.url == self.approved_destination
+                        and request.method == "GET" and not request.redirected_from):
+                    self.document_error["context"] = "approved_navigation"
 
     def guard(self):
         from .qa_runtime import _user_stopped
@@ -219,6 +223,7 @@ class BrowserContractAdapter:
         if (target.path != expected_path or target.query or target.fragment
                 or not safe_detail(self.start_url, address)):
             raise ValueError("Concurrent navigation no longer matches the approved public link")
+        self.approved_destination = address
 
     def observe_state(self, assertion):
         try:
@@ -856,6 +861,17 @@ def run_contracts(run_dir, url, contract_value, headless=True, completed=None, s
                             record["browser_cleanup"] = cleanup
                         if contract.approved_web_ids:
                             approved_web.finish(record, runtime, flows[case["contract_id"]], secrets + secret_values())
+                            if (record["outcome"] == "inconclusive" and not runtime.adapter.document_error
+                                    and (record.get("exception_type") == "InterruptedError"
+                                         or stopping() or (Path(run_dir) / "STOP").exists())):
+                                uncertain = runtime.adapter.reserved and not flow_parallel_eligible(flows[case["contract_id"]])
+                                record.update(outcome="inconclusive" if uncertain else "stopped",
+                                              failure_kind="uncertain_action" if uncertain else "user_stop",
+                                              error="Stopped after possible mutation. Reconcile before retry." if uncertain
+                                                    else "Stopped by user during execution")
+                                for item in record["contract_evidence"]:
+                                    if item.get("comparison") == "unobserved":
+                                        item["reason"] = record["error"]
                             if runtime.adapter.component_trace:
                                 record["component_trace"] = runtime.adapter.component_trace
                             if hasattr(runtime.adapter, "membership_trace"):
@@ -864,7 +880,7 @@ def run_contracts(run_dir, url, contract_value, headless=True, completed=None, s
                             if model:
                                 model.finish(flows[case["contract_id"]], record)
                                 _write_contract_text(run_dir, "model-" + case["id"] + ".json", json.dumps(model.data, indent=2))
-                            if contract.strict_web and ("assertions_started_ns" not in record or (
+                            if contract.strict_web and record["outcome"] != "stopped" and ("assertions_started_ns" not in record or (
                                     not marker.exists() and (Path(run_dir) / "STOP").exists())):
                                 record["outcome"] = "not_run"
                 record["duration_s"] = round(time.monotonic() - started, 3)

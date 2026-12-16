@@ -52,8 +52,13 @@ SNAPSHOT = r"""(pick) => {
         tag==='button'||tag==='summary'?e.innerText:''].join(' ').replace(/[_-]/g,' ');
      const risky=/buy|cart|save|order|delete|remove|submit|confirm|pay|agree|consent|terms|privacy|subscribe|login|sign|logout|account|email|password|billing|send|upload|accept|register|checkout|permission|install|transfer|reset|apply|purchase/i.test(words);
      const panel=e.getAttribute('aria-controls')||e.getAttribute('popovertarget');
-     const target=panel && root.getElementById(panel);
+     const declared=panel && root.getElementById(panel);
+     const reverse=!declared&&e.id?[...root.querySelectorAll('[aria-labelledby]')].filter(
+        n=>n.getAttribute('aria-labelledby')===e.id && n.id && !n.contains(e)):[];
+     const target=declared||(reverse.length===1?reverse[0]:null);
      let probe=null;
+     if(tag==='select' && e.form && e.form.method==='get' && !risky && !e.multiple &&
+         /sort/i.test(words) && !e.onclick && !e.onchange) probe='select';
      if(local && !risky && !e.hasAttribute('onclick')) {
        if(tag==='summary' && e.parentElement.localName==='details' && !e.parentElement.open) probe='expand';
        if(tag==='button' && target && (role==='tab'||e.hasAttribute('aria-expanded')||e.hasAttribute('popovertarget'))
@@ -66,7 +71,7 @@ SNAPSHOT = r"""(pick) => {
        if(tag==='button' && kind==='pagination' && /^(next|›|»|next page)$/i.test((e.getAttribute('aria-label')||e.innerText).trim())) probe='paginate';
      }
      if(pick && pick.index===id) return probe===pick.action && key===pick.key ? e : null;
-     out.push({kind,tag,key,probe,risky,open:tag==='details'||tag==='dialog'?e.open:null,
+     out.push({kind,tag,key,probe,risky,unbound:tag==="button"&&!!panel&&!target,open:tag==='details'||tag==='dialog'?e.open:null,
        content:e.matches('a[href]:has(h5),a[href]:has(h4),table,[role=tabpanel],[role=list],[aria-live],[role=dialog]')?
          (e.innerText||'').slice(0,1500).replace(/\b\d{1,2}:\d{2}(:\d{2})?\b/g,''):null,
        shadow:root!==document,visible:!!e.getClientRects().length&&getComputedStyle(e).visibility==='visible',
@@ -153,7 +158,9 @@ class ApplicationModel:
                     action=node["probe"] or actions.get(tag) or role_action.get(kind, "inspect"),
                     source="observed", preconditions=["visible", "enabled"],
                     status="Requirements needed" if tag in ("form", "button", "input", "select") else "Not tested"))
-                if not node["visible"] or not node["enabled"]:
+                if node.get("unbound"):
+                    feature.update(exploration="blocked", status="Blocked", reason="no_unique_disclosure_target")
+                elif not node["visible"] or not node["enabled"]:
                     feature.setdefault("exploration", "inaccessible")
                 elif node["risky"]:
                     feature.update(exploration="blocked", status="Blocked")
@@ -277,7 +284,14 @@ def feature_coverage(results):
 # Retain only a declaratively bound, uniquely identified disclosure. Other
 # interactions remain observations and cannot become executable prerequisites.
 REPLAY_REVEAL = r"""e=>{
- const id=e.id, dest=e.getAttribute('aria-controls'), d=e.ownerDocument;
+ const id=e.id, d=e.ownerDocument;
+ let dest=e.getAttribute('aria-controls');
+ if(!dest || !d.getElementById(dest)){
+   const reverse=[...d.querySelectorAll('[aria-labelledby]')].filter(
+      n=>n.getAttribute('aria-labelledby')===id && n.id && !n.contains(e));
+   if(reverse.length!==1) return null;
+   dest=reverse[0].id;
+ }
  const safe=s=>/^[a-zA-Z][\w-]{0,60}$/.test(s||'');
  if(!safe(id)||!safe(dest)||e.getRootNode()!==d||e.localName!=='button'||
     e.form||e.closest('form,[contenteditable],a[href]')||e.onclick||
@@ -325,15 +339,41 @@ def explore_states(model, budget=5, depth=4, observe=None):
     start = page.url
     local_active = True
 
+    expected = None
+    approved = None
+    rejected = False
+
     def local_only(route):
+        nonlocal approved, rejected
         request = route.request
-        if local_active and (request.is_navigation_request() or not read_only_request(request, start)):
-            route.abort()
-        else:
-            route.fallback()
+        if local_active and request.is_navigation_request():
+            if (expected and approved is None and request.method == "GET"
+                    and not request.redirected_from and request.url == expected
+                    and request.frame == page.main_frame and origin(request.url) == model.origin):
+                approved = request
+            else:
+                rejected = True
+                return route.abort()
+        if local_active and not read_only_request(request, start):
+            return route.abort()
+        route.fallback()  # persistent payment, scope and method guards remain active
+
+    def restore(event):
+        nonlocal expected, approved, rejected
+        expected, approved, rejected = start, None, False
+        try:
+            ready(page, start)
+            if rejected or page.url != start:
+                raise AccessRestricted("Restore refused")
+            event["restored"] = model.sample("restore")
+        except (Error, ConnectionError, AccessRestricted):
+            event["restore_error"] = "entry_unavailable"
+            graph["unknown"].append("Exploration entry state unavailable")
+        finally:
+            expected, approved = None, None
 
     def walk(state, remaining, replay):
-        nonlocal reached_depth
+        nonlocal reached_depth, expected, approved, rejected
         if state in visited or not state:
             return
         visited.add(state)
@@ -362,6 +402,7 @@ def explore_states(model, budget=5, depth=4, observe=None):
             feature = graph["features"][name]
             event = dict(before=state, feature=name, action=spec["action"], source="observed")
             actions.append(event)
+            expected, approved, rejected = None, None, False
             try:
                 if page.url != start or frame.is_detached() or origin(frame.url) != model.origin:
                     raise AccessRestricted("Exploration left its approved document")
@@ -371,6 +412,9 @@ def explore_states(model, budget=5, depth=4, observe=None):
                     continue
                 identity = element.evaluate("""e=>[e.id,e.name,e.title,e.getAttribute('aria-label'),
                     e.localName==='select'?'':e.innerText].join(' ')""")
+                if spec["action"] == "select" and element.evaluate("""e=>e.form?.method==='get' &&
+                    /^sort(?:[_-]?by)?$/i.test(e.name)"""):
+                    identity = re.sub(r"\bsort\b", "", identity.replace("_", " "), flags=re.I)
                 if protected(identity):
                     event["result"] = feature["exploration"] = "blocked"
                     feature["status"] = "Blocked"
@@ -386,27 +430,68 @@ def explore_states(model, budget=5, depth=4, observe=None):
                         event["result"] = feature["exploration"] = "blocked"
                         feature["status"] = "Blocked"
                         continue
+                    expected = element.evaluate(r"""(e,index)=>{
+                        const f=e.form;
+                        if(!f) return null;
+                        const u=new URL(f.action);
+                        if(f.method!=='get'||f.target||f.onsubmit||u.origin!==location.origin||
+                           u.pathname!==location.pathname||u.username||u.password||
+                           !/^[a-z0-9_-]*sort[a-z0-9_-]*$/i.test(e.name)||
+                           !/^[a-z0-9_. -]+$/i.test(e.options[index].value)) return false;
+                        const data=new FormData(f);
+                        if(data.getAll(e.name).length!==1 || [...data].some(([k,v])=>
+                            k!==e.name && (v!=='' || !/^(q|query|search)$/i.test(k)))) return false;
+                        data.set(e.name,e.options[index].value);
+                        u.hash=''; u.search=new URLSearchParams(data);
+                        return u.href;
+                    }""", index)
+                    if expected is False:
+                        event["result"] = feature["exploration"] = "blocked"
+                        feature["status"] = "Blocked"
+                        continue
                     element.select_option(index=index, timeout=1500)
                 else:
                     element.click(timeout=1500)
                 until = min(deadline, time.monotonic() + (2.4 if prefix else 1.5))
                 proved_reveal = False
                 while True:
-                    if page.url != start:
+                    if rejected:
                         raise AccessRestricted("Unexpected navigation during local exploration")
+                    if approved or page.url != start:
+                        if not approved or page.url not in (start, expected):
+                            raise AccessRestricted("Unexpected destination")
+                        page.wait_for_url(expected, timeout=3500, wait_until="domcontentloaded")
+                        response = approved.response()
+                        if rejected or not response or not response.ok or page.url != expected:
+                            raise ConnectionError("Unconfirmed read destination")
+                        after = model.sample(name)
+                        event.update(after=after, result="navigation", method="GET",
+                                     destination=urlsplit(expected).path, status=response.status)
+                        feature["exploration"] = "explored"
+                        relations.append(dict(event, relation="observed read navigation"))
+                        restore(event)
+                        if event.get("restored") == state:
+                            break
+                        return
                     after = model.sample(name)
                     if after != state and spec["action"] in ("check", "select", "paginate"):
                         # Rebind candidates after the dependent collection has repainted.
                         page.wait_for_timeout(250)
                         after = model.sample("dependent controls")
+                    if rejected or approved or page.url != start:
+                        continue
                     if prefix:
                         panel = page.locator(prefix[-1]["locator"]["value"])
                         proved_reveal = panel.count() == 1 and panel.is_visible()
                     if (after != state and (not prefix or proved_reveal)) or time.monotonic() >= until:
                         break
                     page.wait_for_timeout(100)
+                if event.get("result") == "navigation":
+                    continue
                 event.update(after=after, result="changed" if after and after != state else "unchanged")
                 feature["exploration"] = "explored"
+                if spec["action"]=="reveal" and not (prefix and proved_reveal):
+                    event["reason"] = "disclosure_transition_unbound"
                 if after and after != state:
                     def nodes(key):
                         return {n["id"]: n for f in graph["states"][key]["frames"] for n in f["components"]}
@@ -419,7 +504,15 @@ def explore_states(model, budget=5, depth=4, observe=None):
                     relations.append(dict(event, changed=changed, relation="observed state change"))
                     walk(after, remaining - 1, next_replay)
                     return
-            except Error:
+            except (Error, AccessRestricted, ConnectionError) as exc:
+                if rejected or approved or isinstance(exc, AccessRestricted) or page.url != start:
+                    blocked = rejected or isinstance(exc, AccessRestricted)
+                    event["result"] = "blocked" if blocked else "inconclusive"
+                    feature.update(exploration=event["result"], status=event["result"].title())
+                    restore(event)
+                    if event.get("restored") == state:
+                        continue
+                    return
                 event["result"] = "inconclusive"
                 feature.update(exploration="inaccessible", status="Inconclusive")
                 # Re-observe once after a detached/replaced control. Never dispatch it again.

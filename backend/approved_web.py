@@ -88,6 +88,9 @@ def document_witness(row):
 
 
 def classify(record, flow):
+    failure = record.get("document_response_error") or {}
+    if failure.get("context") == "approved_navigation" and 500 <= failure["status"] < 600:
+        return "failed"
     if record.get("document_response_error") or ("document_statuses" in record and not document_witness(record)):
         return "inconclusive"
     evidence = record.get("contract_evidence", [])
@@ -130,7 +133,12 @@ def finish(record, runtime, flow, secrets):
         else:
             record["failure_kind"] = "automation"
     elif record["outcome"] == "failed":
-        record["failure_kind"] = "assertion_mismatch"
+        if record.get("document_response_error"):
+            status = record["document_response_error"]["status"]
+            record.update(failure_kind="observed_server_error",
+                          error=f"Approved destination returned HTTP {status}. Server cause unconfirmed.")
+        else:
+            record["failure_kind"] = "assertion_mismatch"
     for item in runtime.evidence:
         if item["type"] == "assert_same":
             item["expected"] = "[redacted]"

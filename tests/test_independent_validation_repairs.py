@@ -189,9 +189,9 @@ def test_real_browser_http_500_with_normal_content_is_not_a_pass(tmp_path, monke
     contract = {"advanced_web": True, "test_environment": True, "approved_web_ids": [flow["id"]], "flows": [flow]}
     with ContractFixture(tmp_path / "state.sqlite", demo_links=True) as site:
         row, = run_contracts(tmp_path, site.url + "/catalog", contract)["results"]
-    assert row["outcome"] == "inconclusive"
-    assert row["document_response_error"] == {"status": 500, "scope": "main_document"}
-    assert row["failure_kind"] == "environment"
+    assert row["outcome"] == "failed"
+    assert row["document_response_error"] == {"status": 500, "scope": "main_document", "context": "approved_navigation"}
+    assert row["failure_kind"] == "observed_server_error"
 
 
 def test_prioritizes_outcome_over_control_readback():

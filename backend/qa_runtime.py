@@ -298,10 +298,12 @@ class ContractRuntime:
                                 panel = disclosure_assertion(flow.steps, index - 1)
                                 if panel and index <= property_start(flow.steps):
                                     self.adapter.validate_disclosure(element, step.locator.value, panel)
-                            if self.contract.advanced_web and flow.isolated:
+                            if self.contract.advanced_web:
                                 from .qa_contracts import navigation_assertion
-                                self.adapter.validate_isolated_navigation(
-                                    element, navigation_assertion(flow.steps, index - 1))
+                                destination = navigation_assertion(flow.steps, index - 1)
+                                self.adapter.approved_destination = None
+                                if flow.isolated or destination:
+                                    self.adapter.validate_isolated_navigation(element, destination)
                             self.adapter.tap(element)
                     elif step.action in ("check", "uncheck"):
                         element.set_checked(step.action == "check", timeout=5000)
