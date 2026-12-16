@@ -42,3 +42,6 @@ The Mac and independent histories were reconciled at 0e9705e. A live two-contrac
 
 ## 2026-12-16 · recursive navigation continuation
 At 2c960b7 the public graph walk reached 12 distinct live catalog pages and generated five priced-record contracts, three requiring two hops. Two were exercised; both passed six assertions. The other three remain Not run. See [deep navigation report](DEEP_NAVIGATION_REPORT.md). The affected integration suite passed 70 with one skip. No additional full phase acceptance.
+
+## 2026-12-16 · destination-property and adaptive batch continuation
+At be2c4a2 the destination filter/option path, mixed AFCC and bounded batch backlog, and opt-in path-asserted parallel navigation have new implementation and local regression evidence (85 passed, two deselected). New live browser acceptance is blocked by missing Chromium and a refused browser download. See [destination closure report](DESTINATION_CLOSURE_REPORT.md), including the opt-in Mac acceptance command. No additional full phase acceptance.
