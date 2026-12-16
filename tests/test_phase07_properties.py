@@ -89,3 +89,26 @@ def test_record_walk_is_breadth_first_and_stable(monkeypatch):
     page.url, model.data = home, {}
     result = web.walk_records(page, model, home, "root", [edge("sibling"), edge("first")], 3, 4, 100)
     assert ids == {entry["review"][0]["steps"][-1]: entry["contract"]["flows"][0]["id"] for entry in result}
+
+
+@pytest.mark.parametrize("arrives, expected", [(6, "ready"), (100, "collection_unavailable")])
+def test_candidate_readiness_waits_for_collection_not_shell(monkeypatch, arrives, expected):
+    import time
+
+    from backend.web_objectives import ready_candidates
+
+    clock = [0.0]
+    monkeypatch.setattr(time, "monotonic", lambda: clock[0])
+    def observe(_):
+        present = clock[0] >= arrives
+        return {"sorts": [{"items": ".price" if present else None}], "records": ["item"] if present else []}
+
+    def wait(ms):
+        clock[0] += ms / 1000
+
+    model = {}
+    candidates = ready_candidates(SimpleNamespace(evaluate=observe, wait_for_timeout=wait), model,
+                                  collection_s=8)
+    assert model["candidate_readiness"]["status"] == expected
+    assert clock[0] == (6 if expected == "ready" else 8)
+    assert bool(candidates["records"]) == (expected == "ready")

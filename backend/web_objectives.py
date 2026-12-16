@@ -583,21 +583,7 @@ def autonomous_plan(url, *, exploration_budget=0, exploration_depth=4, page_budg
             ready(page, url)
             model.sample("entry")
             page.locator("a[href],input,[aria-controls],button,select").first.wait_for(state="attached", timeout=10000)
-            candidates = page.evaluate(CANDIDATES)
-            if not any(candidates.values()):
-                import time
-                deadline = time.monotonic() + 4
-                while not any(candidates.values()) and time.monotonic() < deadline:
-                    page.wait_for_timeout(200)
-                    candidates = page.evaluate(CANDIDATES)
-            if candidates.get("sorts") and not candidates["records"]:
-                # Allow asynchronously rendered collections to arrive after their controls.
-                from playwright.sync_api import TimeoutError as BrowserTimeout
-                try:
-                    page.locator("a[href] :is(h2,h3,h4,h5,h6)").first.wait_for(timeout=4000)
-                except BrowserTimeout:
-                    pass
-                candidates = page.evaluate(CANDIDATES)
+            candidates = ready_candidates(page, model.data)
             if not any(candidates.values()):
                 from .web_state import explore_scroll
                 explore_scroll(page, model, limit=1)
@@ -658,6 +644,36 @@ def autonomous_plan(url, *, exploration_budget=0, exploration_depth=4, page_budg
     contract = parse_contract(dict(test_environment=True, advanced_web=True, flows=flows,
                                    approved_web_ids=[f["id"] for f in flows]))
     return dict(model=data, contract=contract.model_dump(exclude_none=True), review=review)
+
+
+def ready_candidates(page, model, *, controls_s=4, collection_s=14):
+    """Wait for semantic candidates rather than a heading in the page shell.
+
+    Sort controls may render long before a read-only data request completes.
+    A navigation heading is not evidence that sortable prices exist. Keep the
+    observation bounded and record when the collection never became eligible.
+    """
+    import time
+
+    start = time.monotonic()
+    attempts = 0
+    while True:
+        candidates = page.evaluate(CANDIDATES)
+        attempts += 1
+        collection_pending = bool(candidates.get("sorts")) and not (
+            candidates.get("records") or candidates.get("catalogs")
+            or all(sort.get("items") for sort in candidates["sorts"])
+        )
+        pending = collection_pending or not any(candidates.values())
+        limit = collection_s if collection_pending else controls_s
+        elapsed = time.monotonic() - start
+        if not pending or elapsed >= limit:
+            model["candidate_readiness"] = {"attempts": attempts, "elapsed_s": round(elapsed, 3),
+                "status": "collection_unavailable" if collection_pending else "no_candidates" if pending else "ready"}
+            if collection_pending:
+                model.setdefault("unknown", []).append("Sortable result collection not observed within readiness budget")
+            return candidates
+        page.wait_for_timeout(min(250, max(1, int((limit - elapsed) * 1000))))
 
 
 def covering_rows(domains, covered=()):
