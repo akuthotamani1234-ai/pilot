@@ -1462,7 +1462,7 @@
               "\n" + (plan.model.exploration || []).map(e => e.action + " · " + e.result).join("\n");
             review.hidden = false;
           }
-          if (plan.model && body.explore_local_states) {
+          if (plan.review_export || (plan.model && body.explore_local_states)) {
             const save = (name, data, type) => {
               const download = document.createElement("button");
               download.type = "button";
@@ -1476,7 +1476,11 @@
               };
               review.append(document.createElement("br"), download);
             };
-            save("discovery.json", JSON.stringify(plan.model, null, 2), "application/json");
+            if (plan.review_export) {
+              save("reviewed-scope.json", JSON.stringify(plan.review_export, null, 2), "application/json");
+            }
+            if (plan.model && body.explore_local_states)
+              save("discovery.json", JSON.stringify(plan.model, null, 2), "application/json");
             if (plan.inventory_xlsx) {
               save("inventory.xlsx", Uint8Array.from(atob(plan.inventory_xlsx), c => c.charCodeAt(0)),
                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
@@ -1503,11 +1507,13 @@
             return false;
           }
           reviewedObjective = {key, plan};
+          const references = new Map((plan.review_export?.cases || []).map(c => [c.instruction_id, c.assertion_ids]));
           const scenarioScopes = new Map((plan.model?.scenarios || []).map(s => [s.id, s.proof_scope]));
           review.append("\n" + plan.review.map(item => {
             const scope = scenarioScopes.get(item.id);
             return (scope === "control_property" ? "Control-level check (not business-outcome proof)\n" :
-              scope ? "Candidate functional property\n" : "") + item.steps.join("\n");
+              scope ? "Candidate functional property\n" : "") + item.steps.join("\n") +
+              (references.has(item.id) ? "\nAssertion IDs " + references.get(item.id).join(", ") : "");
           }).join("\n\n"));
           if (plan.model) {
             review.append("\n\nObserved pages: " + plan.model.pages.join(" → "));

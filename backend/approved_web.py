@@ -24,6 +24,22 @@ def manifest(contract, url):
     return json.dumps(cases, sort_keys=True, indent=2)
 
 
+def review_export(value, url):
+    """Use the exact execution manifest, without an approval token or executable code."""
+    from urllib.parse import urlsplit
+    from .qa_contracts import parse_contract
+    contract = parse_contract(value)
+    parsed = urlsplit(url)
+    if (parsed.query or parsed.fragment or parsed.username or parsed.password
+            or not contract.approved_web_ids or contract.android_package
+            or any(f.authentication or any(s.sensitive or s.secret_ref for s in f.steps)
+                   for f in contract.flows)):
+        return None
+    raw = manifest(contract, url)
+    return dict(approval_required=True, role="anonymous", manifest_sha256=hashlib.sha256(raw.encode()).hexdigest(),
+                cases=json.loads(raw), contract=contract.model_dump(exclude_none=True))
+
+
 def coverage_scope(contract):
     """Group sampled tuples by property and participating controls, independent of values."""
     groups = {}

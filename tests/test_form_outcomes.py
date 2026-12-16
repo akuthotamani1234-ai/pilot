@@ -45,3 +45,19 @@ def test_required_pair_matrix_and_cleanup():
     assert not any(s["action"] == "tap" for s in steps)
     candidates["pairs"] = [["label", "x] button"]]
     assert not relationship_flows(candidates, {})
+
+
+def test_export_is_bound_to_the_approved_typed_steps():
+    import hashlib
+    import json
+    from backend.approved_web import manifest, review_export
+    flow, = relationship_flows(dict(choices=[], filters=[], radios=[], pairs=[["label", "day"]]), {})
+    raw = dict(advanced_web=True, test_environment=True, flows=[flow], approved_web_ids=[flow["id"]])
+    url = "https://example.test/form"
+    packet = review_export(raw, url)
+    text = manifest(parse_contract(packet["contract"]), url)
+    assert packet["cases"] == json.loads(text)
+    assert packet["manifest_sha256"] == hashlib.sha256(text.encode()).hexdigest()
+    assert len(packet["cases"][0]["assertion_ids"]) == 16
+    assert "approval" not in packet
+    assert review_export(raw, url+"?private=yes") is None
