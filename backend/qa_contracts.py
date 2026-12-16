@@ -102,6 +102,9 @@ class Model(BaseModel):
 class Locator(Model):
     strategy: Literal["accessibility_id", "resource_id", "text", "xpath", "css"]
     value: str = Field(min_length=1, max_length=500)
+    component_tag: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9-]{0,39}$")
+    item_path: str | None = Field(default=None, max_length=301, pattern=r"^/[\w/.-]+$")
+
 
 
 class PermissionPolicy(Model):
@@ -168,7 +171,7 @@ class Step(Model):
         # Android Chrome: open a page of the approved website, and check (then close) a browser message (alert)
         "open",
         "assert_alert",
-        "capture_title", "assert_title", "capture_text", "assert_same", "capture_number", "cart_add", "assert_membership", "assert_order", "assert_items", "check", "uncheck", "assert_value", "assert_valid", "assert_url", "assert_number", "assert_count",
+        "capture_title", "assert_title", "capture_text", "assert_same", "capture_number", "cart_add", "cart_update", "assert_membership", "assert_order", "assert_items", "check", "uncheck", "assert_value", "assert_valid", "assert_url", "assert_number", "assert_count",
     ]
     locator: Locator | None = None
     target: Locator | None = None
@@ -405,7 +408,7 @@ class Contract(Model):
                                "assert_visible", "assert_enabled", "assert_value", "assert_number",
                                "assert_count", "assert_checked", "assert_valid"}
                     if self.advanced_web:
-                        allowed.update({"capture_title", "assert_title", "capture_text", "assert_same", "capture_number", "cart_add", "assert_membership", "assert_order", "assert_items"})
+                        allowed.update({"capture_title", "assert_title", "capture_text", "assert_same", "capture_number", "cart_add", "cart_update", "assert_membership", "assert_order", "assert_items"})
                     variables, texts = {}, set()
                     for step in steps:
                         if step.action in ("capture_number", "capture_text", "capture_title"):
@@ -423,6 +426,11 @@ class Contract(Model):
                             raise ValueError("Use a nonnegative item count")
                         elif step.action in ("assert_valid", "assert_visible") and step.value not in ("true", "false"):
                             raise ValueError("Specify true or false")
+                        elif step.action == "cart_update" and (
+                                flow.basis != "Approved disposable basket" or step.value not in ("0", "2")
+                                or not step.locator or not step.locator.item_path
+                                or sum(s.action == "cart_update" for s in steps) > 3):
+                            raise ValueError("Only scoped quantity changes in disposable baskets")
                         elif step.action == "cart_add" and (flow.basis != "Approved disposable basket"
                                 or not re.fullmatch(r"/(?:[\w-]+/)*(?:basket|cart)/add/[\w-]+/?", step.value or "")
                                 or sum(s.action == "cart_add" for s in steps) > 2):
@@ -454,7 +462,7 @@ class Contract(Model):
                     raise ValueError("Supply approved exact text preconditions, a navigation tap and a changed text outcome")
 
         if not (self.generated_web or self.advanced_web) and any(
-                s.action in {"capture_title", "assert_title", "capture_text", "assert_same", "capture_number", "cart_add", "assert_membership", "assert_order", "assert_items", "check", "uncheck", "assert_value", "assert_valid", "assert_url", "assert_number", "assert_count"}
+                s.action in {"capture_title", "assert_title", "capture_text", "assert_same", "capture_number", "cart_add", "cart_update", "assert_membership", "assert_order", "assert_items", "check", "uncheck", "assert_value", "assert_valid", "assert_url", "assert_number", "assert_count"}
                 for f in self.flows for s in f.steps):
             raise ValueError("Operation requires a reviewed web objective")
         if self.test_mode and not self.test_environment:

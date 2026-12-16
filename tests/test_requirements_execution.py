@@ -571,3 +571,17 @@ def test_reviewed_criterion_contract_preview_has_versioned_trace(db, paths):
     put_story(db, ac="AC1: Revised outcome", when=T0 + timedelta(days=1))
     with pytest.raises(ValueError):
         preview()
+
+
+def test_queue_rechecks_imported_versions(db, paths):
+    from backend.requirements_api import _check_batch_sources, HTTPException
+    put_story(db)
+    analysed(db, paths)
+    case_ids = bridge.generate(db, "t1", "QPL-2")["created"]
+    ex = bridge.plan(db, "t1", case_ids, "requirements", {"url": "https://shop.test"})["execution"]
+    batch = {"case_ids": case_ids[-1:]}
+    _check_batch_sources(db, "t1", ex, batch)
+    put_story(db, ac="AC1: Changed acceptance criterion", when=T0 + timedelta(days=1))
+    with pytest.raises(HTTPException) as error:
+        _check_batch_sources(db, "t1", ex, batch)
+    assert error.value.status_code == 409

@@ -491,6 +491,20 @@ def _settle_execution(db, tenant: str, ex: dict) -> dict:
 _BATCH_LOCK = threading.Lock()
 
 
+def _check_batch_sources(db, tenant, execution, batch):
+    """Recheck imported revisions, including related pages and setup cases, at dispatch."""
+    bridge.refresh(db, tenant)
+    chains = execution.get("prerequisites", {}).get("chains", {})
+    cases = batch.get("attempt_ids", batch["case_ids"])
+    for cid in dict.fromkeys([*cases, *(dep for case in cases for dep in chains.get(case, []))]):
+        case = bridge.get_case(db, tenant, cid)
+        if (not case or case["status"] not in ("approved", "ready")
+                or case["version"] != execution["case_versions"].get(cid)
+                or case["source_version"] != execution["source_versions"].get(cid)
+                or _analysis_state(db, tenant, case["requirement_id"], case["source_key"])[0] != "current"):
+            raise HTTPException(409, f"{cid} changed since this execution. Review it and start a new attempt.")
+
+
 def _settle_batch(db, tenant: str, ex: dict) -> dict:
     from . import server
     from .atlassian import scheduler
@@ -544,6 +558,7 @@ def _settle_batch(db, tenant: str, ex: dict) -> dict:
         launch = _PENDING.get(ex["id"])
         if nxt and launch and job.get("status") not in ("stopped", "cancelled"):
             try:
+                _check_batch_sources(db, tenant, ex, nxt)
                 new_job = _launch_for(launch, nxt.get("attempt_ids", nxt["case_ids"]))
             except (HTTPException, OSError) as error:
                 nxt.update(status="interrupted", reason=safe_error(getattr(error, "detail", str(error)))[:300])
@@ -1746,11 +1761,7 @@ def register_requirements_api(app) -> None:
                           "caller": ctx["actor"] if ctx["mode"] in ("principal", "oidc") else None,
                           "authorization": authorization, "x_qa_token": x_qa_token}
                 nxt = scheduler.next_batch(ex)
-                for cid in nxt.get("attempt_ids", nxt["case_ids"]):
-                    case = bridge.get_case(db, ctx["tenant"], cid)
-                    if (not case or case["version"] != ex["case_versions"].get(cid)
-                            or case["source_version"] != ex["source_versions"].get(cid)):
-                        raise HTTPException(409, f"{cid} changed since this execution. Review it and start a new attempt.")
+                _check_batch_sources(db, ctx["tenant"], ex, nxt)
                 job = _launch_for(launch, nxt.get("attempt_ids", nxt["case_ids"]))
                 nxt.update(status="running", run_id=str(job))
                 from . import server as _server

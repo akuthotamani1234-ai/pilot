@@ -464,7 +464,9 @@ def local_record_contract(screen, config, *, approved_offline_create=False):
               e["resource_id"].startswith(package + ":id/") and
               re.search(r"(?:^|[_/])title$", e["resource_id"], re.I)]
     saves = [e for e in elements if (e["accessibility_id"] or e["text"]).lower() == "save"]
-    if len(fields) != 1 or len(saves) != 1:
+    if (len(fields) != 1 or len(saves) != 1 or security_reason(screen)
+            or fields[0].get("password") or fields[0].get("text", "").strip()
+            or any(e.get("type") == "input" and e.get("text") for e in elements)):
         raise ValueError("A unique title and save control are required")
     token = "Probe " + secrets.token_hex(6)
     title = dict(strategy="resource_id", value=fields[0]["resource_id"])

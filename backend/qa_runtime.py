@@ -211,7 +211,9 @@ class ContractRuntime:
                         continue
                     optional_assertion = step.action in ("assert_visible", "assert_text", "assert_enabled", "assert_checked")
                     element = self._find(step.locator, optional=optional_assertion)
-                    if step.action == "cart_add":
+                    if step.action == "cart_update":
+                        self.adapter.update_local_unit(element, step.locator.item_path, step.value)
+                    elif step.action == "cart_add":
                         self.adapter.add_local_unit(element, step.value)
                     elif step.action == 'request_permission':
                         if not isinstance(self.adapter, AndroidContractAdapter):

@@ -23,6 +23,9 @@ class BrowserContractAdapter:
         self.marker = None
         self.reserved = False
         self.cart_post = None
+        self.owned_items = {}
+        self.expected_form = None
+        self.component_trace = []
         self.page, self.start_url, self.contract = page, start_url, contract
         self.stop_path = Path(stop_path) if stop_path else None
         self.origins = {origin(start_url), *[origin(u) for u in contract.allowed_origins]}
@@ -52,6 +55,33 @@ class BrowserContractAdapter:
         if locator.strategy != "css":
             raise ValueError("Browser contracts require CSS locators")
         selected = self.surface.locator(locator.value)
+        if locator.component_tag or locator.item_path:
+            if not self.contract.advanced_web or not self.contract.approved_web_ids:
+                raise ValueError("Component binding requires reviewed advanced execution")
+            if not optional:
+                selected.first.wait_for(state="attached", timeout=8000)
+            # Resolve in one DOM snapshot. A shared ancestor spanning peers is never a row.
+            snapshot = self.page.evaluate_handle("""([nodes,tag,path])=>{
+                const visible=nodes.filter(e=>e.getClientRects().length && getComputedStyle(e).visibility==='visible');
+                const hits=visible.filter(e=>{
+                    if(tag && e.localName!==tag) return false;
+                    if(!path) return true;
+                    for(let n=e.parentElement;n;n=n.parentElement){
+                        if(visible.some(other=>other!==e && n.contains(other))) return false;
+                        if([...n.querySelectorAll('a[href]')].some(a=>a.origin===location.origin &&
+                            a.pathname===path && !a.search && !a.hash)) return true;
+                    }
+                    return false;
+                });
+                return {count:visible.length, matches:hits.length, node:hits.length===1?hits[0]:null}
+            }""", [selected.element_handles(), locator.component_tag, locator.item_path])
+            info = snapshot.evaluate("s=>({count:s.count,matches:s.matches})")
+            self.component_trace.append(dict(**info, binding="item" if locator.item_path else "tag"))
+            if not info["matches"] and optional:
+                return None
+            if info["matches"] != 1:
+                raise ValueError("Component identity missing or ambiguous")
+            return snapshot.get_property("node").as_element()
         deadline = time.monotonic() + (0 if optional else 8)
         while True:
             self.guard()
@@ -267,25 +297,84 @@ class BrowserContractAdapter:
               [...f.elements].every(n=>n===e||n.type==='hidden'&&/^(quantity|csrf[\w-]*)$/i.test(n.name))
         }""", target)):
             raise ValueError("Local add-to-basket form not approved")
+        paths = element.evaluate("""e=>[...new Set([...e.closest('article,li,tr')
+            .querySelectorAll('a[href]')].filter(a=>a.origin===location.origin).map(a=>a.pathname))]""")
+        self.submit_basket(element, target)
+        if len(paths) == 1:
+            self.owned_items[paths[0]] = self.owned_items.get(paths[0], 0) + 1
+
+    def update_local_unit(self, field, path, quantity):
+        from .safety import private_cart_target
+        import re
+        self.guard()
+        target = self.page.url
+        if (not private_cart_target(self.start_url) or origin(target) != origin(self.start_url)
+                or not re.fullmatch(r"/(?:[\w-]+/)*(basket|cart)/?", target[len(origin(target)):])
+                or path not in self.owned_items or quantity not in ("0", "2")
+                or not self.contract.advanced_web or not self.contract.approved_web_ids):
+            raise ValueError("Only session-owned basket lines may change")
+        self.page.wait_for_load_state("load", timeout=8000)
+        payload = field.evaluate(r"""(e,[owned,q])=>{
+            const f=e.form;
+            if(!f || f.method!=='post'|| f.action!==location.href || f.target ||
+               !e.matches('input[type=number]:enabled') || e.readOnly || +e.min>+q) return;
+            const lines=[...f.querySelectorAll('input[name$="quantity"]')];
+            if(lines.length!==Object.keys(owned).length) return;
+            const seen=new Set();
+            for(const line of lines){
+                let n=line.parentElement, key;
+                while(n && n!==f && !key){
+                    if(lines.some(l=>l!==line && n.contains(l))) return;
+                    key=[...n.querySelectorAll('a[href]')].find(a=>a.origin===location.origin && Object.hasOwn(owned,a.pathname))?.pathname;
+                    n=n.parentElement;
+                }
+                if(!key || seen.has(key) || line.value!==String(owned[key])) return;
+                seen.add(key);
+            }
+            const entries=[...new FormData(f)];
+            if(entries.some(([k,v])=> !/^csrf[\w-]*$/i.test(k) &&
+               !(/^[\w-]+-(?:TOTAL_FORMS|INITIAL_FORMS|MIN_NUM_FORMS|MAX_NUM_FORMS|\d+-(?:id|quantity))$/.test(k) && /^\d*$/.test(v)))) return;
+            if(new Set(entries.map(([k])=>k)).size!==entries.length || !entries.some(([k])=>k===e.name)) return;
+            return Object.fromEntries(entries.map(([k,v])=>[k,[k===e.name?q:v]]))
+        }""", [self.owned_items,quantity])
+        if not payload:
+            raise ValueError("Unrecognized or changed quantity form")
+        self.submit_basket(field, target, payload, quantity)
+        if quantity == "0":
+            del self.owned_items[path]
+        else:
+            self.owned_items[path] = int(quantity)
+
+    def submit_basket(self, element, target, payload=None, quantity=None):
         self.reserve_action()
+        self.expected_form = payload
         self.cart_post = target
         try:
             with self.page.expect_response(lambda r: r.url == target and r.request.method == "POST", timeout=10000) as reply:
-                element.click(timeout=8000)
+                if payload:
+                    element.fill(quantity, timeout=5000)
+                    element.evaluate("e=>e.form.requestSubmit()")
+                else:
+                    element.click(timeout=8000)
             if self.cart_post or not 200 <= reply.value.status < 400:
                 raise ValueError("Basket submission not confirmed")
         finally:
-            self.cart_post = None
+            self.cart_post = self.expected_form = None
 
     def consume_cart_post(self, request):
         if (not self.cart_post or request.url != self.cart_post or request.method != "POST"
-                or not request.is_navigation_request() or request.frame != self.page.main_frame
-                or request.redirected_from or request.headers.get("content-type") != "application/x-www-form-urlencoded"):
+                or request.frame != self.page.main_frame or request.redirected_from
+                or not (request.is_navigation_request() or
+                        self.expected_form is not None and request.resource_type in ("xhr", "fetch"))
+                or request.headers.get("content-type", "").split(";")[0].strip() != "application/x-www-form-urlencoded"):
             return False
         from urllib.parse import parse_qs
         import re
         data = parse_qs(request.post_data or "", keep_blank_values=True)
-        if data.get("quantity") != ["1"] or any(not re.fullmatch(r"quantity|csrf[\w-]*", key, re.I) for key in data):
+        if self.expected_form is not None:
+            if data != self.expected_form:
+                return False
+        elif data.get("quantity") != ["1"] or any(not re.fullmatch(r"quantity|csrf[\w-]*", key, re.I) for key in data):
             return False
         self.cart_post = None
         return True
@@ -563,6 +652,8 @@ def run_contracts(run_dir, url, contract_value, headless=True, completed=None, s
                         context.close()
                         if contract.approved_web_ids:
                             approved_web.finish(record, runtime, flows[case["contract_id"]], secrets + secret_values())
+                            if runtime.adapter.component_trace:
+                                record["component_trace"] = runtime.adapter.component_trace
                             if hasattr(runtime.adapter, "membership_trace"):
                                 record["membership_trace"] = runtime.adapter.membership_trace
                             model = getattr(runtime.adapter, "model", None)

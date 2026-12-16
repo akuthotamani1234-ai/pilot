@@ -229,12 +229,13 @@ RECORD = r"""([name, action]) => {
        if(document.querySelectorAll(root).length!==1) continue;
      }
      if(link && hits.some(hit=>hit.url===link.href && hit.display===text(amount))) break;
-     hits.push({truncated:text(label)!==name,display:text(amount),name:root+' > '+path(label,box), amount:root+' > '+path(amount,box),
+     hits.push({primary:label.matches('h1,[role=heading][aria-level="1"]'),truncated:text(label)!==name,display:text(amount),name:root+' > '+path(label,box), amount:root+' > '+path(amount,box),
                 link:link===box?root+' > '+path(label,box):link?root+' > '+path(link,box):null, url:link?.href});
      break;
    }
  }
- return hits;
+ const primary=hits.filter(h=>h.primary);
+ return !action && primary.length===1 ? primary : hits;
 }"""
 
 
@@ -677,6 +678,8 @@ def covering_rows(domains, covered=()):
 def describe_step(step):
     selector = step["locator"]["value"]
     label = "linked search field" if selector.startswith("input[type=search]") else selector.lstrip("#")
+    if step["locator"].get("item_path"):
+        label += " within " + step["locator"]["item_path"]
     if "tbody" in selector:
         label = "nonmatching rows" if ":not(:has-text" in selector else "result rows"
     value = step.get("value")
@@ -765,8 +768,7 @@ def relationship_flows(candidates, model, *, prior=None):
             steps = [step("assert_enabled", field, "true")]
             for value in (low, high, low):
                 steps.extend([step("select", field, value), step("assert_value", field, value)])
-            if not sort["items"]:
-                emit("Reviewed price sort direction", "Price sort control retains ascending, descending and restored selection", steps)
+            emit("Reviewed price sort direction", "Price sort control retains ascending, descending and restored selection", steps)
             if sort["items"]:
                 steps = [step("assert_enabled", field, "true")]
                 for value, direction in ((low, "ascending"), (high, "descending")):
@@ -876,8 +878,16 @@ def measure_pairs(target, rows):
                 missing=sorted(goals - seen))
 
 
+def bind_component(page, selector):
+    """Retain an observed tag across re-renders without persisting a DOM index."""
+    tags = page.locator(selector).evaluate_all("""nodes=>nodes.filter(n=>n.getClientRects().length &&
+        getComputedStyle(n).visibility==='visible').map(n=>n.localName)""")
+    if len(tags) == 1:
+        return dict(strategy="css", value=selector, component_tag=tags[0])
+
+
 def private_cart_flow(page, candidates):
-    """Discover one unambiguous, single-unit anonymous basket addition on an opted-in test store."""
+    """Discover distinct single-unit anonymous basket additions on an opted-in test store."""
     from .safety import private_cart_target
     if not private_cart_target(page.url):
         return None
@@ -886,6 +896,15 @@ def private_cart_flow(page, candidates):
         .map(e=>[e.localName,e.innerText.trim()])""")
     if len(view) != 1:
         return None
+    navigation = bind_component(page, f':is(a,button):text-is("{view[0][1]}")')
+    if not navigation:
+        return None
+    items = {}
+    def step(action, selector, value=None, path=None):
+        loc = dict(strategy="css", value=selector)
+        if path:
+            loc["item_path"] = path
+        return dict(action=action, locator=loc, value=value)
     for action, name in candidates["records"]:
         if protected(name) or len(name) > 70:
             continue
@@ -905,22 +924,49 @@ def private_cart_flow(page, candidates):
         }""")
         if not target or not re.fullmatch(r"/(?:[\w-]+/)*(?:basket|cart)/add/[\w-]+/?", target):
             continue
-        def step(action, selector, value=None):
-            return dict(action=action, locator=dict(strategy="css", value=selector), value=value)
-        button = f'form[action="{target}"] button[type=submit]'
-        title = f':is(h2,h3,h4) a[href="{path}"]'
-        basket = f'form:has({title}):has(input[name$="quantity"])'
-        steps = [step("assert_title" if source["truncated"] else "assert_text", source["name"], name),
-                 step("capture_title" if source["truncated"] else "capture_text", source["name"], "item"),
-                 step("capture_number", source["amount"], "unit"),
-                 step("cart_add", button, target), step("cart_add", button, target),
-                 step("tap", f'{view[0][0]}:text-is("{view[0][1]}")'),
-                 step("assert_same", basket+" "+title, "item"),
-                 step("assert_value", basket+' input[name$="quantity"]', "2"),
-                 step("assert_number", basket+' p:has(span:text-is("Price:"))', "unit"),
-                 step("assert_number", basket+' p:has(span:text-is("Total:"))', "unit * 2")]
-        return dict(id="local_cart", title=f"Add two units of {name} in an isolated local basket and verify quantity and subtotal",
-                    basis="Approved disposable basket", approved=True, steps=steps)
+        if target not in [item[0] for item in items.values()]:
+            items[path] = (target, source, name)
+        if len(items) == 2:
+            break
+    if not items:
+        return None
+    steps = []
+    for key, (target, source, name) in zip("ab", items.values()):
+        steps.extend([step("assert_title" if source["truncated"] else "assert_text", source["name"], name),
+                      step("capture_title" if source["truncated"] else "capture_text", source["name"], "item_"+key),
+                      step("capture_number", source["amount"], "unit_"+key)])
+    for target, _, _ in items.values():
+        steps.append(step("cart_add", f'form[action="{target}"] button[type=submit]', target))
+    if len(items) == 1:
+        steps.append(steps[-1].copy())
+    steps.append(dict(action="tap", locator=navigation))
+    qty = 'form[method=post] input[name$="quantity"]'
+    total = 'tr:has(th:text-is("Basket total")) th:last-child'
+    def title(path):
+        return f'form[method=post] :is(h2,h3,h4) a[href="{path}"]'
+    def check_line(path, key, count):
+        steps.extend([step("assert_same", title(path), "item_"+key),
+                      step("assert_value", qty, str(count), path),
+                      step("assert_number", 'form[method=post] p:has(span:text-is("Price:"))', "unit_"+key, path),
+                      step("assert_number", 'form[method=post] p:has(span:text-is("Total:"))', f"unit_{key} * {count}", path)])
+    a = next(iter(items))
+    check_line(a, "a", 1 if len(items)==2 else 2)
+    objective = "Verify two units and line subtotal"
+    if len(items) == 2:
+        _, b = items
+        objective = "Verify two products, update quantity, compare combined amounts, remove each and verify empty basket"
+        check_line(b, "b", 1)
+        steps.extend([step("assert_count", qty, "2"), step("assert_number", total, "unit_a + unit_b"),
+                      step("cart_update", qty, "2", a)])
+        check_line(a, "a", 2)
+        steps.extend([step("assert_number", total, "unit_a * 2 + unit_b"),
+                      step("cart_update", qty, "0", a), step("assert_count", title(a), "0"),
+                      step("assert_count", qty, "1")])
+        check_line(b, "b", 1)
+        steps.extend([step("assert_number", total, "unit_b"), step("cart_update", qty, "0", b),
+                      step("assert_count", title(b), "0"), step("assert_count", qty, "0"),
+                      step("assert_visible", 'p:text-matches("(basket|cart) is empty", "i")', "true")])
+    return dict(id="local_cart", title=objective, basis="Approved disposable basket", approved=True, steps=steps)
 
 
 def record_edges(page, url, candidates):
@@ -955,7 +1001,8 @@ def walk_records(page, model, url, initial_state, edges, pages, depth, capacity)
         visited.add(destination)
         attempts += 1
         model.previous = before
-        title = f'Open "{name}" then verify the same name and price'
+        verb = f'Open "{name}"' if action == name else f'Open "{action}" for "{name}"'
+        title = verb + " then verify the same name and price"
         try:
             result = record_plan(page, model, url, title, action, name, source=hit)
         except AccessRestricted:
