@@ -1,0 +1,350 @@
+{
+  "date": "2026-12-16",
+  "tested_commit": "2c960b7b31aeea257303b5750359e66f7bca36d9",
+  "baseline": "f7b560fae1b3c96b0a74b022f31afe8a3f4a86a2",
+  "application": "https://webscraper.io/test-sites/e-commerce/static",
+  "execution": "Autonomous public planner and guarded browser contract runtime directly; Chromium, one worker, rules only, no model calls. Not a new Studio UI rehearsal.",
+  "discovery_seconds": 58.78,
+  "elapsed_seconds": 76.23,
+  "navigation_walk": {
+    "attempts": 11,
+    "routes_resolved": 6,
+    "route_cases": 0,
+    "record_cases": 5,
+    "page_budget": 12
+  },
+  "pages": [
+    "/test-sites/e-commerce/static",
+    "/test-sites/e-commerce/static/computers",
+    "/test-sites/e-commerce/static/phones",
+    "/test-sites/e-commerce/static/product/141",
+    "/test-sites/e-commerce/static/product/13",
+    "/test-sites/e-commerce/static/product/138",
+    "/test-sites/e-commerce/static/computers/laptops",
+    "/test-sites/e-commerce/static/computers/tablets",
+    "/test-sites/e-commerce/static/product/107",
+    "/test-sites/e-commerce/static/product/46",
+    "/test-sites/e-commerce/static/product/82",
+    "/test-sites/e-commerce/static/phones/touch"
+  ],
+  "unverified_paths": [
+    {
+      "path": "/test-sites/e-commerce/static/computers",
+      "reason": "no_eligible_independent_property",
+      "status": "Not tested"
+    },
+    {
+      "path": "/test-sites/e-commerce/static/phones",
+      "reason": "no_eligible_independent_property",
+      "status": "Not tested"
+    },
+    {
+      "path": "/test-sites/e-commerce/static/product/138",
+      "reason": "no_eligible_independent_property",
+      "status": "Not tested"
+    },
+    {
+      "path": "/test-sites/e-commerce/static/computers/laptops",
+      "reason": "no_eligible_independent_property",
+      "status": "Not tested"
+    },
+    {
+      "path": "/test-sites/e-commerce/static/computers/tablets",
+      "reason": "no_eligible_independent_property",
+      "status": "Not tested"
+    },
+    {
+      "path": "/test-sites/e-commerce/static/phones/touch",
+      "reason": "no_eligible_independent_property",
+      "status": "Not tested"
+    },
+    {
+      "path": "/test-sites/e-commerce/static/product/7",
+      "reason": "page_or_path_budget",
+      "status": "Not tested"
+    },
+    {
+      "path": "/test-sites/e-commerce/static/product/4",
+      "reason": "page_or_path_budget",
+      "status": "Not tested"
+    },
+    {
+      "path": "/test-sites/e-commerce/static/product/1",
+      "reason": "page_or_path_budget",
+      "status": "Not tested"
+    },
+    {
+      "path": "/test-sites/e-commerce/static/product/31",
+      "reason": "page_or_path_budget",
+      "status": "Not tested"
+    },
+    {
+      "path": "/test-sites/e-commerce/static/product/32",
+      "reason": "page_or_path_budget",
+      "status": "Not tested"
+    },
+    {
+      "path": "/test-sites/e-commerce/static/product/33",
+      "reason": "page_or_path_budget",
+      "status": "Not tested"
+    },
+    {
+      "path": "/test-sites/e-commerce/static/product/34",
+      "reason": "page_or_path_budget",
+      "status": "Not tested"
+    },
+    {
+      "path": "/test-sites/e-commerce/static/product/35",
+      "reason": "page_or_path_budget",
+      "status": "Not tested"
+    },
+    {
+      "path": "/test-sites/e-commerce/static/product/36",
+      "reason": "page_or_path_budget",
+      "status": "Not tested"
+    },
+    {
+      "path": "/test-sites/e-commerce/static/product/10",
+      "reason": "page_or_path_budget",
+      "status": "Not tested"
+    },
+    {
+      "path": "/test-sites/e-commerce/static/product/11",
+      "reason": "page_or_path_budget",
+      "status": "Not tested"
+    },
+    {
+      "path": "/test-sites/e-commerce/static/product/12",
+      "reason": "page_or_path_budget",
+      "status": "Not tested"
+    },
+    {
+      "path": "/test-sites/e-commerce/static/product/14",
+      "reason": "page_or_path_budget",
+      "status": "Not tested"
+    },
+    {
+      "path": "/test-sites/e-commerce/static/product/15",
+      "reason": "page_or_path_budget",
+      "status": "Not tested"
+    },
+    {
+      "path": "/test-sites/e-commerce/static/product/2",
+      "reason": "page_or_path_budget",
+      "status": "Not tested"
+    },
+    {
+      "path": "/test-sites/e-commerce/static/product/3",
+      "reason": "page_or_path_budget",
+      "status": "Not tested"
+    },
+    {
+      "path": "/test-sites/e-commerce/static/product/5",
+      "reason": "page_or_path_budget",
+      "status": "Not tested"
+    },
+    {
+      "path": "/test-sites/e-commerce/static/product/6",
+      "reason": "page_or_path_budget",
+      "status": "Not tested"
+    }
+  ],
+  "generated_contracts": [
+    {
+      "id": "record_75d52aae3bafe0",
+      "title": "Open \"Dell Latitude 5580\" for \"Dell Latitude 5580\" then verify the same name and price",
+      "status": "Not run"
+    },
+    {
+      "id": "record_505c2205b97d41",
+      "title": "Open \"Amazon Kindle\" for \"Amazon Kindle\" then verify the same name and price",
+      "status": "Not run"
+    },
+    {
+      "id": "record_63f02a11c794c8",
+      "title": "Open \"Lenovo Legion Y520\" for \"Lenovo Legion Y520\" then verify the same name and price",
+      "status": "passed"
+    },
+    {
+      "id": "record_7d0c16abe2b682",
+      "title": "Open \"Dell Vostro 15\" for \"Dell Vostro 15\" then verify the same name and price",
+      "status": "passed"
+    },
+    {
+      "id": "record_95fa2af900cb32",
+      "title": "Open \"Lenovo V110-15ISK\" for \"Lenovo V110-15ISK\" then verify the same name and price",
+      "status": "Not run"
+    }
+  ],
+  "execution_results": [
+    {
+      "contract_id": "record_63f02a11c794c8",
+      "title": "Open \"Lenovo Legion Y520\" for \"Lenovo Legion Y520\" then verify the same name and price",
+      "outcome": "passed",
+      "checks": 6,
+      "error": "",
+      "duration_s": 8.483,
+      "contract_evidence": [
+        {
+          "case_id": "contract_record_63f02a11c794c8",
+          "assertion_id": "record_63f02a11c794c8:1",
+          "type": "assert_visible",
+          "expected": "true",
+          "actual": "true",
+          "source": "Approved cross-page consistency",
+          "state": "precondition",
+          "timestamp_ns": 1797404495775592745,
+          "comparison": "passed"
+        },
+        {
+          "case_id": "contract_record_63f02a11c794c8",
+          "assertion_id": "record_63f02a11c794c8:3",
+          "type": "assert_url",
+          "expected": "/test-sites/e-commerce/static/computers",
+          "actual": "/test-sites/e-commerce/static/computers",
+          "source": "Approved cross-page consistency",
+          "state": "postcondition",
+          "timestamp_ns": 1797404496323415904,
+          "comparison": "passed"
+        },
+        {
+          "case_id": "contract_record_63f02a11c794c8",
+          "assertion_id": "record_63f02a11c794c8:4",
+          "type": "assert_title",
+          "expected": "Lenovo Legion Y520",
+          "actual": "Lenovo Legion Y520",
+          "source": "Approved cross-page consistency",
+          "state": "postcondition",
+          "timestamp_ns": 1797404496892106772,
+          "comparison": "passed"
+        },
+        {
+          "case_id": "contract_record_63f02a11c794c8",
+          "assertion_id": "record_63f02a11c794c8:8",
+          "type": "assert_url",
+          "expected": "/test-sites/e-commerce/static/product/107",
+          "actual": "/test-sites/e-commerce/static/product/107",
+          "source": "Approved cross-page consistency",
+          "state": "postcondition",
+          "timestamp_ns": 1797404497550054213,
+          "comparison": "passed"
+        },
+        {
+          "case_id": "contract_record_63f02a11c794c8",
+          "assertion_id": "record_63f02a11c794c8:9",
+          "type": "assert_same",
+          "expected": "[redacted]",
+          "actual": "[redacted]",
+          "source": "Approved cross-page consistency",
+          "state": "postcondition",
+          "timestamp_ns": 1797404498096961352,
+          "comparison": "passed",
+          "expression": "name"
+        },
+        {
+          "case_id": "contract_record_63f02a11c794c8",
+          "assertion_id": "record_63f02a11c794c8:10",
+          "type": "assert_number",
+          "expected": "1133.91",
+          "actual": "1133.91",
+          "source": "Approved cross-page consistency",
+          "state": "postcondition",
+          "timestamp_ns": 1797404498132538005,
+          "comparison": "passed",
+          "expression": "price"
+        }
+      ]
+    },
+    {
+      "contract_id": "record_7d0c16abe2b682",
+      "title": "Open \"Dell Vostro 15\" for \"Dell Vostro 15\" then verify the same name and price",
+      "outcome": "passed",
+      "checks": 6,
+      "error": "",
+      "duration_s": 8.402,
+      "contract_evidence": [
+        {
+          "case_id": "contract_record_7d0c16abe2b682",
+          "assertion_id": "record_7d0c16abe2b682:1",
+          "type": "assert_visible",
+          "expected": "true",
+          "actual": "true",
+          "source": "Approved cross-page consistency",
+          "state": "precondition",
+          "timestamp_ns": 1797404504071642308,
+          "comparison": "passed"
+        },
+        {
+          "case_id": "contract_record_7d0c16abe2b682",
+          "assertion_id": "record_7d0c16abe2b682:3",
+          "type": "assert_url",
+          "expected": "/test-sites/e-commerce/static/computers",
+          "actual": "/test-sites/e-commerce/static/computers",
+          "source": "Approved cross-page consistency",
+          "state": "postcondition",
+          "timestamp_ns": 1797404504580128940,
+          "comparison": "passed"
+        },
+        {
+          "case_id": "contract_record_7d0c16abe2b682",
+          "assertion_id": "record_7d0c16abe2b682:4",
+          "type": "assert_text",
+          "expected": "Dell Vostro 15",
+          "actual": "Dell Vostro 15",
+          "source": "Approved cross-page consistency",
+          "state": "postcondition",
+          "timestamp_ns": 1797404505285227253,
+          "comparison": "passed"
+        },
+        {
+          "case_id": "contract_record_7d0c16abe2b682",
+          "assertion_id": "record_7d0c16abe2b682:8",
+          "type": "assert_url",
+          "expected": "/test-sites/e-commerce/static/product/46",
+          "actual": "/test-sites/e-commerce/static/product/46",
+          "source": "Approved cross-page consistency",
+          "state": "postcondition",
+          "timestamp_ns": 1797404505957436123,
+          "comparison": "passed"
+        },
+        {
+          "case_id": "contract_record_7d0c16abe2b682",
+          "assertion_id": "record_7d0c16abe2b682:9",
+          "type": "assert_same",
+          "expected": "[redacted]",
+          "actual": "[redacted]",
+          "source": "Approved cross-page consistency",
+          "state": "postcondition",
+          "timestamp_ns": 1797404506511399589,
+          "comparison": "passed",
+          "expression": "name"
+        },
+        {
+          "case_id": "contract_record_7d0c16abe2b682",
+          "assertion_id": "record_7d0c16abe2b682:10",
+          "type": "assert_number",
+          "expected": "488.78",
+          "actual": "488.78",
+          "source": "Approved cross-page consistency",
+          "state": "postcondition",
+          "timestamp_ns": 1797404506545338166,
+          "comparison": "passed",
+          "expression": "price"
+        }
+      ]
+    }
+  ],
+  "limitations": [
+    "Bounded breadth-first traversal; 18 paths left due to path/page budget, 6 with no eligible independent property.",
+    "Only 2 of 5 generated cases executed in this sample. No standalone route-visibility case is credited as verified business behavior.",
+    "A Playwright cancellation exception was emitted by a route callback during teardown; the planner returned and the two selected cases completed.",
+    "The name comparison is privacy-redacted by the runtime; exact numeric and route assertions remain visible.",
+    "No live AFCC, parallel, Android or Atlassian acceptance was added in this increment."
+  ],
+  "focused_regression": {
+    "passed": 70,
+    "skipped": 1,
+    "failed": 0,
+    "seconds": 56.65
+  }
+}
