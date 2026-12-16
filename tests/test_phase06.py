@@ -130,3 +130,23 @@ def test_mixed_dispatch_does_not_cross_barrier_after_uncertain_worker_shutdown(t
     assert len(attempts) == 2
     assert rows[0]["outcome"] == "inconclusive"
     assert all(row["outcome"] == "not_run" for row in rows[2:])
+
+
+def test_studio_preview_signs_mixed_isolation_policy(monkeypatch):
+    from backend import server, web_objectives
+
+    contract = mixed_batch()
+    raw = contract.model_dump(exclude_none=True)
+    review = [{"id": flow.id, "steps": [flow.title]} for flow in contract.flows]
+    monkeypatch.setattr(web_objectives, "discover_objective",
+                        lambda *a, **kw: {"contract": raw, "review": review})
+    monkeypatch.setattr(server, "_signed_in_reader", lambda *a, **kw: None)
+    monkeypatch.setattr(server, "_validate", lambda *a, **kw: None)
+    req = server.RunRequest(source="https://example.org", objective_text="Review an approved batch",
+                            environment="test", auth_mode="public", authorized=True,
+                            llm_provider="none", parallel_local=True)
+    preview = server.preview_objectives(req, authorization=None, x_qa_token=None)
+    updated = parse_contract(preview["contract"])
+    assert [flow.isolated for flow in updated.flows] == [True, True, False, True, True]
+    assert "Runs alone" in review[2]["steps"][-1]
+    assert preview["approval"] == server._approval(req.source, req.objective_text, preview["contract"])
