@@ -172,10 +172,21 @@ class BrowserContractAdapter:
         self.item_metadata = {}
         self.initial_items = None
         self.membership_trace = []
+        pending = {}
+
+        def remember(request):
+            # Bind evidence at request dispatch, not just at response arrival:
+            # a late entry-page response must not become destination evidence.
+            if (len(pending) < 500 and urlsplit(self.page.url).path == self.membership_path
+                    and request.resource_type in ("xhr", "fetch")
+                    and read_only_request(request, self.start_url)):
+                pending[id(request)] = request
 
         def collect(response):
-            if (urlsplit(self.page.url).path != self.membership_path
-                    or response.request.resource_type not in ("xhr", "fetch") or not response.ok
+            request = response.request
+            if (pending.pop(id(request), None) is not request
+                    or urlsplit(self.page.url).path != self.membership_path
+                    or request.resource_type not in ("xhr", "fetch") or not response.ok
                     or not read_only_request(response.request, self.start_url)
                     or not response.headers.get("content-type", "").startswith("application/json")):
                 return
@@ -201,6 +212,7 @@ class BrowserContractAdapter:
                             self.item_metadata.setdefault((key, kind), set()).add(str(obj["id"]))
             except Exception:
                 return  # Missing response evidence can never satisfy the assertion.
+        self.page.on("request", remember)
         self.page.on("response", collect)
 
     def observe_membership(self, locator, phase):

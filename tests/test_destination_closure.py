@@ -81,9 +81,11 @@ def test_membership_observer_only_collects_from_destination():
     response = SimpleNamespace(request=SimpleNamespace(resource_type="xhr", method="GET"),
                                ok=True, headers={"content-type": "application/json"}, url=URL + "/data",
                                json=lambda: [dict(id="1", brand=dict(id="a"))])
+    handlers["request"](response.request)
+    page.url = URL + "/category"
     handlers["response"](response)
     assert adapter.item_metadata == {}
-    page.url = URL + "/category"
+    handlers["request"](response.request)
     handlers["response"](response)
     assert adapter.item_metadata == {("1", "brand"): {"a"}}
     page.url = URL
