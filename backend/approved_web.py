@@ -124,6 +124,10 @@ def finish(record, runtime, flow, secrets):
             allowed = {s.value for s in flow.steps if s.action.startswith("assert_") and s.locator == step.locator}
             if runtime.contract.strict_web or step.action in ("assert_number", "assert_count"):
                 allowed.add(item["actual"])
+            if step.action == "assert_order":
+                allowed.update(("ascending", "descending", "unordered"))
+            if step.action == "assert_membership":
+                allowed.update(("mixed", "matching", "restored", "nonmatching", "different"))
             item["actual"] = redact(item["actual"], secrets) if item["actual"] in allowed else "[redacted]"
         item["expected"] = redact(item["expected"], secrets)
         if runtime.contract.strict_web:

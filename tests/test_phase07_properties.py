@@ -112,3 +112,26 @@ def test_candidate_readiness_waits_for_collection_not_shell(monkeypatch, arrives
     assert model["candidate_readiness"]["status"] == expected
     assert clock[0] == (6 if expected == "ready" else 8)
     assert bool(candidates["records"]) == (expected == "ready")
+
+
+@pytest.mark.parametrize("observations,ready", [([None, None, "unordered"], True), ([None] * 10, False)])
+def test_order_witness_before_select(monkeypatch, observations, ready):
+    import time
+
+    clock = [0.0]
+    monkeypatch.setattr(time, "monotonic", lambda: clock[0])
+    values = iter(observations)
+
+    def wait(ms):
+        clock[0] += ms / 1000
+
+    adapter = SimpleNamespace(
+        guard=lambda: None, observe_property=lambda _: next(values),
+        page=SimpleNamespace(wait_for_timeout=wait),
+    )
+    if ready:
+        BrowserContractAdapter.wait_for_order_witness(adapter, None, timeout_s=.45)
+        assert clock[0] == .3
+    else:
+        with pytest.raises(ConnectionError, match="Comparable collection unavailable"):
+            BrowserContractAdapter.wait_for_order_witness(adapter, None, timeout_s=.45)
