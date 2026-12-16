@@ -300,6 +300,11 @@ def reviewed_catalog_scope(roots, url):
             signature = flow_signature(flow)
             if row["outcome"] == "passed" and classify(row, flow) == "passed":
                 verified.add(signature)
+            elif (row["outcome"] == "not_run" and not row.get("checks")
+                  and not row.get("contract_evidence")):
+                # No attempt, no verdict: a later independently verified
+                # receipt can close this gap. Never ignore observed failures.
+                continue
             else:
                 unresolved.add(signature)
     # Preserve the existing finite-option closure algorithm. All supplied

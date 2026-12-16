@@ -93,5 +93,12 @@ def test_catalog_closure_retains_verified_cases_from_partial_runs(tmp_path):
     assert flow_signature(renamed.flows[0]) == signature
     conflict = run("conflict", renamed, ["failed"])
     assert reviewed_catalog_scope([partial, conflict], url) == set()
+    # A later verified attempt closes an earlier unexecuted case. A previous
+    # actual failure remains contradictory evidence, even after a pass.
+    follow = contract(("b_next", "beta"), ("c_next", "gamma"))
+    completed = run("completed", follow, ["passed", "passed"])
+    expected = {signature, flow_signature(planned.flows[2])}
+    assert reviewed_catalog_scope([partial, completed], url) == expected
+    assert reviewed_catalog_scope([completed, partial], url) == expected
     with pytest.raises(ValueError, match="manifest"):
         reviewed_catalog_scope([partial], "https://different.test/")
