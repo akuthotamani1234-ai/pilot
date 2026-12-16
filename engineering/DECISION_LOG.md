@@ -19,3 +19,7 @@ Keep historical results visible. Require matching case and source versions and c
 Keep control state, collection behavior and imported requirement coverage separate. A matching dropdown value never verifies price ordering. An inclusive or parent checkbox does not establish sibling independence. Sample leaf siblings and require review. Use a constrained price direction check only for reviewed native controls in advanced read-only flows. Keep generic protected-action checks, explicit exploration permission, non-GET write blocking and browser isolation. Dependent controls without reproducible paths remain untested.
 
 Do not auto-authorize execution from requirement preview. Preserve the original reviewer and version boundary. Treat mobile inspection as independent evidence only.
+
+## 2026-12-16 · component identity and coverage
+
+Bind an observed tag or an unambiguous neighboring item link in the approved typed locator. Resolve afresh per action or assertion, refuse residual ambiguity and include bindings in coverage identity. Anonymous basket writes require exact loopback opt-in and a one-use form allowance. Updates require the current owned line inventory, intended field and exact request body. Never replay an uncertain submission. Exclude stale contract variants from coverage. Recheck imported requirement analysis and prerequisite versions before dispatch and resume. Android creation is an explicit offline emulator operation with no automatic write retries.

@@ -29,3 +29,7 @@ Local probes are limited to five attempts by default, four recursive levels by d
 
 ## 2026-12-16 · independent validation
 Phase 07 remains blocked on live Atlassian connections. Toolshop Studio verified three UI control relationships at 1ceb2f3. Independent linked-list additions at a873e2f have focused regression evidence only. Android inspection is exploratory and confers no later phase acceptance. See ACCEPTANCE_EVIDENCE.md for the import checklist and open gates.
+
+## 2026-12-16 · 6f6a883 independent work
+
+01–06 retain bounded acceptance. Additional Oscar closure and Toolshop facet evidence is recorded separately. 07 remains BLOCKED for live Jira and Confluence imports and revision validation. Queued and resumed execution now rechecks imported versions. 08–09 have one offline Android create/persistence probe after onboarding. They remain unaccepted. 10–12 remain unaccepted. No release determination.

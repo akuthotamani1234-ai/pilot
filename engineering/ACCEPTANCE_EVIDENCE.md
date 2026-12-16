@@ -118,3 +118,37 @@ Focused commands in pilot-engine, management venv. 403 passed in 155.80 s, then 
 ```
 
 [Local archive of 53 artifacts](../runs/phase07/live-evidence.zip) SHA-256 b703c5fcf6846d33793219e6f29ee8fa38b422b63728f3b16fbdc9d7e62ffc2c. Ignored by Git. Prior unsuccessful runs retained alongside final receipts. No live Jira, Confluence or release acceptance.
+
+## 2026-12-16 · independent increments on a0505c2
+
+Source commits 4fbdb9d55fb65768abdd5d50119b3d7d2029bcd1, ffd683e177326b1e7115c2dbdd8efd94897177ea and 6f6a8835d9fbd51c0d6d05dc9a0ab7f4d5d7efb2. Local artifacts below are relative to runs/continuation. verified-evidence.zip holds selected case manifests, checks, screenshots, closure metrics, native evidence and test logs. No raw browser profiles, databases, server logs, APKs or credentials in the archive.
+
+### Private Django Oscar 4.0 sandbox
+
+The original Studio UI run 127.0.0.1_8822_20261216_094046 used a generated contract (ui-1797394243226336000/preview.json). Its two adds and £27.98 line check are bounded prior evidence. A developer supplied the generator, disposable store, operator opt-in, URL and approval. No manually authored contract or product selection. The generator uses a predefined English form and price pattern. It does not infer arbitrary cart rules.
+
+At 115130 the first extended Studio run was inconclusive after 12 cart checks. The JS submit handler dispatched XHR instead of navigation. After narrowly allowing the validated AJAX submission, 115235 passed (27 cart and four detail assertions). Further row-scope tightening initially rejected a fragment-only action as a competing identity. The resolver now ignores same-document references.
+
+Final Studio run 127.0.0.1_8822_20261216_120152, ui-1797402705357031000/{preview.json,review.png,studio.png}. With the local sandbox running, set QPILOT_LOCAL_CART_ORIGIN=http://127.0.0.1:8822 on the Studio process. Use http://127.0.0.1:8822/en-gb/catalogue/ in Rules only, anonymous session, autonomous properties, prior run 127.0.0.1_8822_20261216_094046. Review and approve. In this snapshot 1/2 current proposals had matching evidence. The obsolete cart flow got no credit. Only local_cart ran, 37 steps, 27/27 assertions in 2.869 s. Reconciliation against the two current contracts from 115235 gave 2/2. This denominator excludes undiscovered functionality.
+
+| Operation | Independent expected value | Observed |
+|---|---|---|
+| Two distinct titles captured from listing | Library Resources & Technical Services and Php And Mysql Web Development, one each | Both matched by item path and captured title, quantities 1 and 1 |
+| Initial basket | £13.99 + £6.99 | £20.98 |
+| Update first line | £13.99 × 2 = £27.98, combined £34.97 | Quantity 2, £27.98 and £34.97 |
+| Set first quantity to zero | First absent, second unchanged, £6.99 | One line, second title matched, quantity 1, £6.99 |
+| Set second quantity to zero | Second absent, zero quantity controls and empty message | All matched |
+
+Component trace showed two tag lookups and eleven item lookups with 2 visible candidates and 1 match each. These are lookups, not separate features. Independent read-only catalog regression rejected 20 identical buttons, resolved two distinct discovered records to unique forms, and rejected an unknown path. No checkout, order, account or payment actions. The quantities use form submission, not the Remove link. No discount, shipping or tax oracle.
+
+### Public Toolshop and coverage
+
+Public read-only Studio runs practicesoftwaretesting.com_20261216_093219 (6 cases, 37 checks) and _093638 (2 additional isolated cases, 12 checks). Price order both ways, known exact item search, reversible pagination, product name and price, and facet controls. Category membership 4/9 → 7/7 → 4/9, brand 5/9 → 9/9 → 5/9. Two assertion windows overlapped 0.598 s. The list metadata establishes consistency with displayed results only. The backend classification itself remains unverified.
+
+deep-closure.json recorded three resolved detail destinations out of three attempts within four pages. These are sibling destinations. Multi-hop depth was not demonstrated. Product identifiers rotated. Only one of seven current proposals matched prior evidence. Of six remaining, two newly resolved cases ran via the runtime in details-1797402478128438000. Pliers $12.01 and Bolt Cutters $48.41 matched catalog names, destination paths and prices (8 checks, 4.895 and 4.817 s). Four remain outside this follow-up execution (first item, search, pagination and sort-control retention). Playwright logged route cancellation callbacks on shutdown. No assertion credit comes from those callbacks.
+
+### Android and regressions
+
+Tasks.org 15.14.2 on read-only emulator-5582, Android API 36.1, airplane mode on, Wi-Fi off. APK SHA-256 639218b9a1f787be037b71df3954fe1475bc982088a8ea865e067fe02cd16a37. Operator selected offline onboarding. Unlike native-result.json (editor opened manually), native2-result.json records autonomous discovery of Create new task from the list, generated title, Save, exact text, app termination/relaunch and exact text again. Probe 787e76c9b76d matched, 2 checks, 15.153 s. Direct Appium adapter, no Studio Android acceptance. Archive hashes hierarchy fingerprints. All reported functional probes ran deterministically with zero model calls, tokens or model fees. Development and infrastructure cost unmetered.
+
+Focused regressions at ffd683e used ../management/.venv/bin/python -m pytest -q --tb=short tests/test_phase0{3,4,5,6}.py tests/test_phase07_properties.py tests/test_web_objectives.py tests/test_advanced_web.py tests/test_approved_web.py tests/test_strict_web.py tests/test_android_dynamic.py tests/test_requirements_execution.py tests/test_qa_contracts.py tests/test_scoped_execution.py (133 passed). Final targeted check with QPILOT_PRIVATE_CATALOG set to the local URL and the origin opt-in used tests/test_scoped_execution.py tests/test_phase05.py tests/test_phase06.py tests/test_android_dynamic.py tests/test_approved_web.py tests/test_phase07_properties.py (42 passed, overlapping). node --check frontend/chat.js passed. Local helpers ui_closure.py and native2.py require the approved disposable environments. Emulator and local test services stopped.

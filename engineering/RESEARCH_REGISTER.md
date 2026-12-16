@@ -42,3 +42,9 @@ At e18d85a6f45d7287983989ac0573622bc669076a compare backend/atlassian/bridge.py 
 
 ## 2026-12-16 · control checks
 Inspected Playwright [dom.ts _setChecked](https://github.com/microsoft/playwright/blob/main/packages/playwright-core/src/server/dom.ts#L807-L826) and [page-check.spec.ts CH-001 to CH-004](https://github.com/microsoft/playwright/blob/main/tests/page/page-check.spec.ts#L18-L38) on upstream main (moving references, Apache-2.0, no copied code). An already satisfied checkbox can return before dispatch. Its own post-click readback cannot certify a peer or a collection. Qpilot requires initial state, separate peer checks and restoration. See Toolshop receipts in Phase 07. No inference from a successful native action to business correctness.
+
+## 2026-12-16 · request and form behavior
+
+[RFC 10008](https://datatracker.ietf.org/doc/html/rfc10008) defines QUERY as safe. The guarded public catalog originally showed zero products versus nine without the method restriction. Limit QUERY to scoped HTTPS fetch/XHR while retaining navigation and origin controls. No Toolshop code reused.
+
+Inspected Django Oscar 6f04e3c7df17d7b84dc1655d6b8748b6ea990674 [basket submission](https://github.com/django-oscar/django-oscar/blob/6f04e3c7df17d7b84dc1655d6b8748b6ea990674/src/oscar/static_src/oscar/js/oscar/ui.js#L137-L154) and [quantity and empty state](https://github.com/django-oscar/django-oscar/blob/6f04e3c7df17d7b84dc1655d6b8748b6ea990674/src/oscar/templates/oscar/basket/partials/basket_content.html). The handler replaces line markup after an asynchronous form POST. Re-resolve controls and test independent values after each change. BSD sandbox used locally, no upstream implementation copied.
