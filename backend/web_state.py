@@ -27,6 +27,13 @@ def ready(page, url, selector=None):
     if blocked or origin(page.url) != origin(url) or (response and response.status in (401, 403, 429)):
         raise AccessRestricted("Navigation restricted by policy or application")
     if not response or not response.ok:
+        if response:
+            # A commit precedes subresource dispatch. Let the guarded parser settle
+            # before draining routes on a failed document.
+            try:
+                page.wait_for_load_state("domcontentloaded", timeout=3000)
+            except BrowserTimeout:
+                pass
         raise ConnectionError("Document unavailable")
     page.locator(selector or "body").first.wait_for(state="visible", timeout=35000)
     if origin(page.url) != origin(url):
@@ -254,7 +261,7 @@ def property_ledger(results):
         evidence = result.get("contract_evidence", [])
         passed = result["outcome"] == "passed" and consistent_pass(result)
         status = {"passed": "Fully verified" if passed else "Inconclusive", "failed": "Failed",
-                  "blocked": "Blocked", "not_run": "Not tested"}.get(result["outcome"], "Inconclusive")
+                  "blocked": "Blocked", "not_run": "Not tested", "stopped": "Stopped"}.get(result["outcome"], "Inconclusive")
         if cid in group["cases"] or cid not in group["planned"] or scope["members"] != group["planned"]:
             status = "Inconclusive"
         group["cases"][cid] = dict(status=status, reason=result.get("failure_kind") or
@@ -267,7 +274,7 @@ def property_ledger(results):
             states.add("Not tested")
         group["status"] = ("Failed" if "Failed" in states else
             "Partially verified" if len(states) > 1 and "Fully verified" in states else
-            next(status for status in ("Inconclusive", "Blocked", "Not tested", "Fully verified") if status in states))
+            next(status for status in ("Inconclusive", "Blocked", "Stopped", "Not tested", "Fully verified") if status in states))
     return groups
 
 

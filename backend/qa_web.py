@@ -880,7 +880,7 @@ def run_contracts(run_dir, url, contract_value, headless=True, completed=None, s
                             if model:
                                 model.finish(flows[case["contract_id"]], record)
                                 _write_contract_text(run_dir, "model-" + case["id"] + ".json", json.dumps(model.data, indent=2))
-                            if contract.strict_web and record["outcome"] != "stopped" and ("assertions_started_ns" not in record or (
+                            if contract.strict_web and ("assertions_started_ns" not in record or (record["outcome"] != "stopped" and
                                     not marker.exists() and (Path(run_dir) / "STOP").exists())):
                                 record["outcome"] = "not_run"
                 record["duration_s"] = round(time.monotonic() - started, 3)

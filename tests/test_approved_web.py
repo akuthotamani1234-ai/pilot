@@ -82,7 +82,7 @@ def test_stop_and_resume(tmp_path):
         url = site.url + "/hybrid"
         stop = tmp_path / "STOP"
         rows = run_contracts(tmp_path, url, contract, on_first_page=stop.touch)["results"]
-        assert [r["outcome"] for r in rows] == ["inconclusive", "not_run"]
+        assert [r["outcome"] for r in rows] == ["stopped", "not_run"]
         stop.unlink()
         completed = {r["nodeid"] for r in ingest_results({"run_dir": tmp_path})}
         resumed = run_contracts(tmp_path, url, contract, completed=completed)["results"]

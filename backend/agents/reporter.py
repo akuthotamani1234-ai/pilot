@@ -1176,7 +1176,7 @@ def reporter_agent(state: QAState) -> QAState:
 <h4>Test cases (designed: one test case can run several single tests)</h4>
 <p>{tcm['planned']} planned · {tcm['executed']} executed · <b>{tcm['passed']} passed</b> · <b>{tcm['failed']} failed</b>
   · {tcm['flaky']} flaky · {tcm['inconclusive']} inconclusive · {tcm['skipped']} skipped · {tcm['blocked']} blocked
-  (protected) · {tcm['not_run'] + tcm['pending']} not run</p>
+  (protected) · {tcm.get('stopped', 0)} stopped · {tcm['not_run'] + tcm['pending']} not run</p>
 <h4>Single tests (what pytest ran) and the assertions they executed</h4>
 {_table(["Group", "Ran", "Passed", "Failed", "Skipped", "Inconclusive", "Assertions"], group_rows, "No tests ran.")}
 <h4>End-to-end workflows</h4>
@@ -1246,7 +1246,7 @@ def reporter_agent(state: QAState) -> QAState:
   <li>Redirects outside the approved website (not tested): <b>{R['redirected_out']}</b> · requests blocked by the safety
     rules: <b>{R['blocked_requests']}</b> · links to other websites: <b>{R['external_links']}</b></li>
   <li>Test cases: {X['automated']} automated · {X['passed']} passed · {X['failed']} failed · {X['flaky']} flaky ·
-    {X['skipped']} skipped · {X['blocked']} blocked · {X['inconclusive']} inconclusive · {X['not_run']} not run</li>
+    {X['skipped']} skipped · {X['blocked']} blocked · {X['inconclusive']} inconclusive · {X.get('stopped', 0)} stopped · {X['not_run']} not run</li>
 </ul>{f'<h4>User journeys</h4><ul>{journey_rows}</ul>' if journey_rows else ''}
 {f'<h4>Blocked - protected actions that need approval</h4><ul>{blocked_rows}</ul>' if blocked_rows else ''}
 <p class="muted">An empty list of pages to visit does not mean the whole website was tested: pages that need other

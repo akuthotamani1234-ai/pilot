@@ -722,7 +722,7 @@ def execution_agent(state: QAState) -> QAState:
         for case in cases:
             result = next((r for r in results if r.get("contract_id") == case.get("contract_id")), None)
             if result:
-                case["execution_status"] = {"passed": "Passed", "failed": "Failed", "blocked": "Blocked", "not_run": "Not run"}.get(
+                case["execution_status"] = {"passed": "Passed", "failed": "Failed", "blocked": "Blocked", "not_run": "Not run", "stopped": "Stopped"}.get(
                     result.get("outcome"), "Inconclusive")
                 case["actual_result"] = result.get("error") or result.get("outcome", "unknown")
         run_dir = Path(state["run_dir"])

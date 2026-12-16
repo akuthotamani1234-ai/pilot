@@ -25,7 +25,7 @@ GROUPS = {"links": "URL and link checks",
           "functional": "Functional tests (features, journeys, learned behaviour)"}
 SMALL_CASES = {"site_links": "links", "site_pages_open": "page_checks", "site_no_js_errors": "page_checks",
                "site_images": "page_checks", "site_input_values": "input_checks"}
-CASE_STATUSES = ("Passed", "Failed", "Flaky", "Inconclusive", "Skipped", "Blocked", "Not run", "Pending")
+CASE_STATUSES = ("Passed", "Failed", "Flaky", "Inconclusive", "Skipped", "Blocked", "Not run", "Stopped", "Pending")
 EXECUTED = ("Passed", "Failed", "Flaky", "Inconclusive")  # its checks ran (skipped / blocked / not run: they did not)
 FINDING_KIND = {  # failures.json category -> what kind of finding it is
     "product_defect": "application_defects", "assertion_failure": "to_review", "test_defect": "test_problems",
@@ -57,7 +57,7 @@ def case_group(c: dict) -> str:
 def _outcomes(rs: list[dict]) -> dict:
     o = Counter(r.get("outcome") for r in rs)
     return {"total": len(rs), "passed": o["passed"], "failed": o["failed"] + o["error"], "skipped": o["skipped"],
-            "inconclusive": o["inconclusive"], "flaky": sum(1 for r in rs if r.get("flaky")),
+            "inconclusive": o["inconclusive"], "stopped": o["stopped"], "flaky": sum(1 for r in rs if r.get("flaky")),
             "assertions": sum(int(r.get("checks") or 0) for r in rs)}
 
 
