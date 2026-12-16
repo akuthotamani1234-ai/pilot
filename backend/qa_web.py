@@ -6,7 +6,7 @@ import time
 from pathlib import Path
 from urllib.parse import urldefrag, urlsplit
 
-from .qa_contracts import contract_cases, origin, parse_contract
+from .qa_contracts import contract_cases, membership_control, navigation_assertion, origin, parse_contract
 from .qa_oracles import resolve_private_inputs
 from .qa_runtime import ContractRuntime
 from .safety import Scope, guard_context, redact, read_only_request
@@ -132,6 +132,27 @@ class BrowserContractAdapter:
         if action == "tap" and element.evaluate("e => !!e.form || !!e.closest('form')"):
             raise ValueError("Generated form submissions are unavailable")
 
+    def validate_isolated_navigation(self, element, expected_path):
+        """Recheck the live link before a concurrent worker may follow it."""
+        from .qa_contracts import public_route_path
+        from .web_objectives import safe_detail
+        if not public_route_path(expected_path):
+            raise ValueError("Concurrent navigation needs an exact approved destination")
+        address = element.evaluate("""e=>{
+          const a=e.closest('a[href]');
+          if(!a || a.closest('form,[contenteditable],[role=dialog]') ||
+             a.hasAttribute('download') || a.hasAttribute('onclick') || a.onclick ||
+             e.hasAttribute('onclick') || e.onclick ||
+             (a.target && a.target!=='_self')) return null;
+          return a.href;
+        }""")
+        if not address:
+            raise ValueError("Concurrent navigation requires an ordinary public link")
+        target = urlsplit(address)
+        if (target.path != expected_path or target.query or target.fragment
+                or not safe_detail(self.start_url, address)):
+            raise ValueError("Concurrent navigation no longer matches the approved public link")
+
     def observe_state(self, assertion):
         try:
             self.guard()
@@ -142,13 +163,19 @@ class BrowserContractAdapter:
     def track_membership(self, flow):
         """Join visible links to read-only list responses. Retain no response bodies."""
         import re
-        self.filter_locator = flow.steps[0].locator
+        self.filter_locator = membership_control(flow.steps)
+        if self.filter_locator is None:
+            raise ValueError("Membership filter is not independently specified")
+        from .qa_contracts import property_start
+        start = property_start(flow.steps)
+        self.membership_path = flow.steps[start - 1].value if start else urlsplit(self.start_url).path or "/"
         self.item_metadata = {}
         self.initial_items = None
         self.membership_trace = []
 
         def collect(response):
-            if (response.request.resource_type not in ("xhr", "fetch") or not response.ok
+            if (urlsplit(self.page.url).path != self.membership_path
+                    or response.request.resource_type not in ("xhr", "fetch") or not response.ok
                     or not read_only_request(response.request, self.start_url)
                     or not response.headers.get("content-type", "").startswith("application/json")):
                 return
@@ -177,6 +204,8 @@ class BrowserContractAdapter:
         self.page.on("response", collect)
 
     def observe_membership(self, locator, phase):
+        if urlsplit(self.page.url).path != self.membership_path:
+            return None
         field = self.find(self.filter_locator, optional=True)
         if field is None:
             return None
@@ -476,11 +505,16 @@ def _write_contract_text(run_dir, name: str, text: str) -> bool:
 
 
 def parallel_eligible(contract):
-    """Validated advanced flows already prohibit credentials, setup and backend checks."""
+    """Only isolated, read-only control cases and path-asserted navigation are eligible.
+
+    At execution the live anchor is revalidated. Form submits and basket operations
+    remain serial, even when a user marks their browser context isolated.
+    """
+    local = {"select", "check", "uncheck", "fill", "clear", "capture_text", "capture_title", "capture_number"}
     return (contract.advanced_web and len(contract.flows) > 1 and
-            all(step.action.startswith("assert_") or step.action in {
-                "select", "check", "uncheck", "fill", "clear", "capture_text", "capture_number"
-            } for flow in contract.flows for step in flow.steps))
+            all(step.action.startswith("assert_") or step.action in local or
+                (step.action == "tap" and navigation_assertion(flow.steps, index))
+                for flow in contract.flows for index, step in enumerate(flow.steps)))
 
 
 def run_contracts(run_dir, url, contract_value, headless=True, completed=None, slow_mo_ms=0, on_first_page=None, *, workers=1, selected=None):

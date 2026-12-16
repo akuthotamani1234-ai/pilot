@@ -280,11 +280,11 @@ def reviewed_catalog_scope(roots, url):
     cases. It must not prevent the remaining cases from being reviewed again,
     and it must not erase a conflicting outcome from another supplied run.
     """
-    from .qa_contracts import parse_contract
+    from .qa_contracts import parse_contract, property_start
     if not 1 <= len(roots) <= 8:
         raise ValueError("Choose one to eight completed runs")
     verified, unresolved = set(), set()
-    option_batches = False
+    pure_root_option_batch = True
     for root in roots:
         root = Path(root)
         contract = parse_contract(read_json(root / "qa_contracts.json", {}))
@@ -295,7 +295,10 @@ def reviewed_catalog_scope(roots, url):
         rows = reconcile(cases, read_json(root / "results.json", []))
         if len(rows) != len(contract.flows):
             raise ValueError("Incomplete prior run")
-        option_batches |= any(flow.basis == "Approved option retention" for flow in contract.flows)
+        pure_root_option_batch &= all(
+            flow.basis == "Approved option retention" and property_start(flow.steps) == 0
+            and row["outcome"] == "passed" and classify(row, flow) == "passed"
+            for flow, row in zip(contract.flows, rows))
         for flow, row in zip(contract.flows, rows):
             signature = flow_signature(flow)
             if row["outcome"] == "passed" and classify(row, flow) == "passed":
@@ -309,6 +312,6 @@ def reviewed_catalog_scope(roots, url):
                 unresolved.add(signature)
     # Preserve the existing finite-option closure algorithm. All supplied
     # manifests are validated even when this specialized path is selected.
-    if option_batches:
+    if pure_root_option_batch:
         return None
     return verified - unresolved

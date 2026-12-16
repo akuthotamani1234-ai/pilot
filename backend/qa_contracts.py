@@ -260,6 +260,57 @@ class Step(Model):
         return self
 
 
+def public_route_path(path):
+    """Conservative paths eligible for autonomous/parallel public navigation."""
+    return bool(re.fullmatch(r"/[A-Za-z0-9_./-]{0,240}", path or "")
+                and not path.startswith("//") and ".." not in path and not protected(path)
+                and not re.search(r"auth|session|token|secret|password|download|upload|export|"
+                                  r"unsubscribe|logout|remove|delete|update|create|checkout|billing|"
+                                  r"payment|register|consent", path, re.I))
+
+
+def navigation_assertion(steps, index):
+    """A navigation tap must have an immediately following exact public path."""
+    step = steps[index]
+    if (step.action != "tap" or step.purpose != "navigation" or index + 1 >= len(steps)):
+        return None
+    after = steps[index + 1]
+    path = after.value or ""
+    if after.action == "assert_url" and public_route_path(path):
+        return path
+    return None
+
+
+def property_start(steps):
+    """Find the property after a series of observed three-step route transitions."""
+    index = 0
+    while index + 2 < len(steps):
+        before = steps[index]
+        if (before.action not in ("assert_visible", "assert_text", "assert_title")
+                or not navigation_assertion(steps, index + 1)):
+            break
+        index += 3
+    return index
+
+
+def membership_control(steps):
+    """Require the complete filter/membership/restore oracle on one destination."""
+    start = property_start(steps)
+    local = steps[start:]
+    actions = ["assert_checked", "assert_membership", "check", "assert_checked",
+               "assert_membership", "uncheck", "assert_checked", "assert_membership"]
+    if [step.action for step in local] != actions:
+        return None
+    if [local[i].value for i in (0, 1, 3, 4, 6, 7)] != [
+            "false", "mixed", "true", "matching", "false", "restored"]:
+        return None
+    field, collection = local[0].locator, local[1].locator
+    if not field or not collection or any(local[i].locator != field for i in (2, 3, 5, 6)) or any(
+            local[i].locator != collection for i in (4, 7)):
+        return None
+    return field
+
+
 class Flow(Model):
     basis: Literal["Approved disposable basket", "Reviewed item membership", "Reviewed exact name search", "Reviewed page transition", "Reviewed line arithmetic", "Reviewed price sort direction", "Declared field constraints", "Native radio group exclusion",
                    "Approved filter and restoration property", "Approved option retention",
@@ -437,7 +488,7 @@ class Contract(Model):
                             raise ValueError("Only a scoped disposable basket can receive up to two units")
                         elif step.action == "assert_membership" and (
                                 flow.basis != "Reviewed item membership" or step.value not in ("mixed", "matching", "restored")
-                                or steps[0].action != "assert_checked"):
+                                or membership_control(steps) is None):
                             raise ValueError("Membership requires a reviewed filter control")
                         elif step.action == "assert_order" and step.value not in ("ascending", "descending"):
                             raise ValueError("Specify ascending or descending order")

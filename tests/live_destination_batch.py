@@ -1,0 +1,93 @@
+"""Opt-in real application acceptance for read-only multi-page batch scheduling.
+
+Run on a machine with working Chromium. No synthetic server or expected product
+values are built into this drill. It samples the actual public catalog, executes
+the same discovered cross-page consistency contracts in fresh contexts, and
+compares the one- and two-worker receipts. It never declares release readiness.
+"""
+import argparse
+import json
+import subprocess
+import time
+from pathlib import Path
+
+from backend.approved_web import classify, freeze, reconcile, reviewed_catalog_scope
+from backend.qa_contracts import contract_cases, parse_contract
+from backend.qa_web import parallel_eligible, run_contracts
+from backend.web_objectives import autonomous_plan
+
+
+def write(path, value):
+    path.write_text(json.dumps(value, indent=2) + "\n", encoding="utf-8")
+
+
+def run_batch(root, url, contract, workers):
+    root.mkdir()
+    cases = contract_cases(contract)
+    for case in cases:
+        case["tests"] = ["test_" + case["id"]]
+    freeze(contract, url, root, cases)
+    write(root / "test_cases.json", cases)
+    started = time.monotonic()
+    result = run_contracts(root, url, contract, workers=workers)
+    elapsed = time.monotonic() - started
+    rows = reconcile(cases, result["results"])
+    write(root / "results.json", rows)
+    return dict(seconds=round(elapsed, 3), cases=[
+        dict(id=row["contract_id"], outcome=row["outcome"], evidence_status=classify(row, flow),
+             checks=row.get("checks", 0),
+             assertions=[{k: item.get(k) for k in ("assertion_id", "type", "expected", "actual", "comparison")}
+                         for item in row.get("contract_evidence", [])])
+        for flow, row in zip(contract.flows, rows)], intervals=[
+        [row["assertions_started_ns"], row["assertions_finished_ns"]]
+        for row in rows if "assertions_started_ns" in row and "assertions_finished_ns" in row])
+
+
+def overlapping(intervals):
+    return any(max(a[0], b[0]) < min(a[1], b[1]) for i, a in enumerate(intervals) for b in intervals[i+1:])
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--url", required=True, help="Authorized public catalog URL")
+    parser.add_argument("--authorized-read-only", action="store_true")
+    parser.add_argument("--output", type=Path, required=True, help="New local evidence directory")
+    parser.add_argument("--pages", type=int, default=12)
+    parser.add_argument("--cases", type=int, default=3)
+    args = parser.parse_args()
+    if not args.authorized_read_only or not 2 <= args.cases <= 8 or not 2 <= args.pages <= 30:
+        parser.error("Confirm authorized read-only testing; choose 2–8 cases and 2–30 pages")
+    args.output.mkdir(parents=True, exist_ok=False)
+    provenance = {key: subprocess.check_output(["git", *command], text=True).strip()
+                  for key, command in (("commit", ["rev-parse", "HEAD"]), ("status", ["status", "--short"]))}
+    plan = autonomous_plan(args.url, exploration_budget=1, exploration_depth=4, page_budget=args.pages)
+    write(args.output / "plan.json", plan)
+    flows = sorted([f for f in (plan["contract"] or {}).get("flows", [])
+                    if f.get("basis") == "Approved cross-page consistency"],
+                   key=lambda f: -sum(s["action"] == "assert_url" for s in f["steps"]))[:args.cases]
+    for flow in flows:
+        flow["isolated"] = True
+    if len(flows) < 2:
+        write(args.output / "summary.json", dict(verdict="not measured", reason="Fewer than two eligible properties", **provenance))
+        return 2
+    contract = parse_contract(dict(advanced_web=True, test_environment=True, flows=flows,
+                                   approved_web_ids=[f["id"] for f in flows]))
+    if not parallel_eligible(contract):
+        write(args.output / "summary.json", dict(verdict="not measured", reason="Read-only batch not eligible", **provenance))
+        return 2
+    serial = run_batch(args.output / "serial", args.url, contract, 1)
+    parallel = run_batch(args.output / "parallel", args.url, contract, 2)
+    parity = serial["cases"] == parallel["cases"]
+    verified = len(reviewed_catalog_scope([args.output / "serial", args.output / "parallel"], args.url))
+    overlap = overlapping(parallel["intervals"])
+    accepted = parity and overlap and verified == len(flows)
+    summary = dict(verdict="pass" if accepted else "not accepted", **provenance, parity=parity,
+                   overlapping_execution=overlap, verified=verified, planned=len(flows),
+                   serial=serial, parallel=parallel, scope="Selected observed catalog properties, not site-wide acceptance")
+    write(args.output / "summary.json", summary)
+    print(json.dumps({k: v for k, v in summary.items() if k not in ("serial", "parallel")}, indent=2))
+    return 0 if accepted else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

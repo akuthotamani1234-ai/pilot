@@ -17,6 +17,7 @@ from .qa_contracts import (
     origin,
     parse_contract,
     protected,
+    property_start,
 )
 from .qa_oracles import check_http, check_sqlite
 from .safety import redact
@@ -30,6 +31,17 @@ def _text_selector(text: str) -> str:
     if not core or "\\E" in core:
         return "new UiSelector().text(" + json.dumps(text) + ")"
     return "new UiSelector().textMatches(" + json.dumps("^\\s*\\Q" + core + "\\E\\s*$") + ")"
+
+
+def assertion_phase(steps, index, *, destination_aware=False):
+    """Index is one-based. Local prerequisites stay prerequisites after navigation."""
+    start = property_start(steps) if destination_aware else 0
+    if index <= start:
+        start = 0
+    if (any(not s.action.startswith("assert_") for s in steps[index:])
+            and all(s.action.startswith("assert_") for s in steps[start:index])):
+        return "precondition"
+    return "postcondition"
 
 class ControlMissing(AssertionError):
     """An expected control could not be found at all (hidden by the keyboard, scrolled away, or really gone). Kept
@@ -184,9 +196,7 @@ class ContractRuntime:
                             "case_id": "contract_" + flow.id, "assertion_id": f"{flow.id}:{index}",
                             "type": step.action, "expected": step.value, "actual": None,
                             "source": flow.basis or ("Explicit user instruction" if self.contract.generated_web else "Approved requirement"),
-                            "state": "precondition" if any(not s.action.startswith("assert_")
-                                                           for s in flow.steps[index:]) and all(
-                                s.action.startswith("assert_") for s in flow.steps[:index]) else "postcondition",
+                            "state": assertion_phase(flow.steps, index, destination_aware=self.contract.advanced_web),
                             "timestamp_ns": time.time_ns(), "comparison": "unobserved",
                         }
                         if step.action == "assert_number":
@@ -277,6 +287,10 @@ class ContractRuntime:
                         if isinstance(self.adapter, AndroidContractAdapter):
                             self.adapter.tap(element, refind=lambda locator=step.locator: self._find(locator))
                         else:
+                            if self.contract.advanced_web and flow.isolated:
+                                from .qa_contracts import navigation_assertion
+                                self.adapter.validate_isolated_navigation(
+                                    element, navigation_assertion(flow.steps, index - 1))
                             self.adapter.tap(element)
                     elif step.action in ("check", "uncheck"):
                         element.set_checked(step.action == "check", timeout=5000)

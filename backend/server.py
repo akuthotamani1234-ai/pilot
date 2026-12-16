@@ -3652,7 +3652,7 @@ def preview_objectives(req: RunRequest, authorization: str | None = Header(defau
         from .qa_web import parallel_eligible
         from .qa_contracts import parse_contract
         if not parallel_eligible(parse_contract(plan["contract"])):
-            raise HTTPException(400, "Parallel execution needs multiple independent local control cases without navigation or submission.")
+            raise HTTPException(400, "Parallel execution needs multiple independent read-only cases. Only navigation followed by an exact path assertion is supported; submissions are excluded.")
         for flow in plan["contract"]["flows"]:
             flow["isolated"] = True
         for item in plan["review"]:

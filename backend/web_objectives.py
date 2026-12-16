@@ -345,6 +345,10 @@ def record_plan(page, model, url, text, action, name, source=None):
 
 
 AUTO = "Discover public functional properties"
+# Bound the inventory separately from the approved execution batch. A verified
+# case must not repeatedly consume a new batch slot on follow-up.
+MAX_AUTONOMOUS_PROPOSALS = 1000
+MAX_APPROVED_BATCH = 100
 
 # Only public labels and declarative constraints leave the browser. Never sample input values.
 CANDIDATES = r"""() => {
@@ -597,7 +601,8 @@ def autonomous_plan(url, *, exploration_budget=0, exploration_depth=4, page_budg
                 flows = relationship_flows(candidates, model.data, prior=prior)
             else:
                 flows = property_flows(candidates["fields"])
-                flows.extend(relationship_flows(candidates, model.data))
+                flows.extend(relationship_flows(candidates, model.data, expand_options=True)
+                             if verified_scope is not None else relationship_flows(candidates, model.data))
             initial_state = model.previous
             root_records = record_edges(page, url, candidates)
             root_links = public_navigation_edges(page, url, root_records) if exploration_budget and prior is None else []
@@ -618,10 +623,11 @@ def autonomous_plan(url, *, exploration_budget=0, exploration_depth=4, page_budg
                 explore_states(model, exploration_budget, exploration_depth, observe=discover_more)
             if exploration_budget and prior is None:
                 details = walk_public_graph(page, model, url, initial_state, root_records, root_links,
-                                            page_budget, exploration_depth, max(0, 100 - len(flows)))
+                                            page_budget, exploration_depth, max(0, MAX_AUTONOMOUS_PROPOSALS - len(flows)),
+                                            expand_options=verified_scope is not None)
             else:
                 details = walk_records(page, model, url, initial_state, root_records, page_budget, exploration_depth,
-                                       max(0, 100 - len(flows)))
+                                       max(0, MAX_AUTONOMOUS_PROPOSALS - len(flows)))
         finally:
             for active in browser.contexts:
                 for tab in active.pages:
@@ -640,12 +646,7 @@ def autonomous_plan(url, *, exploration_budget=0, exploration_depth=4, page_budg
                 flow["basis"] = "Approved cross-page consistency"
         flows.extend(detail["contract"]["flows"])
         review.extend(detail["review"])
-    if verified_scope is not None:
-        from .approved_web import catalog_gap
-        data["closure"] = catalog_gap(flows, verified_scope)
-        remaining = set(data["closure"]["missing"])
-        flows = [flow for flow in flows if flow["id"] in remaining]
-        review = [item for item in review if item["id"] in remaining]
+    flows, review = schedule_autonomous_cases(flows, review, data, verified_scope)
     data["unknown"] = list(dict.fromkeys(data["unknown"]))
     data["scenarios"] = [scenario_info(f) for f in flows]
     if not flows:
@@ -653,6 +654,26 @@ def autonomous_plan(url, *, exploration_budget=0, exploration_depth=4, page_budg
     contract = parse_contract(dict(test_environment=True, advanced_web=True, flows=flows,
                                    approved_web_ids=[f["id"] for f in flows]))
     return dict(model=data, contract=contract.model_dump(exclude_none=True), review=review)
+
+
+def schedule_autonomous_cases(flows, review, data, verified_scope=None):
+    """Separate the observed proposal inventory from an individually approved batch."""
+    from .approved_web import catalog_gap
+
+    coverage = catalog_gap(flows, verified_scope if verified_scope is not None else set())
+    remaining = set(coverage["missing"])
+    pending = [flow for flow in flows if flow["id"] in remaining]
+    selected = pending[:MAX_APPROVED_BATCH]
+    scheduled = {flow["id"] for flow in selected}
+    data["batch"] = dict(proposed=len(flows), previously_verified=coverage["verified"],
+                         scheduled=len(selected), deferred=len(pending)-len(selected),
+                         deferred_ids=[f["id"] for f in pending[MAX_APPROVED_BATCH:]])
+    if verified_scope is not None:
+        coverage.update(discovery_gaps=len(data.get("record_gaps", [])) + len(data.get("dependent_candidates", {})),
+                        complete_site_claim=False, scheduled=len(selected),
+                        deferred=len(pending)-len(selected))
+        data["closure"] = coverage
+    return selected, [item for item in review if item["id"] in scheduled]
 
 
 def ready_candidates(page, model, *, controls_s=4, collection_s=14):
@@ -735,7 +756,7 @@ def scenario_info(flow):
                 approval_required=True)
 
 
-def relationship_flows(candidates, model, *, prior=None):
+def relationship_flows(candidates, model, *, prior=None, expand_options=False):
     """Generate only from structural associations. Review precedes any execution."""
     flows = []
 
@@ -880,12 +901,27 @@ def relationship_flows(candidates, model, *, prior=None):
         if prior is not None:
             model["closure"] = measure_pairs(model["combinations"], covered)
             model["closure"]["baseline"] = prior
-        for index, row in enumerate(rows, 1):
-            steps = [step("assert_enabled", "#" + c["id"], "true") for c in choices]
-            for action in ("select", "assert_value"):
-                steps.extend(step(action, "#" + c["id"], value) for c, value in zip(choices, row))
-            emit("Approved option retention",
-                 f"Retain each selected option after changing the other controls ({index}/{len(rows)})", steps)
+        def emit_rows(rows, *, expanded=False):
+            for index, row in enumerate(rows, 1):
+                steps = [step("assert_enabled", "#" + c["id"], "true") for c in choices]
+                for action in ("select", "assert_value"):
+                    steps.extend(step(action, "#" + c["id"], value) for c, value in zip(choices, row))
+                label = "expanded " if expanded else ""
+                emit("Approved option retention",
+                     f"Retain each selected option after changing the other controls ({label}{index}/{len(rows)})", steps)
+        emit_rows(rows)
+        if expand_options and prior is None:
+            # Keep the first/last cases byte-for-byte stable across reviews.
+            # Add a second set of representatives for middle-value pairs, without
+            # counting merely planned rows as verified receipts.
+            expanded = [list(domain) for domain in domains]
+            for field, domain in zip(choices, expanded):
+                if field["middle"] not in domain:
+                    domain.append(field["middle"])
+            additional = list(covering_rows(expanded, rows))
+            emit_rows(additional, expanded=True)
+            model["combinations"].update(domains=expanded, rows=rows + additional,
+                partition="first, last and middle")
     return flows
 
 
@@ -1068,8 +1104,7 @@ def walk_records(page, model, url, initial_state, edges, pages, depth, capacity)
 
 def public_navigation_edges(page, entry, records):
     """Return explicit, unique, visible read-only links within the entry subtree."""
-    from .qa_contracts import origin
-    from urllib.parse import urlsplit
+    from .qa_contracts import origin, public_route_path
 
     base = urlsplit(entry)
     root = base.path.rstrip("/") or "/"
@@ -1086,8 +1121,6 @@ def public_navigation_edges(page, entry, records):
           text:(a.innerText+' '+(a.getAttribute('aria-label')||'')).slice(0,160)}));
     }""")
     edges = {}
-    restricted = re.compile(r"auth|session|token|secret|password|download|upload|export|unsubscribe|logout|"
-                            r"remove|delete|update|create|checkout|billing|payment|register|consent", re.I)
     for link in links:
         raw, address = link["href"], link["url"]
         if (not re.fullmatch(r"[a-zA-Z0-9_./:-]{1,240}", raw) or ".." in raw
@@ -1095,16 +1128,16 @@ def public_navigation_edges(page, entry, records):
             continue
         target = urlsplit(address)
         if (target.query or target.fragment or origin(address) != origin(entry)
-                or not re.fullmatch(r"/[a-zA-Z0-9_./-]{0,240}", target.path)
+                or not public_route_path(target.path)
                 or not (root == "/" or target.path == root or target.path.startswith(root + "/"))
-                or protected(link["text"]) or restricted.search(target.path)
+                or protected(link["text"])
                 or not safe_detail(entry, address)):
             continue
         edges.setdefault(address, dict(url=address, selector=f'a[href="{raw}"]', nav=link["nav"]))
     return sorted(edges.values(), key=lambda edge: not edge["nav"])
 
 
-def walk_public_graph(page, model, entry, initial_state, records, links, pages, depth, capacity):
+def walk_public_graph(page, model, entry, initial_state, records, links, pages, depth, capacity, *, expand_options=False):
     """Explore public navigation and priced record links with one shared BFS budget.
 
     Reaching a document is observation, not proof. Generate a destination property
@@ -1170,32 +1203,34 @@ def walk_public_graph(page, model, entry, initial_state, records, links, pages, 
                 routes_resolved += 1
             current = ready_candidates(page, model.data)
             model.sample("route candidates")
-            if kind == "link":
-                local_model = {}
-                local = property_flows(current["fields"]) + relationship_flows(current, local_model)
-                for note in local_model.get("unknown", []):
-                    model.data["unknown"].append(note)
-                eligible = 0
-                for flow in local:
-                    # Finite option closure and API membership currently assume entry-page controls.
-                    if flow["basis"] in ("Approved option retention", "Reviewed item membership"):
-                        gaps.append(dict(path=urlsplit(destination).path, reason="requires_path_aware_property",
-                                         status="Not tested"))
-                        continue
-                    if len(results) >= capacity or len(route) + len(flow["steps"]) > 40:
-                        gaps.append(dict(path=urlsplit(destination).path, reason="contract_step_budget", status="Not tested"))
-                        continue
-                    flow["id"] = "route_" + hashlib.sha256((destination + "|" + flow["id"]).encode()).hexdigest()[:14]
-                    flow["title"] = (urlsplit(destination).path + " — " + flow["title"])[:180]
-                    flow["steps"] = route + flow["steps"]
-                    # 3 route steps plus the independently specified child property.
-                    results.append(dict(contract=dict(flows=[flow]), review=[dict(id=flow["id"],
-                        steps=[flow["title"], "Expected from " + flow["basis"]] +
-                              [describe_step(step) for step in flow["steps"]])]))
-                    route_cases += 1
-                    eligible += 1
-                if not eligible:
-                    gaps.append(dict(path=urlsplit(destination).path, reason="no_eligible_independent_property", status="Not tested"))
+            local_model = {}
+            related = (relationship_flows(current, local_model, expand_options=True)
+                       if expand_options else relationship_flows(current, local_model))
+            local = property_flows(current["fields"]) + related
+            for note in local_model.get("unknown", []):
+                model.data["unknown"].append(note)
+            eligible = 0
+            for flow in local:
+                if len(results) >= capacity or len(route) + len(flow["steps"]) > 40:
+                    gaps.append(dict(path=urlsplit(destination).path, reason="contract_step_budget", status="Not tested"))
+                    continue
+                flow["id"] = "route_" + hashlib.sha256((destination + "|" + flow["id"]).encode()).hexdigest()[:14]
+                flow["title"] = (urlsplit(destination).path + " — " + flow["title"])[:180]
+                flow["steps"] = route + flow["steps"]
+                # One unsupported destination property must not invalidate all approved cases.
+                from .qa_contracts import Flow, membership_control
+                if flow["basis"] == "Reviewed item membership" and membership_control(
+                        Flow.model_validate(flow).steps) is None:
+                    gaps.append(dict(path=urlsplit(destination).path, reason="requires_reviewed_filter_path",
+                                     status="Not tested"))
+                    continue
+                results.append(dict(contract=dict(flows=[flow]), review=[dict(id=flow["id"],
+                    steps=[flow["title"], "Expected from " + flow["basis"]] +
+                          [describe_step(step) for step in flow["steps"]])]))
+                route_cases += 1
+                eligible += 1
+            if kind == "link" and not eligible:
+                gaps.append(dict(path=urlsplit(destination).path, reason="no_eligible_independent_property", status="Not tested"))
             more_records = record_edges(page, entry, current)
             more_links = public_navigation_edges(page, entry, more_records)
             queue.extend(candidates_for(more_records, more_links, model.previous, route,

@@ -1099,7 +1099,7 @@
         <label class="wide">Workflows, expected results, user roles (plain words, no passwords)
           <textarea id="advReq" rows="3" placeholder="e.g. A visitor can search a product, add it to the cart and see it in the cart."></textarea></label>
         <label class="tick"><input type="checkbox" id="autoProperties">Discover functional checks from the public URL</label>
-        <label class="tick"><input type="checkbox" id="parallelLocal">I confirm independent data and permission for two concurrent local control cases (turn off Watch for parallel execution)</label>
+        <label class="tick"><input type="checkbox" id="parallelLocal">I confirm independent data and permission for two concurrent read-only cases (turn off Watch for parallel execution)</label>
         <label class="wide">Prior run IDs for coverage follow-up (optional, comma-separated)<input id="closureRun" type="text" autocomplete="off"></label>
         <label class="tick"><input type="checkbox" id="exploreLocal">Allow local UI interactions within the selected action and depth budgets during discovery (panels, menus, pagination, selections and checkboxes outside forms)</label>
         <label class="wide">Functional objectives · one scenario per line
@@ -1485,6 +1485,9 @@
           const gap = plan.model?.closure;
           if (gap) review.append((gap.unit === "contracts" ? "\nPreviously verified contracts " : "\nPrior verified pairs ") + gap.verified + "/" + gap.total + " · remaining " + gap.remaining);
           if (gap?.outside_current_scope) review.append("\nEarlier contracts outside this scope " + gap.outside_current_scope + " (no credit)");
+          if (gap?.discovery_gaps) review.append("\nUnresolved discovery entries: " + gap.discovery_gaps + " (not verified)");
+          const batch = plan.model?.batch;
+          if (batch?.deferred) review.append("\nCurrent batch: " + batch.scheduled + " cases; " + batch.deferred + " deferred for a coverage follow-up.");
           if (!plan.contract) {
             if (gap && gap.total && !gap.remaining) { note.textContent = gap.unit === "contracts" ? "All current proposals have earlier evidence." : "All sampled pairs are covered."; return false; }
             note.textContent = "No independently justified checks found. Supply a requirement to continue.";
