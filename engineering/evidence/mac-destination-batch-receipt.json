@@ -1,0 +1,18 @@
+{
+  "provenance": "User-supplied Mac terminal output, transcribed from the supplied log; raw run artifacts were not independently re-executed here.",
+  "receipt": {
+    "verdict": "pass",
+    "commit": "bb6814afe3e576ae1b89b1bac5afc3f8a5413cba",
+    "status": "",
+    "parity": true,
+    "overlapping_execution": true,
+    "verified": 3,
+    "planned": 3,
+    "scope": "Selected observed catalog properties, not site-wide acceptance"
+  },
+  "diagnostics": {
+    "cancelled_error_text_occurrences": 34,
+    "component": "Playwright route callback shutdown",
+    "interpretation": "Repeated callback cancellation logs occurred despite a passing scoped verdict; not 34 independently established failed cases."
+  }
+}
