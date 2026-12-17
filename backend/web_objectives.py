@@ -883,16 +883,89 @@ TABLE_SAMPLE = r"""tableId => {
    pageLabels:localPage.map(text),next:tables.length===1&&pages.length===1?pages[0].getAttribute('href'):null};
 }"""
 
-def observed_tables(page):
-    """Scope only to unambiguous tables. Multiple regions require stable IDs."""
-    ids = page.locator("table:visible").evaluate_all("ts=>ts.map(t=>t.id)")
-    if len(ids) == 1:
-        return [page.evaluate(TABLE_SAMPLE)]
-    return [
-        page.evaluate(TABLE_SAMPLE, key)
-        for key in ids
-        if re.fullmatch(r"[A-Za-z][\w-]{0,60}", key) and ids.count(key) == 1
-    ]
+def valid_table_sample(sample):
+    """Recognize the bounded observation format used by the table planner."""
+    if not isinstance(sample, dict):
+        return False
+    columns, rows, controls = (sample.get(key) for key in ("columns", "rows", "controls"))
+    if (not isinstance(columns, list) or not 1 <= len(columns) <= 24
+            or not all(isinstance(name, str) and name.strip() for name in columns)
+            or not isinstance(rows, list) or not 1 <= len(rows) <= 500
+            or any(not isinstance(row, list) or len(row) != len(columns)
+                   or not all(isinstance(cell, str) for cell in row) for row in rows)
+            or not isinstance(controls, list)):
+        return False
+    for key in ("tableId", "localPage"):
+        value = sample.get(key)
+        if value is not None and (not isinstance(value, str) or not re.fullmatch(r"[A-Za-z][\w-]{0,60}", value)):
+            return False
+    ref = sample.get("next")
+    if ref is not None and (not isinstance(ref, str) or not re.fullmatch(r"[\w:/?.=-]+", ref)):
+        return False
+    for control in controls:
+        if (not isinstance(control, dict)
+                or control.get("kind") not in ("select", "search", "local_search")
+                or not isinstance(control.get("label"), str)
+                or not isinstance(control.get("initial"), str)):
+            return False
+        identifier = control.get("id", "")
+        selector = control.get("selector")
+        if (not isinstance(identifier, str) or (identifier and not re.fullmatch(r"[A-Za-z][\w-]{0,60}", identifier))
+                or (not identifier and not selector)
+                or (selector is not None and selector not in (
+                    "#" + identifier, f'input[aria-controls="{sample.get("tableId")}"]',
+                    f'select[aria-controls="{sample.get("tableId")}"]'))):
+            return False
+        if control["kind"] == "select" and (
+                not isinstance(control.get("options"), list)
+                or any(not isinstance(option, list) or len(option) != 2
+                       or not all(isinstance(value, str) for value in option) for option in control["options"])):
+            return False
+        if control["kind"] == "search" and (
+                control.get("button") not in ("button", "input")
+                or control.get("name") not in ("q", "query", "search", "term")):
+            return False
+    for key in ("orders", "sortControls", "pageLabels"):
+        if not isinstance(sample.get(key, []), list):
+            return False
+    return (
+        all(isinstance(o, dict) and type(o.get("i")) is int and 0 <= o["i"] < len(columns)
+            and o.get("dir") in ("ascending", "descending") for o in sample.get("orders", []))
+        and all(type(i) is int and 0 <= i < len(columns) for i in sample.get("sortControls", []))
+        and all(isinstance(label, str) for label in sample.get("pageLabels", []))
+        and (sample.get("range") is None or isinstance(sample["range"], list) and len(sample["range"]) == 3)
+    )
+
+
+def observed_tables(page, model=None):
+    """Return usable samples and record exclusions without losing other candidates."""
+    from playwright.sync_api import Error
+
+    unresolved = []
+    samples = []
+    try:
+        ids = page.locator("table:visible").evaluate_all("ts=>ts.map(t=>t.id)")
+    except Error:
+        ids = []
+        unresolved.append({"reason": "table_enumeration_unavailable"})
+    for index, key in enumerate(ids, 1):
+        if len(ids) > 1 and (not re.fullmatch(r"[A-Za-z][\w-]{0,60}", key) or ids.count(key) != 1):
+            unresolved.append({"table": index, "reason": "ambiguous_table_binding"})
+            continue
+        try:
+            sample = page.evaluate(TABLE_SAMPLE, key if len(ids) > 1 else None)
+        except Error:
+            unresolved.append({"table": index, "reason": "table_observation_unavailable"})
+            continue
+        if valid_table_sample(sample):
+            samples.append(sample)
+        else:
+            unresolved.append({"table": index, "reason": "table_sample_missing" if sample is None else "table_sample_malformed"})
+    if model is not None and unresolved:
+        model["unresolved_table_observations"] = unresolved
+        model.setdefault("unknown", []).append("Some visible tables could not be observed and remain unverified")
+        model["incomplete"] = True
+    return samples
 
 
 def table_cases(sample, url, *, planner=None, data=None):
@@ -904,7 +977,7 @@ def table_cases(sample, url, *, planner=None, data=None):
 
     path = urlsplit(url).path
     if (
-        not sample
+        not valid_table_sample(sample)
         or len(sample["rows"]) < 2
         or urlsplit(url).query
         or not public_route_path(path)
@@ -933,7 +1006,7 @@ def table_cases(sample, url, *, planner=None, data=None):
         return op("assert_url", "html", route)
 
     count = op("assert_count", row_selector, str(len(rows)))
-    if sample["next"]:
+    if sample.get("next"):
         ref = sample["next"]
         route = urlsplit(urljoin(url, ref))
         if (
@@ -948,7 +1021,7 @@ def table_cases(sample, url, *, planner=None, data=None):
                 "Verify that the next result page returns a distinct nonempty batch",
                 [count, op("tap", link), destination(path + "?" + route.query), outcome("disjoint")],
             )
-    if sample.get("localPage") and not sample["next"]:
+    if sample.get("localPage") and not sample.get("next"):
         button = f':is(button,a)[aria-controls="{sample["localPage"]}"]:text-is("2")'
         emit(
             "Reviewed table pagination",
@@ -1071,9 +1144,9 @@ def table_cases(sample, url, *, planner=None, data=None):
                     [count, select, outcome("expanded")],
                 )
                 break
-            if re.fullmatch(r"per_page|page_size|pagesize|limit", control["id"], re.I):
+            if re.fullmatch(r"per_page|page_size|pagesize|limit", control.get("id", ""), re.I):
                 if (
-                    sample["next"]
+                    sample.get("next")
                     and value.isdecimal()
                     and text == value
                     and str(len(rows)) == control["initial"]
@@ -1171,7 +1244,7 @@ def autonomous_plan(url, *, exploration_budget=0, exploration_depth=4, page_budg
                 from .web_workflows import compose_facet_order
                 flows.extend(compose_facet_order(flows))
                 model.data["composition_entry"] = model.previous
-                for sample in observed_tables(page):
+                for sample in observed_tables(page, model.data):
                     atomic = table_cases(sample, page.url, planner=planner, data=model.data)
                     flows.extend(atomic)
                     from .web_operations import local_bindings

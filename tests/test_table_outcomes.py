@@ -80,3 +80,43 @@ def test_filter_sort_and_formula_require_row_evidence():
     assert row_verdict("ascending:1", dict(ordered, added=1, removed=1)) == "inconsistent"
     assert row_verdict("difference:1:2:3", dict(facts, sample=[6, 4, 1])) == "inconsistent"
     assert row_verdict("difference:1:2:3", dict(facts, sample=[6, 4, 2], mismatches=1)) == "inconsistent"
+
+
+def test_missing_and_malformed_tables_leave_only_independent_proposals():
+    from types import SimpleNamespace
+
+    from playwright.sync_api import Error
+
+    from backend.web_objectives import observed_tables
+    from backend.web_operations import local_bindings
+    from backend.web_workflows import compose_table
+
+    samples = {
+        "unsupported": None,
+        "invalid": dict(SAMPLE, orders=[{"i": 50, "dir": "ascending"}]),
+        "detached": Error("table detached"),
+        "valid": dict(SAMPLE, tableId="valid"),
+    }
+
+    def read(_, key):
+        sample = samples[key]
+        if isinstance(sample, Error):
+            raise sample
+        return sample
+
+    page = SimpleNamespace(locator=lambda _: SimpleNamespace(evaluate_all=lambda _: list(samples)), evaluate=read)
+    model = {"unknown": []}
+    observed = observed_tables(page, model)
+    assert observed == [samples["valid"]]
+    assert model["incomplete"]
+    assert [item["reason"] for item in model["unresolved_table_observations"]] == [
+        "table_sample_missing",
+        "table_sample_malformed",
+        "table_observation_unavailable",
+    ]
+    for missing in (None, samples["invalid"], {}):
+        atomic = table_cases(missing, URL)
+        assert atomic == []
+        assert compose_table(missing, local_bindings(missing, atomic), model) == []
+    assert table_cases(observed[0], URL)
+    assert "workflow_candidates" not in model

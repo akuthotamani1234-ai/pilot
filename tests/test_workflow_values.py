@@ -58,7 +58,7 @@ def test_composer_builds_only_reachable_paths_and_keeps_all_assertions():
     assert all(len(path) <= 4 and path[0].source == "entry" for path in paths(entries, "entry"))
     model = {}
     flows = compose_table(
-        {},
+        {"columns": ["Name"], "rows": [["Alpha"], ["Beta"]], "controls": []},
         {str(i): item for i, item in enumerate(entries)},
         model,
     )

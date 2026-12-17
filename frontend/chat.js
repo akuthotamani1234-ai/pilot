@@ -1476,6 +1476,10 @@
               " · transitions: " + plan.model.transitions.length +
               " · candidate controls: " + Object.keys(plan.model.features || {}).length +
               "\n" + (plan.model.exploration || []).map(e => e.action + " · " + e.result).join("\n");
+            const unresolvedTables = plan.model.unresolved_table_observations || [];
+            if (unresolvedTables.length)
+              review.textContent += "\nUnresolved table observations: " + unresolvedTables.length +
+                ". These tables received no verification credit.";
             const reasoning = plan.model.reasoning;
             if (reasoning) review.textContent += "\nLocal reasoning: " + reasoning.status +
               " · model calls: " + reasoning.calls + " · page actions: " + reasoning.actions;

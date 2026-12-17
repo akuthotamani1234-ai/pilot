@@ -19,6 +19,10 @@ def paths(operations, start, *, depth=4):
 
 def compose_table(sample, operations, model):
     """The schema and bound transitions constrain which relations are applicable."""
+    from .web_objectives import valid_table_sample
+
+    if not valid_table_sample(sample):
+        return []
     proposals = []
 
     def step(action, locator, **kwargs):
