@@ -100,3 +100,38 @@ def test_order_requires_permutation_and_numeric_order():
     assert collection_relation("ordered", [before, dict(after, values=["2", "100", "20"])]) is False
     assert collection_relation("ordered", [before, dict(after, rows=["a", "b", "d"])]) is False
     assert collection_relation("ordered", [before, dict(after, values=None)]) is None
+
+
+def test_operation_coverage_defers_verified_cases_and_tracks_partial_groups(monkeypatch):
+    from backend.approved_web import flow_signature
+    from backend.qa_contracts import Flow
+    from backend import web_objectives as web
+
+    def make_case(key):
+        steps = [
+            {"action": "snapshot_collection", "locator": {"strategy": "css", "value": "table:visible"}, "value": name}
+            for name in ("base", "after")
+        ]
+        steps.append(
+            dict(action="assert_relation", locator=steps[0]["locator"], relation="contains", operands=["base", "after"])
+        )
+        return dict(id=key, title="Verify filter " + key, steps=steps, workflow=True, approved=True)
+
+    a, b, c = [make_case(key) for key in ("a", "b", "c")]
+    model = {
+        "workflow_candidates": [
+            {"id": f["id"], "operations": [op]} for f, op in zip((a, b, c), ("query", "query", "refine"))
+        ]
+    }
+    monkeypatch.setattr(web, "MAX_APPROVED_BATCH", 1)
+    initial, _ = web.schedule_autonomous_cases([a, b, c], [a, b, c], model, set())
+    assert initial == [a]
+    verified = {flow_signature(Flow.model_validate(a))}
+    pending, _ = web.schedule_autonomous_cases([a, b, c], [a, b, c], model, verified)
+    assert pending == [c]
+    assert [g["status"] for g in model["operation_coverage"]["combinations"]] == ["partially_verified", "open"]
+    verified.add(flow_signature(Flow.model_validate(c)))
+    pending, _ = web.schedule_autonomous_cases([a, b, c], [a, b, c], model, verified)
+    assert pending == [b]
+    assert model["operation_coverage"]["verified"] == 1
+    assert not model["operation_coverage"]["gate_b_credit"]

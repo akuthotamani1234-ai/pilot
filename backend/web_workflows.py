@@ -141,3 +141,38 @@ def compose_table(sample, operations, model):
         )
         propose(path, title, steps)
     return proposals
+
+
+def operation_coverage(candidates, flows, missing, scheduled):
+    """Internal coverage of bound paths, credited only by exact reviewed receipts."""
+    proposals = {flow["id"]: flow for flow in flows if flow.get("workflow")}
+    groups = {}
+    membership = {}
+    for candidate in candidates:
+        key = candidate["id"]
+        if key not in proposals:
+            continue
+        relations = tuple(step["relation"] for step in proposals[key]["steps"] if step.get("relation"))
+        identity = (tuple(candidate["operations"]), relations)
+        membership[key] = identity
+        group = groups.setdefault(
+            identity,
+            dict(operations=list(identity[0]), relations=list(relations), cases=[], verified=[], scheduled=[], gaps=[]),
+        )
+        group["cases"].append(key)
+        if key in missing:
+            group["gaps"].append(key)
+            if key in scheduled:
+                group["scheduled"].append(key)
+        else:
+            group["verified"].append(key)
+    combinations = list(groups.values())
+    for group in combinations:
+        group["status"] = "verified" if not group["gaps"] else "partially_verified" if group["verified"] else "open"
+    return dict(
+        total=len(groups),
+        verified=sum(g["status"] == "verified" for g in combinations),
+        combinations=combinations,
+        scope="Bound operation and relation combinations",
+        gate_b_credit=False,
+    ), membership

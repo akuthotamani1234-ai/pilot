@@ -185,3 +185,7 @@ See ISSUE_GATE_LEDGER.md and runs/table/{measured/exec/results.json,preflight.sh
 ### Composed workflow diagnostics
 
 See runs/composition/evidence/exec/results.json and runs/composition/hockey/exec/results.json. These are known-target diagnostics. No independent Gate B credit.
+
+### Bounded composition evidence
+
+See runs/bounded/evidence.sha256 and ISSUE_GATE_LEDGER.md. Practice Automation passed 11 composed assertions, Hockey Teams passed ten compatibility assertions, and six negative receipt variants earned no pass credit. Diagnostic scope only.

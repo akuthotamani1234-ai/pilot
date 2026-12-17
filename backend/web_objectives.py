@@ -1363,6 +1363,11 @@ def schedule_autonomous_cases(flows, review, data, verified_scope=None):
 
     coverage = catalog_gap(flows, verified_scope if verified_scope is not None else set())
     remaining = set(coverage["missing"])
+    from .web_workflows import operation_coverage
+    candidates = data.get("workflow_candidates", [])
+    _, membership = operation_coverage(candidates, flows, remaining, set())
+    previously_executed = {group for identifier, group in membership.items() if identifier not in remaining}
+
     pending = [flow for flow in flows if flow["id"] in remaining]
     # Prioritize relationships with observable application outcomes over
     # option selection/readback, while retaining the latter for explicit review.
@@ -1373,18 +1378,24 @@ def schedule_autonomous_cases(flows, review, data, verified_scope=None):
     counts = Counter()
     def priority(flow):
         basis = flow.get("basis")
-        repeat = counts[basis]
-        counts[basis] += 1
-        return (proof_scope(flow) == "control_property", repeat, bool(history[basis]))
+        group = membership.get(flow["id"], basis)
+        repeat = counts[group]
+        counts[group] += 1
+        return (proof_scope(flow) == "control_property", repeat, flow["id"] not in membership,
+                group in previously_executed, bool(history[basis]))
     pending.sort(key=priority)
     selected = pending[:MAX_APPROVED_BATCH]
     key = batch_key(selected)
     if len(selected) == len(flows) and data.get("batch", {}).get("selection_digest") == key:
         by_id = {item["id"]: item for item in review}
         return selected, [by_id[f["id"]] for f in selected]
+    basis_counts = Counter(flow.get("basis") for flow in pending)
     data["outcome_inventory"] = {
-        basis or "unspecified": dict(pending=counts[basis], prior_receipts=history[basis])
-        for basis in dict.fromkeys([*counts, *sorted(history, key=str)])}
+        basis or "unspecified": dict(pending=basis_counts[basis], prior_receipts=history[basis])
+        for basis in dict.fromkeys([*basis_counts, *sorted(history, key=str)])}
+    if candidates:
+        data["operation_coverage"], _ = operation_coverage(
+            candidates, flows, remaining, {flow["id"] for flow in selected})
     data["batch"] = dict(selection_digest=key, proposed=len(flows), previously_verified=coverage["verified"],
                          scheduled=len(selected), deferred=len(pending)-len(selected),
                          deferred_ids=[f["id"] for f in pending[MAX_APPROVED_BATCH:]])
