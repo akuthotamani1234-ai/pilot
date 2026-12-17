@@ -69,3 +69,7 @@ Ollama availability resolved. B remains failed on a fresh independent sample. Su
 ### Continuation from 91343807
 
 See engineering/ISSUE_GATE_LEDGER.md for Android persistence, private Oscar parity and the four-round Web Scraper receipt audit. Independent Gate B remains failed. Gate C remains partial. No release or phase promotion.
+
+### Gate B after fb6c5fb
+
+FAILED. The independent public holdout produced no contracts and verified 0/11 required outcomes. See ISSUE_GATE_LEDGER.md for the frozen evidence and reporting fix. No phase promotion.
