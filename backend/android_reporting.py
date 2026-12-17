@@ -157,13 +157,17 @@ def mobile_quality_gates(state: dict) -> list[dict]:
     ]
     blocked = sum(c.get("blocked_count", 1) for c in cases if c.get("blocked"))
     inferred = sum(c.get("functionality_status") == "inferred" for c in cases)
-    missing_functional = feature_matrix(state)['controls_needing_functional_checks_count']
+    features = feature_matrix(state)
+    missing_functional = features['controls_needing_functional_checks_count']
+    passed_functional = features['functional_checks'].get('passed', 0)
     return [
         *([_gate("run_complete", "Android functional exploration finished", "missing",
                  state.get("incomplete_reason") or "Android testing did not finish.")]
           if state.get("incomplete") else []),
-        _gate('functional_scope', 'Observed functionality has explicit checks', 'risk' if missing_functional else 'pass',
-              f'{missing_functional} observed interactive controls have no passing configured functionality check. Visibility checks do not verify business behavior.', mandatory=False),
+        _gate("functional_scope", "Observed functionality has explicit checks",
+              "pass" if passed_functional and not missing_functional else "missing",
+              f"{passed_functional} configured checks passed. {missing_functional} observed interactive controls "
+              "lack a passing functional check. Inspection alone cannot establish readiness."),
         _gate("ai_provider", "Selected AI availability", "risk" if state.get("ai_warnings") else "pass",
               " ".join(state.get("ai_warnings", [])) or "No AI fallback was recorded.", mandatory=False),
         _gate("app_started", "The Android app launches", "pass", "Actual app hierarchy was inspected."),

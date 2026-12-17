@@ -231,3 +231,11 @@ def test_fallback_is_a_quality_risk_not_a_passing_provider_check():
     gate = next(g for g in android_reporting.mobile_quality_gates(state) if g["id"] == "ai_provider")
     assert gate["status"] == "risk"
     assert "AI failed" in gate["detail"]
+
+
+def test_inspection_alone_blocks_android_functional_release():
+    state = {"screens": [{"id": "home", "elements": []}],
+             "test_cases": [{"id": "ui", "title": "Inspect"}],
+             "results": [{"id": "ui", "outcome": "passed", "checks": 1}]}
+    gate = next(g for g in android_reporting.mobile_quality_gates(state) if g["id"] == "functional_scope")
+    assert gate["mandatory"] and gate["status"] == "missing"
