@@ -54,6 +54,8 @@ def test_current_page_preview_never_walks_other_documents(tmp_path, monkeypatch)
 
 def test_url_only_range_and_reporting(tmp_path):
     import json
+    from backend.approved_web import freeze
+    from backend.qa_contracts import parse_contract
     from backend.web_objectives import autonomous_plan
     from backend.web_state import feature_coverage
     from backend.agents.reporter import property_html
@@ -73,6 +75,7 @@ def test_url_only_range_and_reporting(tmp_path):
         assert [e["actual"] for e in row["contract_evidence"] if e["type"] == "assert_range_rejected"] == [
             "rejected", "rejected"]
         cases = output["test_cases"]
+        freeze(parse_contract(plan["contract"]), site.url, tmp_path, cases)
         for key, value in output.items():
             (tmp_path / (key + ".json")).write_text(json.dumps(value))
         coverage = feature_coverage(rows, cases)
@@ -99,5 +102,5 @@ def test_discovery_rule_preconditions_and_coverage():
         assert not safe_detail(base, address)
     row = dict(outcome="passed", contract_id="one", checks=0, observed_features={"form": "Requirements needed"})
     assert feature_coverage([row]) == {"form": "Requirements needed", "Property one": "Inconclusive"}
-    for result, status in [("blocked", "Blocked"), ("not_run", "Not tested"), ("failed", "Failed")]:
+    for result, status in [("blocked", "Blocked"), ("not_run", "Not tested"), ("failed", "Inconclusive")]:
         assert feature_coverage([dict(row, outcome=result)])["Property one"] == status

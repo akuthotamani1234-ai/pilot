@@ -2460,7 +2460,7 @@ def test_design_agent(state: QAState) -> QAState:
     from ..mobile import mobile_cases
     mobile_ = mobile_cases(full)
     # (your own tests first: MAX_TEST_CASES never cuts them)
-    designed = mine + journeys + feats + learned + checks + ai + crud + forms + pairs + items_ + roles_ + mobile_
+    designed = journeys + feats + learned + checks + ai + crud + forms + pairs + items_ + roles_ + mobile_
     small = small + cleanup_case(crud)  # (never cut by MAX_TEST_CASES: what a staging run created must be removed)
 
     def _completion_rank(c: dict) -> int:
@@ -2474,11 +2474,11 @@ def test_design_agent(state: QAState) -> QAState:
         return 0
 
     designed = sorted(designed, key=_completion_rank)
-    room = max(0, settings.max_test_cases - len(small) - len(blocked))
+    room = max(0, settings.max_test_cases - len(mine) - len(small) - len(blocked))
     if len(designed) > room:
         print(f"  [test-design] {len(designed) - room} test case(s) left out: MAX_TEST_CASES={settings.max_test_cases} "
               f"(non-pay work kept ahead of exploratory/checkout-ish titles)")
-    cases = finalize_cases(designed[:room] + small + blocked, state)
+    cases = finalize_cases(mine + designed[:room] + small + blocked, state)
     bad = {c["tc_id"]: validate_case(c) for c in cases if validate_case(c)}
     if bad:  # (should never happen - a case without its fields can't be reported correctly)
         print(f"  [test-design] {len(bad)} test case(s) are incomplete: {bad}")
