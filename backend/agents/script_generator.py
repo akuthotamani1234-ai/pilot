@@ -2440,7 +2440,8 @@ def _focused_script_evidence(case_json: str, page: dict) -> str:
         str(heading)[:100] for heading in (page.get("headings") or [])[:5]])
     items = page.get("itemLinks") or {}
     if items.get("selector"):
-        evidence["result_cards"] = str(items["selector"])[:200]
+        evidence["result_link_selector"] = str(items["selector"])[:200]
+        evidence["observed_record_names"] = [str(link.get("text") or "")[:70] for link in (items.get("links") or [])[:5]]
     for entry in controls:
         if entry in evidence["controls"]:
             continue
@@ -2551,6 +2552,8 @@ def _llm_flows(flows: list[dict], pages: dict[str, dict]) -> str:
             "observed locators. If the result or a prerequisite cannot be bound, do not invent it. "
             "Use the already configured page fixture. Never import sync_playwright or launch a browser. "
             "For text containment, use expect(page.locator(selector)).to_contain_text(text). "
+            "Record names may be displayed beside detail links. Do not assert a record name on a detail link "
+            "whose own text was not observed to contain that name. "
             "Use this module shape with the exact test name:\nimport pytest\n"
             "from playwright.sync_api import expect\n" + marker + f"def {test_name}(page):\n"
             "    # Perform the recorded steps and assert the result here.\n"

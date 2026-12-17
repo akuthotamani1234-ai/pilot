@@ -129,7 +129,7 @@ def test_focused_script_evidence_keeps_relevant_selectors_in_small_context():
     observed = json.loads(raw)
     assert len(raw) <= 1900
     assert {entry[1] for entry in observed["controls"]} >= {"#apply-filter", "#product-search"}
-    assert observed["result_cards"] == ".product-card"
+    assert observed["result_link_selector"] == ".product-card"
 
 
 def test_site_smoke_script_only_includes_retained_checks():
@@ -150,3 +150,15 @@ def test_rejects_foreign_assertion_syntax_before_execution():
     assert "Unsupported Playwright Python assertion" in validate_script(source)
     valid = "def test_search(page):\n    expect(page.locator('.results')).to_contain_text('Blue Top')\n"
     assert validate_script(valid) is None
+
+
+def test_record_name_does_not_establish_detail_link_text():
+    selector = ".results a"
+    href = "https://example.test/records/1"
+    page = {"url": "https://example.test/records", "itemLinks": {
+        "selector": selector, "links": [{"href": href, "text": "North region"}],
+    }, "links": [{"href": href, "text": "View record", "visible": True}]}
+    source = "expect(page.locator('.results a')).to_contain_text('North region')"
+    assert "link text differs" in grounding_problem(source, [page])
+    page["links"][0]["text"] = "North region details"
+    assert grounding_problem(source, [page]) is None

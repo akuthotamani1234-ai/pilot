@@ -77,7 +77,7 @@ def _observed_selectors(pages: list[dict]) -> set[str]:
                         fsel = field.get("selector")
                         if isinstance(fsel, str) and fsel.strip():
                             out.add(fsel.strip())
-        cards = (page.get("itemLinks") or {}).get("selector")  # the listed items (product cards), in display order
+        cards = (page.get("itemLinks") or {}).get("selector")  # entry links in display order
         if isinstance(cards, str) and cards.strip():
             out.add(cards.strip())
             out.add(re.split(r"\s*>\s*|\s+", cards.strip())[-1])  # (the card on its own: div.inventory_item)
@@ -106,6 +106,20 @@ def invented_record_problem(text: str, pages: list[dict], requirements: str = ""
             return (f"Invented business record {name!r} was not observed or seeded. "
                     "Use run-owned tagged data or an observed/required name — unsupported, not a product defect")
     return None
+
+
+def _link_label_conflict(selector, expected, pages):
+    """A catalog record label can be distinct from the text of its detail link."""
+    labels = []
+    for page in pages:
+        listing = page.get("itemLinks") or {}
+        if listing.get("selector") != selector:
+            continue
+        targets = {link["href"] for link in listing.get("links") or []
+                   if link.get("href") and expected in (link.get("text") or "").casefold()}
+        labels.extend((link.get("text") or "").strip().casefold() for link in page.get("links") or []
+                      if link.get("href") in targets and link.get("visible", True) and link.get("text"))
+    return bool(labels) and all(expected not in label for label in labels)
 
 
 def grounding_problem(code: str, pages: list[dict], requirements: str = "") -> str | None:
@@ -144,6 +158,16 @@ def grounding_problem(code: str, pages: list[dict], requirements: str = "") -> s
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
             continue
+        if (node.func.attr in ("to_contain_text", "to_have_text") and node.args
+                and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str)):
+            expectation = node.func.value
+            if isinstance(expectation, ast.Call) and expectation.args:
+                locator = expectation.args[0]
+                if (isinstance(locator, ast.Call) and locator.args and isinstance(locator.func, ast.Attribute)
+                        and locator.func.attr == "locator" and isinstance(locator.args[0], ast.Constant)
+                        and _link_label_conflict(locator.args[0].value, node.args[0].value.casefold(), pages)):
+                    return ("The observed link text differs from the asserted record name. "
+                            "Bind the assertion to the observed record text instead of the detail link.")
         # expect(<a table's rows>).to_have_count(3): how many rows a search shows is not known in advance
         if node.func.attr == "to_have_count" and node.args and isinstance(node.args[0], ast.Constant) \
                 and isinstance(node.args[0].value, int) and node.args[0].value > 0:
