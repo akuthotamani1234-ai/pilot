@@ -176,3 +176,23 @@ def operation_coverage(candidates, flows, missing, scheduled):
         scope="Bound operation and relation combinations",
         gate_b_credit=False,
     ), membership
+
+
+def compose_record_identity(flow):
+    """Reuse the reviewed open/read binding and independently attest the detail identity."""
+    steps = flow["steps"]
+    last = next((i for i in reversed(range(len(steps))) if steps[i]["action"] == "tap"), None)
+    if last is None or last+1 >= len(steps) or steps[last+1]["action"] != "assert_url":
+        return None
+    destination = steps[last+1]["value"]
+    from .qa_contracts import public_route_path
+    if not public_route_path(destination) or len(steps)+2>40:
+        return None
+    captured = dict(action="capture_identity", locator=steps[last]["locator"], value="record_identity")
+    proof = dict(action="assert_identity", locator=dict(strategy="css", value='link[rel="canonical"]'),
+                 value="record_identity")
+    composed = [*steps[:last], captured, *steps[last:], proof]
+    key = "identity_" + digest(composed)
+    title = "Verify the selected record retains its identity on the detail page"
+    return dict(contract=dict(flows=[dict(flow, id=key, steps=composed, title=title)]),
+                review=[dict(id=key, steps=[title, "Compare the captured record link with the detail declaration"])])

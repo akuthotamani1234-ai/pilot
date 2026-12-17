@@ -195,7 +195,7 @@ def finish(record, runtime, flow, secrets):
             # Only publish observed values already approved for this specific field.
             step = flow.steps[int(item["assertion_id"].split(":")[-1]) - 1]
             allowed = {s.value for s in flow.steps if s.action.startswith("assert_") and s.locator == step.locator}
-            if runtime.contract.strict_web or step.action in ("assert_number", "assert_count"):
+            if runtime.contract.strict_web or step.action in ("assert_number", "assert_count", "assert_identity"):
                 allowed.add(item["actual"])
             if step.action == "assert_relation":
                 allowed.update(("true", "false"))
@@ -237,7 +237,7 @@ def consistent_pass(row, case=None):
         checks = case.get("workflow_checks")
         if checks and not matches_requirements(evidence, checks):
             return False
-        if not checks and any(item.get("type") == "assert_relation" for item in evidence):
+        if not checks and any(item.get("type") in ("assert_relation", "assert_identity") for item in evidence):
             return False
     if case and case.get("expected_checks") and case["expected_checks"] != [
             [item.get("type"), item.get("expression", item.get("expected"))] for item in evidence]:

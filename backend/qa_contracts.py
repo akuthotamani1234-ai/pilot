@@ -171,7 +171,7 @@ class Step(Model):
         # Android Chrome: open a page of the approved website, and check (then close) a browser message (alert)
         "open",
         "assert_alert",
-        "capture_title", "assert_title", "capture_text", "assert_same", "capture_number", "cart_add", "cart_update", "assert_membership", "assert_order", "assert_items", "check", "uncheck", "assert_value", "assert_valid", "assert_range_rejected", "assert_url", "assert_number", "assert_count", "assert_rows", "snapshot_collection", "assert_relation",
+        "capture_title", "assert_title", "capture_text", "assert_same", "capture_number", "cart_add", "cart_update", "assert_membership", "assert_order", "assert_items", "check", "uncheck", "assert_value", "assert_valid", "assert_range_rejected", "assert_url", "assert_number", "assert_count", "assert_rows", "snapshot_collection", "assert_relation", "capture_identity", "assert_identity",
     ]
     locator: Locator | None = None
     target: Locator | None = None
@@ -562,7 +562,7 @@ class Contract(Model):
                             raise ValueError("Action or assertion differs from the reviewed table relationship")
                         allowed.add("assert_rows")
                     if self.advanced_web:
-                        allowed.update({"snapshot_collection", "assert_relation"})
+                        allowed.update({"snapshot_collection", "assert_relation", "capture_identity", "assert_identity"})
                     if flow.basis == "Declared document destination":
                         if (not self.advanced_web or len(steps) != 3
                                 or steps[0].action != "assert_visible" or steps[0].value != "true"
@@ -712,8 +712,18 @@ class Contract(Model):
                 chain.insert(0, cursor)
                 cursor = by_id.get(cursor.setup_flow)
             for part in chain:
-                for step in part.steps:
-                    if (step.reference or step.relation or step.action == "snapshot_collection") and (
+                for index, step in enumerate(part.steps):
+                    if step.action == "capture_identity":
+                        if (not re.fullmatch(r"[a-z][a-z0-9_]{0,30}", step.value or "") or
+                                index+2>=len(part.steps) or part.steps[index+1].locator != step.locator or
+                                not navigation_assertion(part.steps,index+1) or "?" in part.steps[index+2].value):
+                            raise ValueError("Identity capture requires the same approved public record link")
+                    if step.action == "assert_identity":
+                        if (bindings.get(step.value) != "identity" or not step.locator or
+                                step.locator.value != 'link[rel="canonical"]'):
+                            raise ValueError("Expected a captured record identity and a canonical detail witness")
+                    if (step.reference or step.relation or step.action in
+                            ("snapshot_collection", "capture_identity", "assert_identity")) and (
                             not self.advanced_web or not self.approved_web_ids):
                         raise ValueError("Typed workflow steps require approved advanced web execution")
                     if step.reference and bindings.get(step.reference) != "text":
@@ -723,7 +733,7 @@ class Contract(Model):
                     if any(bindings.get(ref) != operand_type for ref in step.operands):
                         raise ValueError("Unknown or incompatible collection reference")
                     types = {"capture_text": "text", "capture_title": "text",
-                             "capture_number": "number", "snapshot_collection": "collection"}
+                             "capture_number": "number", "snapshot_collection": "collection", "capture_identity": "identity"}
                     if step.action == "snapshot_collection" and (
                             not re.fullmatch(r"[a-z][a-z0-9_]{0,30}", step.value or "") or
                             not re.fullmatch(r"table(?:#[A-Za-z][\w-]{0,60})?:visible", step.locator.value)):

@@ -135,3 +135,30 @@ def test_operation_coverage_defers_verified_cases_and_tracks_partial_groups(monk
     assert pending == [b]
     assert model["operation_coverage"]["verified"] == 1
     assert not model["operation_coverage"]["gate_b_credit"]
+
+
+def test_record_identity_composition_binds_capture_to_the_same_link():
+    from backend.web_workflows import compose_record_identity
+
+    link = {"strategy": "css", "value": "a[href='/record/17']"}
+    flow = dict(
+        id="legacy",
+        title="Compare record",
+        approved=True,
+        steps=[
+            dict(action="tap", locator=link),
+            dict(action="assert_url", locator=dict(strategy="css", value="html"), value="/record/17"),
+        ],
+    )
+    composed = compose_record_identity(flow)["contract"]["flows"][0]
+
+    def parse():
+        return parse_contract(
+            dict(advanced_web=True, test_environment=True, flows=[composed], approved_web_ids=[composed["id"]])
+        )
+
+    assert parse().flows[0].steps[-1].action == "assert_identity"
+    composed["steps"][0]["locator"] = dict(strategy="css", value="a[href='/record/18']")
+    with pytest.raises(ValueError, match="same approved public record link"):
+        parse()
+    assert flow["steps"][0]["action"] == "tap"

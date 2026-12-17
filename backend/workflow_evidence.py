@@ -8,7 +8,13 @@ DIGEST = re.compile(r"[a-f0-9]{64}")
 
 
 def requirements(flow):
-    if not (flow.workflow or any(s.reference or s.relation for s in flow.steps)):
+    if not (
+        getattr(flow, "workflow", False)
+        or any(
+            getattr(s, "reference", None) or getattr(s, "relation", None) or s.action == "assert_identity"
+            for s in getattr(flow, "steps", ())
+        )
+    ):
         return {}
     captures, checks = {}, {}
     inputs = []
@@ -24,7 +30,7 @@ def requirements(flow):
                 "operands": [captures[name] for name in step.operands],
                 "relation": step.relation,
                 "sort_column": step.sort_column,
-                "text": captures.get(step.value) if step.action == "assert_same" else None,
+                "text": captures.get(step.value) if step.action in ("assert_same", "assert_identity") else None,
             }
     return checks
 

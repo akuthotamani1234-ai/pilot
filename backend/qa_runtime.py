@@ -216,6 +216,12 @@ class ContractRuntime:
                         self.case_values[step.value] = Captured(captured, f"{flow.id}:{index}", step.locator.value)
                         self.steps.append({"text": f"{flow.id}: step {index} {step.action}", "ok": True})
                         continue
+                    if step.action == "capture_identity":
+                        value = self.adapter.record_identity(step.locator)
+                        if value is None:
+                            raise ValueError("Ambiguous public record identity")
+                        self.case_values[step.value] = Captured(value, f"{flow.id}:{index}", step.locator.value)
+                        continue
                     if step.action == "snapshot_collection":
                         value = self.adapter.snapshot_collection(step.locator, witness=step.witness)
                         self.case_values[step.value] = Captured(value, f"{flow.id}:{index}", step.locator.value)
@@ -236,9 +242,14 @@ class ContractRuntime:
                             self.assertion.update(expected=format(number.normalize(), "f"), expression=step.value)
                         if step.action == "assert_range_rejected":
                             self.assertion.update(expected="rejected", expression=step.value)
+                        if step.action == "assert_identity":
+                            capture = self.case_values[step.value]
+                            self.assertion.update(expected=capture.value, expression=step.value,
+                                text_capture=dict(source=capture.source, locator=capture.locator,
+                                                  variable=step.value, digest=fingerprint(capture.value)))
                         if step.action == "assert_same":
                             self.assertion.update(expected=texts[step.value], expression=step.value)
-                            if flow.workflow or any(s.reference or s.relation for s in flow.steps):
+                            if flow.workflow or any(s.reference or s.relation or s.action=="assert_identity" for s in flow.steps):
                                 capture = self.case_values[step.value]
                                 self.assertion["text_capture"] = dict(source=capture.source, locator=capture.locator,
                                                                      variable=step.value, digest=fingerprint(capture.value))
@@ -253,7 +264,9 @@ class ContractRuntime:
                         deadline = min(self.deadline, time.monotonic() + 8)
                         while True:
                             self._budget()
-                            if step.action == "assert_relation":
+                            if step.action == "assert_identity":
+                                actual = self.adapter.record_identity(step.locator, canonical=True)
+                            elif step.action == "assert_relation":
                                 collections = self.assertion["collections"]
                                 result = collection_relation(step.relation, collections)
                                 if step.sort_column is not None:
@@ -364,6 +377,11 @@ class ContractRuntime:
                                     self.adapter.validate_isolated_navigation(element, flow.steps[index].value, numbered=True)
                                 elif flow.isolated or destination:
                                     self.adapter.validate_isolated_navigation(element, destination)
+                                    if index>=2 and flow.steps[index-2].action=="capture_identity":
+                                        if fingerprint(self.adapter.approved_destination) != self.case_values[flow.steps[index-2].value].value:
+                                            raise ValueError("Record link changed after identity capture")
+                                        self.adapter.search_destination = self.adapter.approved_destination
+                                        self.adapter.search_status = None
                             self.adapter.tap(element)
                     elif step.action in ("check", "uncheck"):
                         element.set_checked(step.action == "check", timeout=5000)

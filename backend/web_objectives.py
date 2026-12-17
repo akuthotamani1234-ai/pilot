@@ -372,7 +372,9 @@ def record_plan(page, model, url, text, action, name, source=None, deadline=None
     flow = dict(id="compare_record", title=text.strip(), approved=True, steps=steps)
     contract = parse_contract(dict(test_environment=True, advanced_web=True, flows=[flow],
                                    approved_web_ids=[flow["id"]]))
-    return dict(contract=contract.model_dump(exclude_none=True), model=model.data,
+    canonical = page.locator('link[rel="canonical"]')
+    identity_available = canonical.count()==1 and canonical.evaluate("e=>e.href")==address
+    return dict(contract=contract.model_dump(exclude_none=True), model=model.data, identity_available=identity_available,
                 review=[dict(id=flow["id"], steps=[f'Confirm "{name}" and capture its name' + ("" if source.get("unit_unknown") else " and price"),
                         f'Follow "{action}" to {urlsplit(address).path}',
                         'Compare the detail heading to the captured name' if source.get('unit_unknown') else 'Verify the destination, then compare the displayed name and price to the original.'])])
@@ -2016,6 +2018,11 @@ def walk_records(page, model, url, initial_state, edges, pages, depth, capacity)
         review = result["review"][0]
         review["steps"] = path + review["steps"]
         results.append(result)
+        if result.get("identity_available") and len(results)<capacity:
+            from .web_workflows import compose_record_identity
+            bound = compose_record_identity(flow)
+            if bound:
+                results.append(bound)
         if pages <= 2:
             continue
         # Prefix has only the source check, navigation and URL check. Captures belong to the last edge.
@@ -2209,6 +2216,11 @@ def walk_public_graph(page, model, entry, initial_state, records, links, pages, 
                 result["review"][0]["id"] = flow["id"]
                 result["review"][0]["steps"] = path + result["review"][0]["steps"]
                 flow["steps"] = prefix + steps
+                if not target and result.get("identity_available"):
+                    from .web_workflows import compose_record_identity
+                    bound = compose_record_identity(flow)
+                    if bound:
+                        results.append(bound)
                 results.append(result)
                 records_resolved += 1
                 route = prefix + record_prefix(steps)

@@ -550,6 +550,30 @@ class BrowserContractAdapter:
                 return
         raise ValueError("Workflow control is unavailable or out of scope")
 
+    def record_identity(self, locator, *, canonical=False):
+        from .qa_contracts import public_route_path
+        from .qa_values import fingerprint
+
+        self.guard()
+        selected = self.surface.locator(locator.value)
+        if canonical:
+            if selected.count() != 1 or not self.search_status or self.page.url != self.search_destination:
+                return None
+            address = selected.evaluate("e=>e.href")
+            if address != self.page.url:
+                return None
+        else:
+            element = self.find(locator, optional=True)
+            if element is None:
+                return None
+            address = element.evaluate("e=>e.closest('a[href]')?.href")
+        if not address:
+            return None
+        route = urlsplit(address)
+        if route.query or route.fragment or origin(address) != origin(self.start_url) or not public_route_path(route.path):
+            return None
+        return fingerprint(address)
+
     def snapshot_collection(self, locator, *, witness=None):
         from .qa_values import snapshot_witness
         from .web_objectives import TABLE_SAMPLE
