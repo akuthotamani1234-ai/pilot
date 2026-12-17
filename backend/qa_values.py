@@ -176,7 +176,7 @@ def ordered_rows(operands, *, adjacent=False):
             values = [finite_decimal(v) for v in prior] + values
     except ValueError:
         return None
-    if len(set(values)) < 2 or (not adjacent and len(values) != len(after["rows"])):
+    if len(set(values)) < 2 or len(after["values"]) != len(after["rows"]):
         return None
     if adjacent:
         return collection_relation("disjoint", [before["rows"], after["rows"]]) is True and values == sorted(

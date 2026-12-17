@@ -66,7 +66,11 @@ def freeze(contract, url, root, cases):
     with path.open("x", encoding="utf-8") as file:
         file.write(data)
     scopes = coverage_scope(contract)
-    for case, plan in zip(cases, json.loads(data)):
+    from .workflow_evidence import requirements
+    for case, plan, flow in zip(cases, json.loads(data), contract.flows):
+        checks = requirements(flow)
+        if checks:
+            case["workflow_checks"] = checks
         if case["contract_id"] in scopes:
             case["coverage_scope"] = scopes[case["contract_id"]]
         case["expected_checks"] = [
@@ -81,6 +85,7 @@ def freeze(contract, url, root, cases):
 
 
 def validate(contract, state):
+    from .workflow_evidence import requirements
     cases = state.get("test_cases") or []
     data = manifest(contract, state["url"])
     digest = hashlib.sha256(data.encode()).hexdigest()
@@ -89,7 +94,8 @@ def validate(contract, state):
             or any(c.get("manifest_digest") != digest or c.get("contract_id") != plan["instruction_id"]
                    or c.get("required_assertions") != plan["assertion_ids"]
                    or c.get("tests") != ["test_" + plan["case_id"]]
-                   for c, plan in zip(cases, json.loads(data)))
+                   or ("workflow_checks" in c and c["workflow_checks"] != requirements(flow))
+                   for c, plan, flow in zip(cases, json.loads(data), contract.flows))
             or read_json(Path(state["run_dir"]) / "approved_cases.json", None) != json.loads(data)):
         raise ValueError("Execution scope differs from the approved case manifest")
 
@@ -110,6 +116,10 @@ def classify(record, flow):
     if record.get("document_response_error") or ("document_statuses" in record and not document_witness(record)):
         return "inconclusive"
     evidence = record.get("contract_evidence", [])
+    from .workflow_evidence import matches_requirements, requirements
+    checks = requirements(flow)
+    if checks and not matches_requirements(evidence, checks):
+        return "inconclusive"
     if flow.basis == "Declared document destination" and record.get("outcome") == "passed":
         response = record.get("retrieval_response") or {}
         status = response.get("status")
@@ -222,6 +232,13 @@ def consistent_pass(row, case=None):
         return False
     if case and (ids != case.get("required_assertions") or case["id"] != row.get("id")):
         return False
+    if case:
+        from .workflow_evidence import matches_requirements
+        checks = case.get("workflow_checks")
+        if checks and not matches_requirements(evidence, checks):
+            return False
+        if not checks and any(item.get("type") == "assert_relation" for item in evidence):
+            return False
     if case and case.get("expected_checks") and case["expected_checks"] != [
             [item.get("type"), item.get("expression", item.get("expected"))] for item in evidence]:
         return False

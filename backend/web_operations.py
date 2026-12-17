@@ -52,10 +52,11 @@ def local_bindings(sample, atomic_flows):
                     "expanded",
                     "ordered",
                     dict(action="tap", locator=dict(strategy="css", value=sort_selector(sample["tableId"], index))),
+                    index,
                 )
                 if "paginate" in by_kind and "query" in by_kind:
                     by_kind["order_entry"] = Operation(
-                        "order", "entry", "ordered_entry", by_kind["order_expanded"].step
+                        "order", "entry", "ordered_entry", by_kind["order_expanded"].step, index
                     )
                     by_kind["ordered_next"] = Operation(
                         "paginate", "ordered_entry", "ordered_next", by_kind["paginate"].step

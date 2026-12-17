@@ -51,7 +51,7 @@ def compose_table(sample, operations, model):
                     step("snapshot_collection", table, value="expanded", witness="ordered"),
                     path[1].step,
                     step("snapshot_collection", table, value="ordered", witness="ordered"),
-                    step("assert_relation", table, relation="ordered", operands=["expanded", "ordered"]),
+                    step("assert_relation", table, relation="ordered", operands=["expanded", "ordered"], sort_column=path[-1].column),
                 ],
             )
             continue
@@ -115,7 +115,7 @@ def compose_table(sample, operations, model):
         after = (
             [
                 step("snapshot_collection", table, value="ordered_next", witness="ordered"),
-                step("assert_relation", table, relation="monotonic", operands=["ordered_entry", "ordered_next"]),
+                step("assert_relation", table, relation="monotonic", operands=["ordered_entry", "ordered_next"], sort_column=path[0].column),
             ]
             if sorted_prefix
             else []

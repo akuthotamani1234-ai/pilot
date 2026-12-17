@@ -105,7 +105,7 @@ class ContractRuntime:
             self.adapter.bind_table(flow)
         if flow.workflow:
             self.adapter.bind_collection_workflow(flow)
-        from .qa_values import Captured, collection_relation
+        from .qa_values import Captured, collection_relation, fingerprint
         texts = self.case_texts
         inputs = []
         for index, step in enumerate(flow.steps, 1):
@@ -114,7 +114,8 @@ class ContractRuntime:
                 if step.reference:
                     captured_input = self.case_values[step.reference]
                     inputs.append(dict(step=f"{flow.id}:{index}", variable=step.reference,
-                                       source=captured_input.source, locator=captured_input.locator))
+                                       source=captured_input.source, locator=captured_input.locator,
+                                       digest=fingerprint(captured_input.value)))
                     step = step.model_copy(update={"value": captured_input.value})
                 self._budget()
                 if isinstance(self.adapter, AndroidContractAdapter):
@@ -237,10 +238,15 @@ class ContractRuntime:
                             self.assertion.update(expected="rejected", expression=step.value)
                         if step.action == "assert_same":
                             self.assertion.update(expected=texts[step.value], expression=step.value)
+                            if flow.workflow or any(s.reference or s.relation for s in flow.steps):
+                                capture = self.case_values[step.value]
+                                self.assertion["text_capture"] = dict(source=capture.source, locator=capture.locator,
+                                                                     variable=step.value, digest=fingerprint(capture.value))
                         if step.action == "assert_relation":
                             values = [self.case_values[key] for key in step.operands]
                             self.assertion.update(expected="true", expression=None, relation=step.relation,
-                                                  provenance=[dict(source=v.source, locator=v.locator) for v in values],
+                                                  provenance=[dict(source=v.source, locator=v.locator, variable=k, digest=fingerprint(v.value))
+                                                              for k, v in zip(step.operands, values)],
                                                   collections=[v.value for v in values])
                         self.evidence.append(self.assertion)
                     if (self.contract.generated_web or self.contract.advanced_web) and step.action.startswith("assert_") and step.action != "assert_text":
@@ -248,11 +254,18 @@ class ContractRuntime:
                         while True:
                             self._budget()
                             if step.action == "assert_relation":
-                                result = collection_relation(step.relation, self.assertion["collections"])
+                                collections = self.assertion["collections"]
+                                result = collection_relation(step.relation, collections)
+                                if step.sort_column is not None:
+                                    observed = collections if step.relation == "monotonic" else collections[-1:]
+                                    if any((w.get("ordering") or [None])[0] != step.sort_column for w in observed):
+                                        result = None
                                 actual = None if result is None else str(result).lower()
                             else:
                                 actual = self.adapter.observe_property(step)
                             self.assertion.update(actual=actual, timestamp_ns=time.time_ns())
+                            if "text_capture" in self.assertion and actual is not None:
+                                self.assertion["text_actual_digest"] = fingerprint(actual)
                             if step.action == "assert_range_rejected":
                                 self.assertion["range_observation"] = self.adapter.range_observation
                             if step.action == "assert_rows" and actual is not None:

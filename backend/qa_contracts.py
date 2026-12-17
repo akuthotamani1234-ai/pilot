@@ -181,6 +181,7 @@ class Step(Model):
     reference: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9_]{0,30}$")
     witness: Literal["paged", "ordered"] | None = None
     relation: Literal["complete", "ordered", "monotonic", "partition", "permutation", "restored", "subset", "contains", "disjoint"] | None = None
+    sort_column: int | None = Field(default=None, ge=0, lt=24)
     operands: list[str] = Field(default_factory=list, max_length=10)
     reveal_panel: str | None = Field(default=None, pattern=r"^#[a-zA-Z][\w-]{0,60}$")
     sensitive: bool = False
@@ -192,6 +193,8 @@ class Step(Model):
         if self.reference and (self.action not in ("fill", "select") or self.value is not None or
                                self.secret_ref or self.sensitive):
             raise ValueError("Typed references are restricted to public form values")
+        if self.sort_column is not None and (self.action != "assert_relation" or self.relation not in ("ordered", "monotonic")):
+            raise ValueError("Sort columns belong to ordering assertions")
         if self.witness and self.action != "snapshot_collection":
             raise ValueError("Witness types belong to collection snapshots")
         if self.action == "assert_relation":
@@ -688,6 +691,20 @@ class Contract(Model):
                                                          "assert_relation", "assert_same"} for s in flow.steps)
                                   or sum(s.action in ("tap", "fill", "select") for s in flow.steps)>4):
                 raise ValueError("Invalid bounded collection workflow")
+            sort_target = None
+            for step in flow.steps:
+                if flow.workflow and step.action == "tap" and step.locator:
+                    header = re.fullmatch(
+                        r"table#[A-Za-z][\w-]{0,60}:visible th:nth-child\((\d{1,2})\) \[role=button\]\[aria-label\]",
+                        step.locator.value)
+                    if header:
+                        sort_target = int(header[1])-1
+                if flow.workflow and step.relation in ("ordered", "monotonic") and (
+                        sort_target is None or step.sort_column != sort_target):
+                    # Old plans can still be read for review. The evidence reader
+                    # refuses to credit ordering without a bound sort column.
+                    if step.sort_column is not None:
+                        raise ValueError("Ordering assertion differs from the approved sort control")
             bindings = {}
             chain = []
             cursor = flow
