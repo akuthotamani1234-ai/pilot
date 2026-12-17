@@ -1,0 +1,326 @@
+{
+  "candidate": "884e49edd2af42ebae7dc245ebdb81802138f6ef",
+  "target": "https://bonigarcia.dev/selenium-webdriver-java/slow-calculator.html",
+  "verdict": "FAIL",
+  "inventory_sha256": "b37ecdb998613b7986c86a709b9535ed217df74a80c3d80342ecb8caa3271638",
+  "threshold_percent": 90,
+  "verified": 0,
+  "failed_application_assertions": 0,
+  "untested": 8,
+  "coverage_percent": 0,
+  "executable_contracts": 0,
+  "executed_assertions": 0,
+  "local_model_calls": 0,
+  "local_model_tokens": 0,
+  "local_model_cost_usd": 0,
+  "objectives": [
+    {
+      "id": "OBJ-01",
+      "outcome": "Addition produces the arithmetically correct result and displays it in the screen.",
+      "status": "untested",
+      "reason": "No executable contract was generated"
+    },
+    {
+      "id": "OBJ-02",
+      "outcome": "Subtraction produces the arithmetically correct result, including a non-trivial case that distinguishes operand order.",
+      "status": "untested",
+      "reason": "No executable contract was generated"
+    },
+    {
+      "id": "OBJ-03",
+      "outcome": "Multiplication via the x key produces the arithmetically correct result.",
+      "status": "untested",
+      "reason": "No executable contract was generated"
+    },
+    {
+      "id": "OBJ-04",
+      "outcome": "Division via the \u00f7 key produces the arithmetically correct result.",
+      "status": "untested",
+      "reason": "No executable contract was generated"
+    },
+    {
+      "id": "OBJ-05",
+      "outcome": "Decimal-point entry builds a fractional operand that is used in the computation.",
+      "status": "untested",
+      "reason": "No executable contract was generated"
+    },
+    {
+      "id": "OBJ-06",
+      "outcome": "The configured delay value governs how long the result takes to appear.",
+      "status": "untested",
+      "reason": "No executable contract was generated"
+    },
+    {
+      "id": "OBJ-07",
+      "outcome": "The C key resets the calculator state so that earlier input does not affect a subsequent calculation.",
+      "status": "untested",
+      "reason": "No executable contract was generated"
+    },
+    {
+      "id": "OBJ-08",
+      "outcome": "Multi-digit operands are assembled correctly from digit keys, so the digits 0\u20139 are all usable as operands.",
+      "status": "untested",
+      "reason": "No executable contract was generated"
+    }
+  ],
+  "preview": {
+    "pages": [
+      "/selenium-webdriver-java/slow-calculator.html"
+    ],
+    "verification": "failed_no_executable_contracts",
+    "feature_coverage": {
+      "observed_interactive": 3,
+      "business_outcomes_bound": 0,
+      "unresolved_interactive": 3,
+      "blocked": 0,
+      "status": "unresolved",
+      "basis": "Observed feature identities; no independent feature-to-outcome binding"
+    },
+    "states": {
+      "07fac669b98df059f9d5": {
+        "route": "/selenium-webdriver-java/slow-calculator.html",
+        "frames": [
+          {
+            "components": [
+              {
+                "kind": "h1",
+                "tag": "h1",
+                "key": "",
+                "probe": null,
+                "risky": false,
+                "unbound": false,
+                "open": null,
+                "content": null,
+                "shadow": false,
+                "visible": true,
+                "valid": null,
+                "enabled": true,
+                "required": false,
+                "selection": null,
+                "type": "",
+                "expanded": null,
+                "selected": null,
+                "checked": null,
+                "count": null,
+                "route": null,
+                "id": "f2a5ac06a00edd53fd48-1"
+              },
+              {
+                "kind": "a",
+                "tag": "a",
+                "key": "",
+                "probe": null,
+                "risky": false,
+                "unbound": false,
+                "open": null,
+                "content": null,
+                "shadow": false,
+                "visible": true,
+                "valid": null,
+                "enabled": true,
+                "required": false,
+                "selection": null,
+                "type": "",
+                "expanded": null,
+                "selected": null,
+                "checked": null,
+                "count": null,
+                "route": null,
+                "id": "a6a5359f670725bddf02-1"
+              },
+              {
+                "kind": "h1",
+                "tag": "h1",
+                "key": "",
+                "probe": null,
+                "risky": false,
+                "unbound": false,
+                "open": null,
+                "content": null,
+                "shadow": false,
+                "visible": true,
+                "valid": null,
+                "enabled": true,
+                "required": false,
+                "selection": null,
+                "type": "",
+                "expanded": null,
+                "selected": null,
+                "checked": null,
+                "count": null,
+                "route": null,
+                "id": "f2a5ac06a00edd53fd48-2"
+              },
+              {
+                "kind": "input",
+                "tag": "input",
+                "key": "d6a533f7ce5fff10125b",
+                "probe": null,
+                "risky": false,
+                "unbound": false,
+                "open": null,
+                "content": null,
+                "shadow": false,
+                "visible": true,
+                "valid": true,
+                "enabled": true,
+                "required": false,
+                "selection": null,
+                "type": "text",
+                "expanded": null,
+                "selected": null,
+                "checked": null,
+                "count": null,
+                "route": null,
+                "id": "4b0758ecac4642193042-1"
+              },
+              {
+                "kind": "status",
+                "tag": "span",
+                "key": "2ee21a45439eaf1096d8",
+                "probe": null,
+                "risky": false,
+                "unbound": false,
+                "open": null,
+                "content": null,
+                "shadow": false,
+                "visible": false,
+                "valid": null,
+                "enabled": true,
+                "required": false,
+                "selection": null,
+                "type": "",
+                "expanded": null,
+                "selected": null,
+                "checked": null,
+                "count": null,
+                "route": null,
+                "id": "e542eec1bb7b42a29ea0-1"
+              },
+              {
+                "kind": "a",
+                "tag": "a",
+                "key": "",
+                "probe": null,
+                "risky": false,
+                "unbound": false,
+                "open": null,
+                "content": null,
+                "shadow": false,
+                "visible": true,
+                "valid": null,
+                "enabled": true,
+                "required": false,
+                "selection": null,
+                "type": "",
+                "expanded": null,
+                "selected": null,
+                "checked": null,
+                "count": null,
+                "route": "df7e940f72aa93cbcb6d",
+                "id": "f66353b8841917e3dad3-1"
+              }
+            ],
+            "edges": []
+          }
+        ],
+        "source": "observed"
+      }
+    },
+    "transitions": [],
+    "exploration": [],
+    "scenarios": [],
+    "features": {
+      "a a6a5359f670725bddf02-1": {
+        "action": "navigate",
+        "source": "observed",
+        "preconditions": [
+          "visible",
+          "enabled"
+        ],
+        "status": "Not tested",
+        "exploration": "unexplored",
+        "states": [
+          "07fac669b98df059f9d5"
+        ]
+      },
+      "input 4b0758ecac4642193042-1": {
+        "action": "validate",
+        "source": "observed",
+        "preconditions": [
+          "visible",
+          "enabled"
+        ],
+        "status": "Requirements needed",
+        "exploration": "unexplored",
+        "states": [
+          "07fac669b98df059f9d5"
+        ]
+      },
+      "status e542eec1bb7b42a29ea0-1": {
+        "action": "inspect",
+        "source": "observed",
+        "preconditions": [
+          "visible",
+          "enabled"
+        ],
+        "status": "Not tested",
+        "exploration": "inaccessible",
+        "states": [
+          "07fac669b98df059f9d5"
+        ]
+      },
+      "a f66353b8841917e3dad3-1": {
+        "action": "navigate",
+        "source": "observed",
+        "preconditions": [
+          "visible",
+          "enabled"
+        ],
+        "status": "Not tested",
+        "exploration": "unexplored",
+        "states": [
+          "07fac669b98df059f9d5"
+        ]
+      }
+    },
+    "reasoning": null
+  },
+  "reviewer_usage": {
+    "input_tokens": 2,
+    "cache_creation_input_tokens": 2705,
+    "cache_read_input_tokens": 649,
+    "output_tokens": 2909,
+    "output_tokens_details": {
+      "thinking_tokens": 0
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 2705,
+      "ephemeral_5m_input_tokens": 0
+    },
+    "inference_geo": "global",
+    "iterations": [
+      {
+        "input_tokens": 2,
+        "output_tokens": 2909,
+        "cache_read_input_tokens": 649,
+        "cache_creation_input_tokens": 2705,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 2705
+        },
+        "type": "message"
+      }
+    ],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "seal_time_utc": "2026-12-17T18:47:33.077127+00:00",
+  "preview_time_utc": "2026-12-17T18:50:09.054434+00:00",
+  "preview_screenshot_sha256": "bb0ba99bfe752595305b28d8d5d8d140b2dacb5e90ffe30d46d27dec8f65b263"
+}

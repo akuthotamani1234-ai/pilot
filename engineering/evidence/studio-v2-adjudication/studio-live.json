@@ -1,0 +1,68 @@
+{
+  "status": {
+    "id": 1,
+    "run": "automationexercise.com_20261218_000503",
+    "status": "done",
+    "exit_code": 0,
+    "report_ready": true,
+    "cost": {
+      "calls": 2,
+      "tokens": 0,
+      "cost_usd": 0.0
+    },
+    "pages": 1,
+    "cases": 8,
+    "tests": null,
+    "elapsed": 181,
+    "llm": "ollama llama3.1:8b"
+  },
+  "verdict": "Insufficient Evidence",
+  "raw_case_count": 8,
+  "outcome_count": 0,
+  "stop_kind": "ai_unavailable",
+  "incomplete_reason": "The run was stopped while writing the test cases: ollama timed out after 70s. Retry when the provider is available..",
+  "ai": {
+    "provider": "ollama",
+    "model": "llama3.1:8b",
+    "calls": 2,
+    "failed_calls": 2,
+    "tokens_in": 0,
+    "tokens_out": 0,
+    "cost_usd": 0.0,
+    "llm_seconds": 142.1,
+    "run_seconds": 180.1
+  },
+  "model_attempts": [
+    {
+      "agent": "test_design",
+      "page": "site",
+      "test": "",
+      "provider": "ollama",
+      "model": "llama3.1:8b",
+      "tokens_in": 0,
+      "tokens_out": 0,
+      "cost_usd": 0.0,
+      "seconds": 70.66,
+      "ok": false
+    },
+    {
+      "agent": "test_design",
+      "page": "site",
+      "test": "",
+      "provider": "ollama",
+      "model": "llama3.1:8b",
+      "tokens_in": 0,
+      "tokens_out": 0,
+      "cost_usd": 0.0,
+      "seconds": 71.4,
+      "ok": false
+    }
+  ],
+  "public_run_artifact_hashes": {
+    "summary.json": "9e367b947f65970b330ce50ca0876a211312f89a4db3be56620bc9a47908e136",
+    "test_cases.json": "9f5ee301972b78c644bbdcac1d25da4ccb37912de96eea4eff6caeece518eb32",
+    "results.json": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+    "report.html": "971fb1ec1a9c3b526d92106926bb82b18754cfa55d58bfa0181d7765a4dcf266",
+    "cost.json": "3be5358869481bd20cbc1af4f54c3ec9bd7041682156af284d318e6fddb3da3c"
+  }
+}

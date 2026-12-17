@@ -1,0 +1,224 @@
+[
+  {
+    "run": "automationexercise.com_20261217_204943",
+    "hashes": {
+      "app_map": "70ac4567e1fe457043b00d9bc5b58451a8ea54e092658b146a2a6e00f299b7b1",
+      "test_cases": "8e17966b5df426add7423613ca404a6461abdabcb96896bdde9f507aab3eaddf",
+      "results": "bd9536ea35aaa46a8e759e9f310d2b46a398a359e5004ce57bc34b0ca8807994",
+      "registry": "a2ac39f719ecf7f8daeda98f5a1454921bb4c2e312ec7f6b0e75683acade4006"
+    },
+    "original_feature_verified": 0,
+    "original_features_discovered": 211,
+    "corrected_feature_counts": {
+      "discovered": 211,
+      "tested": 139,
+      "lifecycle": {
+        "discovered": 211,
+        "inspected": 211,
+        "test_generated": 139,
+        "tested": 139,
+        "verified": 0
+      },
+      "verified": 0,
+      "test_generated": 0,
+      "failed": 0,
+      "blocked": 65,
+      "needs_login": 0,
+      "inconclusive": 22,
+      "clicked_only": 71,
+      "skipped": 0,
+      "unresolved": 7,
+      "smoke": 7,
+      "interaction": 39,
+      "suspect": 0,
+      "rule_violation": 0,
+      "unsupported": 0,
+      "by_level": {
+        "control": {
+          "discovered": 141,
+          "verified": 0
+        },
+        "feature": {
+          "discovered": 65,
+          "verified": 0
+        },
+        "workflow": {
+          "discovered": 5,
+          "verified": 0
+        }
+      }
+    },
+    "model": {
+      "provider": "openai",
+      "model": "gpt-4.1-mini",
+      "calls": 76,
+      "tokens_in": 496720,
+      "tokens_out": 34171,
+      "cost_usd": 0.253368
+    },
+    "case_results": [
+      {
+        "tc_id": "TC-40E6DA62",
+        "old_status": "Failed",
+        "replay_status": "Failed",
+        "replay_kind": "script_defect",
+        "business_verified": false,
+        "reason": "Positive search data lacks a matching observed record name in the search listing.",
+        "pytest_receipts": [
+          {
+            "nodeid": "test_journeys.py::test_journey_1",
+            "outcome": "failed",
+            "checks": 1,
+            "duration_s": 15.06,
+            "passed_assertions": [
+              {
+                "line": 860,
+                "comparison": "to_be_visible ()",
+                "url": "https://automationexercise.com/products",
+                "action_count": 1
+              }
+            ],
+            "trace": "traces/test_journeys_py_test_journey_1.zip"
+          }
+        ],
+        "grounded_seed": "White",
+        "failed_assertion": "The list shows no items after searching 'DressOnline'."
+      },
+      {
+        "tc_id": "TC-F79ADB4C",
+        "old_status": "Passed",
+        "replay_status": "Failed",
+        "replay_kind": "script_defect",
+        "business_verified": false,
+        "reason": "The target has no observed cart action semantics (for example, it only opens a disclosure).",
+        "pytest_receipts": [
+          {
+            "nodeid": "test_checks.py::test_check_20",
+            "outcome": "passed",
+            "checks": 3,
+            "duration_s": 9.82,
+            "passed_assertions": [],
+            "trace": null
+          }
+        ],
+        "matched_control": {
+          "text": "Test Case 22: Add to cart from Recommended items",
+          "role": "link",
+          "kind": "collapse",
+          "href": "#collapse22"
+        }
+      }
+    ],
+    "run_adjudication": {
+      "script_defect": 20,
+      "inconclusive": 45,
+      "infrastructure_error": 2,
+      "interaction_passed": 55,
+      "blocked": 19,
+      "smoke_passed": 1,
+      "not_run": 1
+    }
+  },
+  {
+    "run": "www.demoblaze.com_20261217_230557",
+    "hashes": {
+      "app_map": "a0af8cdc44e0d392f2b5661a2eccbaed41c078eceea5c8a73451503439d69e24",
+      "test_cases": "8e36e93e873e2318a165b2e5bcb21adf68e92bd1c338b7dc81ac9a00afe4449a",
+      "results": "c02d231ed4fe065412fe6208b0b138a43739d66b2646cd7e551b097ba0b1811f",
+      "registry": "a4b94afc418e3a48276fb5b0f5358d9208633decae23762dc2185d9d7388ae07"
+    },
+    "original_feature_verified": 2,
+    "original_features_discovered": 51,
+    "corrected_feature_counts": {
+      "discovered": 51,
+      "tested": 38,
+      "lifecycle": {
+        "discovered": 51,
+        "inspected": 51,
+        "test_generated": 38,
+        "tested": 38,
+        "verified": 0
+      },
+      "verified": 0,
+      "test_generated": 0,
+      "failed": 0,
+      "blocked": 6,
+      "needs_login": 0,
+      "inconclusive": 12,
+      "clicked_only": 1,
+      "skipped": 0,
+      "unresolved": 6,
+      "smoke": 1,
+      "interaction": 25,
+      "suspect": 0,
+      "rule_violation": 0,
+      "unsupported": 0,
+      "by_level": {
+        "control": {
+          "discovered": 38,
+          "verified": 0
+        },
+        "feature": {
+          "discovered": 10,
+          "verified": 0
+        },
+        "workflow": {
+          "discovered": 3,
+          "verified": 0
+        }
+      }
+    },
+    "model": {
+      "provider": "openai",
+      "model": "gpt-4.1-mini",
+      "calls": 28,
+      "tokens_in": 205497,
+      "tokens_out": 30022,
+      "cost_usd": 0.130233
+    },
+    "case_results": [
+      {
+        "tc_id": "TC-E186144C",
+        "old_status": "Passed",
+        "replay_status": "Inconclusive",
+        "replay_kind": "inconclusive",
+        "business_verified": false,
+        "reason": "Mandatory business evidence is incomplete. the quantity of 'Samsung galaxy s6' in the cart could not be read; the cart shows no price for 'Samsung galaxy s6': the total step was not possible",
+        "pytest_receipts": [
+          {
+            "nodeid": "test_journeys.py::test_journey_1",
+            "outcome": "passed",
+            "checks": 9,
+            "duration_s": 32.73,
+            "passed_assertions": [
+              {
+                "line": 894,
+                "comparison": "to_be_visible ()",
+                "url": "https://www.demoblaze.com/prod.html",
+                "action_count": 10
+              }
+            ],
+            "note": "the quantity of 'Samsung galaxy s6' in the cart could not be read; the cart shows no price for 'Samsung galaxy s6': the total step was not possible",
+            "steps": [
+              "the list shows 'Samsung galaxy s6'",
+              "its page opened and shows its name 'Samsung galaxy s6'",
+              "'Add to cart' added it without an error message",
+              "'Samsung galaxy s6' is in the cart",
+              "removing 'Samsung galaxy s6' took it out of the cart"
+            ],
+            "trace": null
+          }
+        ]
+      }
+    ],
+    "run_adjudication": {
+      "inconclusive": 20,
+      "interaction_passed": 29,
+      "script_defect": 7,
+      "blocked": 4,
+      "infrastructure_error": 1,
+      "smoke_passed": 4,
+      "not_run": 1
+    }
+  }
+]

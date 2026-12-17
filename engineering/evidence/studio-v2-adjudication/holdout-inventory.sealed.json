@@ -1,0 +1,104 @@
+{
+  "required": [
+    {
+      "id": "OBJ-01",
+      "outcome": "Addition produces the arithmetically correct result and displays it in the screen.",
+      "minimum_assertions": [
+        "Expected: entering 1 + 2 = leaves the screen reading 3 once the result is displayed. Actual: the final screen value is read after the wait and equals 3.",
+        "Expected: the screen does not show 3 before the calculation is complete if a nonzero delay is set (see OBJ-06). Actual: the screen value is read before completion and does not equal 3 prematurely."
+      ],
+      "justification": "Basic arithmetic is the page's core purpose. Addition is the primary outcome and is judged against independent arithmetic, not against the clicks that produced it."
+    },
+    {
+      "id": "OBJ-02",
+      "outcome": "Subtraction produces the arithmetically correct result, including a non-trivial case that distinguishes operand order.",
+      "minimum_assertions": [
+        "Expected: 5 - 3 = shows 2. Actual: the final screen value equals 2, not -2 and not 8."
+      ],
+      "justification": "The minus operator is a distinct behavior from addition. An operand-order case catches reversed operands, which a symmetric case would miss."
+    },
+    {
+      "id": "OBJ-03",
+      "outcome": "Multiplication via the x key produces the arithmetically correct result.",
+      "minimum_assertions": [
+        "Expected: 3 x 4 = shows 12. Actual: the final screen value equals 12, not 7 and not 34."
+      ],
+      "justification": "The x key is a separate operator that must map to multiplication. The sample is chosen so that sum, concatenation and product all differ."
+    },
+    {
+      "id": "OBJ-04",
+      "outcome": "Division via the \u00f7 key produces the arithmetically correct result.",
+      "minimum_assertions": [
+        "Expected: 8 \u00f7 2 = shows 4. Actual: the final screen value equals 4, not 16 and not 0.25.",
+        "Expected: a non-integer quotient such as 1 \u00f7 4 = shows 0.25. Actual: the final value equals 0.25 (this also relies on the decimal handling in OBJ-05)."
+      ],
+      "justification": "Division is a distinct operator. A non-integer quotient is needed to show that the result is not integer-truncated."
+    },
+    {
+      "id": "OBJ-05",
+      "outcome": "Decimal-point entry builds a fractional operand that is used in the computation.",
+      "minimum_assertions": [
+        "Expected: 1.5 + 2.25 = shows 3.75. Actual: the final screen value equals 3.75.",
+        "Expected: the screen shows the typed operand 1.5 while it is being entered. Actual: the displayed value after pressing 1, ., 5 reads 1.5."
+      ],
+      "justification": "The decimal point is a visible control with its own outcome: fractional operands must be accepted and carried into the result, not dropped or misparsed."
+    },
+    {
+      "id": "OBJ-06",
+      "outcome": "The configured delay value governs how long the result takes to appear.",
+      "minimum_assertions": [
+        "Expected: with the delay input set to a clearly nonzero value D (for example 3 seconds), the screen does not show the result immediately after = and shows it after about D seconds. Actual: the elapsed time from pressing = to the correct result appearing is approximately D, within a stated tolerance, and an immediate read does not already show the result.",
+        "Expected: a materially different delay value gives a materially different elapsed time. Actual: a second measurement with a different D shifts the elapsed time in the same direction and by a comparable amount."
+      ],
+      "justification": "The page describes a configurable wait before results. This is the distinguishing behavior of the page. A second measurement is needed to show that the delay input, and not a fixed wait, causes the timing."
+    },
+    {
+      "id": "OBJ-07",
+      "outcome": "The C key resets the calculator state so that earlier input does not affect a subsequent calculation.",
+      "minimum_assertions": [
+        "Expected: after entering 7 + 8 (without =) and pressing C, the screen is empty or shows the cleared state. Actual: the screen reads as cleared.",
+        "Expected: a following 2 + 3 = shows 5, not a value influenced by 7 or 8. Actual: the final screen value equals 5."
+      ],
+      "justification": "Clear is a visible control with a state-reset outcome. The effect must be shown by a clean later computation, not by the key having been clicked."
+    },
+    {
+      "id": "OBJ-08",
+      "outcome": "Multi-digit operands are assembled correctly from digit keys, so the digits 0\u20139 are all usable as operands.",
+      "minimum_assertions": [
+        "Expected: 12 + 30 = shows 42, which shows multi-digit entry including 0. Actual: the final screen value equals 42.",
+        "Expected: the remaining digits (4, 5, 6, 7, 8, 9) each appear on the screen when entered. Actual: a sequence such as 456789 is displayed as typed, with every digit in order."
+      ],
+      "justification": "Digits are the main input control. The outcome is that they register as the correct digit in the correct position, which is grouped as one outcome rather than one per key."
+    }
+  ],
+  "exclusions": [
+    "Per-key or per-digit objectives: the keys are grouped by outcome (operators, decimals, digit entry), not listed one by one.",
+    "Visibility, presence or clickability of the controls: this is not evidence of behavior.",
+    "Exhaustive data samples or random arithmetic: one discriminating sample per outcome is enough.",
+    "Division by zero, overflow, very large or very small numbers, long operand chains, repeated = presses, and operator precedence: the published description does not justify them as critical objectives, and the expected behavior is not known independently.",
+    "Negative results and negative operands: the expected display format is not stated by the page, so it is held as an assumption.",
+    "Validation of non-numeric, negative, or very large delay values: the page does not state the expected behavior.",
+    "Accessibility, layout, styling, responsiveness, keyboard input and cross-browser behavior: outside the stated scope and not an arithmetic or delay outcome.",
+    "Page load, title, headings and static text: not a calculator outcome.",
+    "Any navigation to other pages, external links, any form submission, login, or any write outside the browser: out of the stated scope."
+  ],
+  "observation_limits": {
+    "assumptions_unknown": [
+      "The default delay value and its unit are not stated by the observed content. Seconds are assumed, and the actual default is unknown.",
+      "Whether the screen shows a spinner, an empty value or the previous operand during the wait is unknown, so OBJ-01 and OBJ-06 only assert that the correct result is not shown before completion.",
+      "The exact display format for results (trailing zeros, floating-point rounding such as 0.1 + 0.2, thousands separators) is unknown. Samples are chosen to avoid floating-point ambiguity.",
+      "The behavior of chained operations (for example 1 + 2 + 3 =) and of operator replacement is unknown.",
+      "The behavior of pressing = with no operator or with an incomplete expression is unknown.",
+      "Whether the delay is applied to every key press or only to the = key is unknown. Only the wait before the result is asserted.",
+      "The tolerance appropriate for timing measurement depends on network, browser and machine load, and has to be fixed by the evaluator before the run.",
+      "Whether the C key also resets the delay input is unknown. Only the calculator screen and pending operation are asserted.",
+      "Whether the page persists state across reloads is unknown. Each objective should start from a freshly loaded page."
+    ],
+    "limits": [
+      "The inventory rests only on the visible page description and basic arithmetic as read before any product under evaluation was run. No tool was used and the page was not opened during this inventory, so the control list is taken as given in the request and has not been independently confirmed.",
+      "Timing assertions (OBJ-06) are sensitive to browser and network conditions, so a single measurement is weak evidence and should be repeated within the time bound.",
+      "Hidden behavior, source code, scripts and network traffic were not inspected, so any internal implementation of the delay is unknown.",
+      "Results hold only for one worker, one anonymous session, one page and the bounded time window, and do not generalize to other browsers or sessions."
+    ]
+  }
+}
