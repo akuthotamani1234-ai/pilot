@@ -110,6 +110,7 @@ class ContractRuntime:
         inputs = []
         for index, step in enumerate(flow.steps, 1):
             with self.timeline.action(step.model_dump(), index, flow.id):
+                reviewed_sort = False
                 if step.reference:
                     captured_input = self.case_values[step.reference]
                     inputs.append(dict(step=f"{flow.id}:{index}", variable=step.reference,
@@ -181,7 +182,7 @@ class ContractRuntime:
                     if (self.contract.generated_web or self.contract.advanced_web) and step.action in ("fill", "check", "uncheck", "select", "tap"):
                         action = "search" if step.purpose == "test_form" else step.action
                         if flow.workflow:
-                            self.adapter.validate_workflow_control(step)
+                            reviewed_sort = self.adapter.validate_workflow_control(step) == "order"
                         if table:
                             self.adapter.bind_table(flow, filled=step.purpose=="test_form")
                             if step.purpose!="test_form":
@@ -195,7 +196,7 @@ class ContractRuntime:
                                 if witness is not None:
                                     self.adapter.wait_for_order_witness(
                                         witness, timeout_s=min(14, max(0, self.deadline - time.monotonic())))
-                        else:
+                        elif not reviewed_sort:
                             self.adapter.validate_control(self._find(step.locator), action)
                         if step.action != "tap":
                             self.adapter.reserve_action()
@@ -308,7 +309,8 @@ class ContractRuntime:
                         self.adapter.long_press(element)
                     elif step.action == "tap":
                         identity = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", self.adapter.identity(element)).replace("_", " ")
-                        if self._blocked(identity, navigation=step.purpose == "navigation"):
+                        guarded_identity = re.sub(r"\bsort\b", "", identity, flags=re.I) if reviewed_sort else identity
+                        if self._blocked(guarded_identity, navigation=step.purpose == "navigation"):
                             raise ValueError("Blocked an irreversible live control")
                         opens_login_screen = bool(
                             re.search(r"\b(open|go to)\s+(the\s+)?(login|log in|sign in)\s+(screen|page)\b", identity, re.I)

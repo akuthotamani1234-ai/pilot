@@ -180,7 +180,7 @@ class Step(Model):
     purpose: Literal["navigation", "test_form"] = "navigation"
     reference: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9_]{0,30}$")
     witness: Literal["paged", "ordered"] | None = None
-    relation: Literal["complete", "ordered", "partition", "permutation", "restored", "subset", "contains", "disjoint"] | None = None
+    relation: Literal["complete", "ordered", "monotonic", "partition", "permutation", "restored", "subset", "contains", "disjoint"] | None = None
     operands: list[str] = Field(default_factory=list, max_length=10)
     reveal_panel: str | None = Field(default=None, pattern=r"^#[a-zA-Z][\w-]{0,60}$")
     sensitive: bool = False
@@ -702,7 +702,7 @@ class Contract(Model):
                     if step.reference and bindings.get(step.reference) != "text":
                         raise ValueError("Unknown or incompatible text reference")
                     operand_type = ("paged" if step.relation == "complete" else
-                                    "ordered" if step.relation == "ordered" else "collection")
+                                    "ordered" if step.relation in ("ordered", "monotonic") else "collection")
                     if any(bindings.get(ref) != operand_type for ref in step.operands):
                         raise ValueError("Unknown or incompatible collection reference")
                     types = {"capture_text": "text", "capture_title": "text",

@@ -17,7 +17,7 @@ def paths(operations, start, *, depth=4):
                 frontier.append((operation.destination, path, visited | {operation.destination}))
 
 
-def compose_table(sample, operations, atomic, model):
+def compose_table(sample, operations, model):
     """The schema and bound transitions constrain which relations are applicable."""
     proposals = []
 
@@ -42,34 +42,89 @@ def compose_table(sample, operations, atomic, model):
         )
 
     for path in paths(operations.values(), "entry"):
-        if len(path) >= 3 and path[-1].kind == "resize" and all(op.kind == "paginate" for op in path[:-1]):
+        if tuple(op.kind for op in path) == ("resize", "order"):
+            propose(
+                path,
+                "Sort the expanded view and retain the same records",
+                [
+                    path[0].step,
+                    step("snapshot_collection", table, value="expanded", witness="ordered"),
+                    path[1].step,
+                    step("snapshot_collection", table, value="ordered", witness="ordered"),
+                    step("assert_relation", table, relation="ordered", operands=["expanded", "ordered"]),
+                ],
+            )
+            continue
+        if len(path) >= 2 and path[-1].kind == "resize" and all(op.kind == "paginate" for op in path[:-1]):
+            reported = sample.get("range")
+            pager = sample.get("pager")
+            witnessed = bool(
+                reported
+                and all(type(n) is int for n in reported)
+                and pager == dict(page=1, next=True, previous=False)
+                and reported[0] == 1
+                and reported[1] == len(sample["rows"])
+                and reported[1] * (len(path) - 1) < reported[2] <= reported[1] * len(path)
+                and reported[2] <= int(path[-1].step["value"])
+                and (
+                    sample.get("keys")
+                    or any(h.casefold() in {"id", "key", "identifier", "rank"} for h in sample["columns"])
+                )
+            )
+            witness = {"witness": "paged"} if witnessed else {}
             captures = ["entry"]
-            steps = [step("snapshot_collection", table, value="entry")]
+            steps = [step("snapshot_collection", table, value="entry", **witness)]
             for operation in path[:-1]:
                 captures.append(operation.destination)
-                steps.extend([operation.step, step("snapshot_collection", table, value=operation.destination)])
+                steps.extend(
+                    [operation.step, step("snapshot_collection", table, value=operation.destination, **witness)]
+                )
             steps.extend(
                 [
                     path[-1].step,
-                    step("snapshot_collection", table, value="expanded"),
-                    step("assert_relation", table, relation="partition", operands=["expanded", *captures]),
+                    step("snapshot_collection", table, value="expanded", **witness),
+                    step(
+                        "assert_relation",
+                        table,
+                        relation="complete" if witnessed else "partition",
+                        operands=["expanded", *captures],
+                    ),
                 ]
             )
-            propose(path, "Reconcile the observed pages against the expanded collection", steps)
+            title = (
+                "Verify terminal pagination and reconcile the reported total"
+                if witnessed
+                else "Reconcile the observed pages against the expanded collection"
+            )
+            propose(path, title, steps)
             continue
-        if tuple(op.kind for op in path) != ("paginate", "query"):
+        kinds = tuple(op.kind for op in path)
+        if kinds not in (("paginate", "query"), ("order", "paginate", "query")):
             continue
-        column = next(
-            (int(f["steps"][-1]["value"].partition(":")[2]) for f in atomic if f["basis"] == "Reviewed table search"),
-            None,
-        )
+        column = path[-1].column
         if column is None:
             continue
         cell = f":nth-match({table} > tbody > tr:visible > td:nth-child({column + 1}), 1)"
-        query = {k: v for k, v in path[1].step.items() if k != "value"}
+        query = {k: v for k, v in path[-1].step.items() if k != "value"}
+        sorted_prefix = kinds[0] == "order"
+        before = (
+            [path[0].step, step("snapshot_collection", table, value="ordered_entry", witness="ordered")]
+            if sorted_prefix
+            else []
+        )
+        after = (
+            [
+                step("snapshot_collection", table, value="ordered_next", witness="ordered"),
+                step("assert_relation", table, relation="monotonic", operands=["ordered_entry", "ordered_next"]),
+            ]
+            if sorted_prefix
+            else []
+        )
         steps = [
+            *before,
             step("snapshot_collection", table, value="entry"),
-            path[0].step,
+            path[-2].step,
+            *after,
             step("snapshot_collection", table, value="next_page"),
             step("assert_relation", table, relation="disjoint", operands=["entry", "next_page"]),
             step("capture_text", cell, value="off_page"),
@@ -79,5 +134,10 @@ def compose_table(sample, operations, atomic, model):
             step("assert_relation", table, relation="disjoint", operands=["entry", "filtered"]),
             step("assert_same", cell, value="off_page"),
         ]
-        propose(path, "Retrieve an off-page value through the linked search", steps)
+        title = (
+            "Maintain numeric order across pages and retrieve an off-page record"
+            if sorted_prefix
+            else "Retrieve an off-page value through the linked search"
+        )
+        propose(path, title, steps)
     return proposals

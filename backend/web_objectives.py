@@ -836,6 +836,14 @@ TABLE_SAMPLE = r"""tableId => {
    return ['ascending','descending'].includes(dir) && h.tabIndex>=0 && !h.onclick &&
      !h.closest('form,[contenteditable]') && !h.querySelector('a,button,input');
  });
+ const sorted=headers.map((h,i)=>[i,h.getAttribute('aria-sort')])
+   .filter(([,d])=>['ascending','descending'].includes(d));
+ const sortControls=headers.flatMap((h,i)=>{
+   const matches=[...h.querySelectorAll('[role=button][aria-label]')].filter(e=>visible(e)&&
+     accessible(e)&&e.tabIndex>=0&&e.getAttribute('aria-disabled')!=='true'&&
+     /:\s*activate to (?:reverse )?sort(?: (?:ascending|descending))?$/i.test(e.getAttribute('aria-label')));
+   return matches.length===1&&h.querySelectorAll('[role=button][aria-label]').length===1?[i]:[];
+ });
  const localPage=[...document.querySelectorAll('button[aria-controls],a[aria-controls]')].filter(e=>
    linked(e)&&visible(e)&&!e.form&&!e.onclick&&!e.closest('form,[contenteditable]')&&
    !e.disabled&&e.getAttribute('aria-disabled')!=='true'&&/^[234]$/.test(text(e))&&
@@ -868,7 +876,7 @@ TABLE_SAMPLE = r"""tableId => {
  const pages=[...document.querySelectorAll('a[href]')].filter(a=>visible(a)&&!a.onclick&&!a.target&&
    !a.closest('form,[contenteditable],[role=dialog]')&&!a.hasAttribute('download')&&a.origin===location.origin&&
    a.pathname===location.pathname&&!a.hash&&/^\?(page|page_num|p)=2$/.test(a.search)&&text(a)==='2');
- return {columns,rows,controls,orders,tableId,pager,range,keys,keysSource,
+ return {columns,rows,controls,orders,tableId,pager,range,keys,keysSource,sortControls,orderedBy:sorted.length===1?sorted[0]:null,
    localPage:localPage.filter(e=>text(e)==='2').length===1&&/^[a-z][\w-]{0,60}$/i.test(t.id)?t.id:null,
    pageLabels:localPage.map(text),next:tables.length===1&&pages.length===1?pages[0].getAttribute('href'):null};
 }"""
@@ -1164,7 +1172,7 @@ def autonomous_plan(url, *, exploration_budget=0, exploration_depth=4, page_budg
                     flows.extend(atomic)
                     from .web_operations import local_bindings
                     from .web_workflows import compose_table
-                    flows.extend(compose_table(sample, local_bindings(sample, atomic), atomic, model.data))
+                    flows.extend(compose_table(sample, local_bindings(sample, atomic), model.data))
             initial_state = model.previous
             entry_document = page.url
             root_records = record_edges(page, url, candidates)

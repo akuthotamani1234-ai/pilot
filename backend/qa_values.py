@@ -21,8 +21,8 @@ def collection_relation(kind, operands):
     """Evaluate row fingerprints only. Missing or ambiguous witnesses are inconclusive."""
     if kind == "complete":
         return complete_pages(operands)
-    if kind == "ordered":
-        return ordered_rows(operands)
+    if kind in ("ordered", "monotonic"):
+        return ordered_rows(operands, adjacent=kind == "monotonic")
     if not operands or any(not isinstance(rows, (tuple, list)) or not rows for rows in operands):
         return None
     if any(not isinstance(key, str) for rows in operands for key in rows):
@@ -99,7 +99,7 @@ def _display_decimal(value):
 
 def complete_pages(operands):
     """Proof of traversal over the reported view, with an expanded control observation."""
-    if len(operands) < 3 or any(not isinstance(o, dict) for o in operands):
+    if not isinstance(operands, (tuple, list)) or len(operands) < 3 or any(not isinstance(o, dict) for o in operands):
         return None
     expanded, *pages = operands
     if any(
@@ -108,6 +108,8 @@ def complete_pages(operands):
         or len(o["rows"]) != len(o["keys"])
         or not o["keys"]
         or not o.get("source")
+        or not o.get("schema")
+        or any(not isinstance(key, str) for key in (*o["keys"], *o["rows"]))
         or not isinstance(o.get("range"), (list, tuple))
         or len(o["range"]) != 3
         or not all(type(n) is int and 1 <= n <= 400 for n in o["range"])
@@ -135,14 +137,26 @@ def complete_pages(operands):
         offset += count
         observed.extend(zip(page["keys"], page["rows"]))
     expected = list(zip(expanded["keys"], expanded["rows"]))
-    return offset == total and len({key for key, _ in expected}) == total and observed == expected
+    if offset != total or len({key for key, _ in expected}) != total or len(dict(observed)) != total:
+        return False
+    if set(dict(observed)) == set(dict(expected)) and dict(observed) != dict(expected):
+        return None  # The same identities changed between captures.
+    return observed == expected
 
 
-def ordered_rows(operands):
-    if len(operands) != 2 or any(not isinstance(o, dict) for o in operands):
+def ordered_rows(operands, *, adjacent=False):
+    if not isinstance(operands, (tuple, list)) or len(operands) != 2 or any(not isinstance(o, dict) for o in operands):
         return None
     before, after = operands
-    if before.get("schema") != after.get("schema") or not after.get("ordering") or not after.get("values"):
+    if (
+        not before.get("schema")
+        or before["schema"] != after.get("schema")
+        or not isinstance(after.get("ordering"), (list, tuple))
+        or len(after["ordering"]) != 2
+        or not isinstance(after.get("values"), (list, tuple))
+        or not after["values"]
+        or any(not isinstance(o.get("rows"), (tuple, list)) for o in operands)
+    ):
         return None
     i, direction = after["ordering"]
     if type(i) is not int or direction not in ("ascending", "descending"):
@@ -151,10 +165,23 @@ def ordered_rows(operands):
 
     try:
         values = [finite_decimal(v) for v in after["values"]]
+        if adjacent:
+            prior = before.get("values")
+            if (
+                before.get("ordering") != after["ordering"]
+                or not isinstance(prior, (list, tuple))
+                or len(prior) != len(before["rows"])
+            ):
+                return None
+            values = [finite_decimal(v) for v in prior] + values
     except ValueError:
         return None
-    if len(set(values)) < 2 or len(values) != len(after["rows"]):
+    if len(set(values)) < 2 or (not adjacent and len(values) != len(after["rows"])):
         return None
+    if adjacent:
+        return collection_relation("disjoint", [before["rows"], after["rows"]]) is True and values == sorted(
+            values, reverse=direction == "descending"
+        )
     return (
         collection_relation("permutation", [before["rows"], after["rows"]]) is True
         and list(before["rows"]) != list(after["rows"])

@@ -517,7 +517,7 @@ class BrowserContractAdapter:
         self.page.wait_for_load_state("domcontentloaded", timeout=8000)
         for sample in observed_tables(self.page):
             atomic = table_cases(sample, self.page.url)
-            candidates = compose_table(sample, local_bindings(sample, atomic), atomic, {})
+            candidates = compose_table(sample, local_bindings(sample, atomic), {})
             if any(Flow.model_validate(raw) == flow for raw in candidates):
                 self.workflow_table = sample.get("tableId")
                 self.local_table_only = True
@@ -533,6 +533,9 @@ class BrowserContractAdapter:
             raise ValueError("Workflow collection changed")
         selector = step.locator.value
         if step.action == "tap" and self.workflow_table:
+            from .web_operations import sort_selector
+            if any(selector == sort_selector(self.workflow_table, i) for i in sample.get("sortControls", [])):
+                return "order"
             for label in ("2", "3", "4"):
                 if (sample.get("pageLabels", []).count(label) == 1
                         and selector == f':is(button,a)[aria-controls="{self.workflow_table}"]:text-is("{label}")'):

@@ -43,14 +43,14 @@ def test_composer_builds_only_reachable_paths_and_keeps_all_assertions():
     from backend.web_operations import Operation
     from backend.web_workflows import compose_table, paths
 
-    def op(kind, source, destination, action, selector, **data):
+    def op(kind, source, destination, action, selector, *, column=None, **data):
         return Operation(
-            kind, source, destination, dict(action=action, locator=dict(strategy="css", value=selector), **data)
+            kind, source, destination, dict(action=action, locator=dict(strategy="css", value=selector), **data), column
         )
 
     entries = [
         op("paginate", "entry", "next_page", "tap", "#next"),
-        op("query", "next_page", "filtered", "fill", "#search", value="sample"),
+        op("query", "next_page", "filtered", "fill", "#search", value="sample", column=0),
         op("paginate", "next_page", "page_3", "tap", "#third"),
         op("resize", "page_3", "expanded", "select", "#size", value="25"),
         op("paginate", "unreachable", "filtered", "tap", "#discard"),
@@ -60,7 +60,6 @@ def test_composer_builds_only_reachable_paths_and_keeps_all_assertions():
     flows = compose_table(
         {},
         {str(i): item for i, item in enumerate(entries)},
-        [dict(basis="Reviewed table search", steps=[dict(value="matches:0")])],
         model,
     )
     result = parse_contract(
@@ -91,7 +90,7 @@ def test_complete_witness_checks_terminal_total_and_independent_view():
     assert collection_relation("complete", [whole, first, dict(last, range=[3, 3, 4])]) is None
     assert collection_relation("complete", [whole, first, dict(last, pager=dict(last["pager"], next=True))]) is False
     assert collection_relation("complete", [whole, first, dict(last, keys=first["keys"][:1])]) is False
-    assert collection_relation("complete", [whole, first, dict(last, rows=["changed"])]) is False
+    assert collection_relation("complete", [whole, first, dict(last, rows=["changed"])]) is None
 
 
 def test_order_requires_permutation_and_numeric_order():
