@@ -346,7 +346,7 @@ def _share_pending_call(func):
 @_share_pending_call
 def ask_llm(prompt: str, system: str = "", temperature: float = 0.2,
             agent: str = "", page: str = "", test: str = "", images: list[bytes] | None = None, response_schema: dict | None = None,
-            timeout_s: float | None = None, max_attempts: int = 3) -> str:
+            timeout_s: float | None = None, max_attempts: int = 3, max_output: int | None = None) -> str:
     """Send a prompt, return the text answer. Retries when the AI service is busy (HTTP 429 / 5xx).
 
     agent / page / test only label the call for the cost report (backend/cost.py).
@@ -380,6 +380,8 @@ def ask_llm(prompt: str, system: str = "", temperature: float = 0.2,
         concurrency = 0
         try:
             schema_args = {"response_schema": response_schema} if response_schema is not None else {}
+            if provider == "ollama" and max_output is not None:
+                schema_args.update(max_output=max_output, keep_alive="2m")
             if jira_only and provider in _worker_quota:
                 message, details = _worker_quota[provider]
                 raise LLMError(message, diagnostics={**details, "cached": True})

@@ -2493,9 +2493,16 @@ def _llm_flows(flows: list[dict], pages: dict[str, dict]) -> str:
                          "assert the selected count and captured values on the cart. Explicitly assert "
                          "len(summary_rows) == len(cart_rows), equality of quantities by name, and "
                          "sorted(summary_rows) == sorted(cart_rows). Include all three fields in each tuple.")
-    code = extract_code(ask_llm(load_prompt("script_generator").format(pages=data, cases=cases, checkout_rule=rule),
-                                system=SYSTEM,
-                                agent="script_generator", page="site"))
+    short_local_case = (settings.llm_provider == "ollama" and settings.objective_focus and len(flows) == 1
+                        and len(flows[0].get("steps") or ()) <= 5 and not flows[0].get("requirement_test"))
+    generation = {"max_output": 640, "max_attempts": 1, "temperature": 0} if short_local_case else {}
+
+    def generate(prompt):
+        if short_local_case:
+            prompt += "\nWrite one compact test, include every required assertion, and stop after the final line."
+        return extract_code(ask_llm(prompt, system=SYSTEM, agent="script_generator", page="site", **generation))
+
+    code = generate(load_prompt("script_generator").format(pages=data, cases=cases, checkout_rule=rule))
 
     def problem(c: str) -> str | None:
         err = validate_script(c) or grounding_problem(c, used, _requirement_evidence())
@@ -2531,15 +2538,14 @@ def _llm_flows(flows: list[dict], pages: dict[str, dict]) -> str:
     if err:  # one self-repair attempt (with the real controls when a selector was the problem)
         hint = ("\nREAL CONTROLS OF THE PAGES (use these selectors exactly):\n" + observed_controls_hint(used)
                 if "not observed" in err.lower() else "")
-        code = snapped(extract_code(ask_llm(load_prompt("fix_script").format(error=err, code=code) + hint + "\nWORKFLOW RULES:\n" + rule + "\nTEST CASES:\n" + cases
-                                            + "\nOBSERVED PAGES (use only this evidence):\n" + data,
-                                            system=SYSTEM, agent="script_generator", page="site")))
+        code = snapped(generate(load_prompt("fix_script").format(error=err, code=code) + hint + "\nWORKFLOW RULES:\n" + rule
+                                + "\nTEST CASES:\n" + cases + "\nOBSERVED PAGES (use only this evidence):\n" + data))
         err = problem(code)
     if err and any(f.get("my_test") for f in flows):  # the owner's / Jira tests: reach the page, check what is certain
-        code = snapped(extract_code(ask_llm(load_prompt("fix_script").format(error=err, code=code) + UNSEEN_PAGE_HINT + "\nWORKFLOW RULES:\n" + rule + "\nTEST CASES:\n" + cases
-                                    + "\nREAL CONTROLS OF THE PAGES (use these selectors exactly):\n"
-                                    + observed_controls_hint(used) + "\nOBSERVED PAGES (use only this evidence):\n" + data,
-                                    system=SYSTEM, agent="script_generator", page="site")))
+        code = snapped(generate(load_prompt("fix_script").format(error=err, code=code) + UNSEEN_PAGE_HINT
+                                + "\nWORKFLOW RULES:\n" + rule + "\nTEST CASES:\n" + cases
+                                + "\nREAL CONTROLS OF THE PAGES (use these selectors exactly):\n"
+                                + observed_controls_hint(used) + "\nOBSERVED PAGES (use only this evidence):\n" + data))
         err = problem(code)
     if err:
         raise LLMError(f"the AI's test code failed the checks: {err}")

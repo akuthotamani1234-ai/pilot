@@ -65,6 +65,18 @@ def test_timeout_and_invalid_json_messages_preserve_llmerror_cause(monkeypatch, 
         llm._ask_once("x", "", 0)
 
 
+def test_local_generation_bound_is_forwarded_without_unloading(monkeypatch, quiet_cost):
+    monkeypatch.setattr(llm.settings, "llm_provider", "ollama")
+
+    def complete(prompt, system, temperature, images, **kwargs):
+        assert kwargs["max_output"] == 640
+        assert kwargs["keep_alive"] == "2m"
+        return "completed", 10, 2
+
+    monkeypatch.setattr(llm, "_ask_once", complete)
+    assert llm.ask_llm("a small script", max_output=640, max_attempts=1) == "completed"
+
+
 @pytest.mark.parametrize("status,needle", [
     (401, r"rejected the API key \(HTTP 401\)"),
     (429, r"rate-limited \(HTTP 429\)"),
