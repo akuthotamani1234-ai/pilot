@@ -42,6 +42,40 @@ def range_rejection(observation, expression):
     return None
 
 
+def row_verdict(rule, facts):
+    """Recompute the relation from redacted aggregate evidence, never a click receipt."""
+    if not isinstance(facts, dict) or not isinstance(rule, str):
+        return None
+    keys = ("before", "after", "added", "removed", "mismatches")
+    if any(type(facts.get(k)) is not int or facts[k] < 0 for k in keys):
+        return None
+    old, new, added, removed, bad = (facts[k] for k in keys)
+    if not old or not new or old - removed != new - added or removed > old or bad > new:
+        return None
+    kind = rule.split(":")[0]
+    if facts.get("transport") not in ("GET", "local"):
+        return None
+    if facts["transport"] == "GET" and (type(facts.get("response")) is not int or not 200 <= facts["response"] < 300):
+        return None
+    if kind == "expanded":
+        limit = facts.get("limit")
+        ok = type(limit) is int and new == limit and new > old and removed == 0
+    elif kind == "disjoint":
+        ok = new > 0 and added == new
+    elif kind == "matches":
+        ok = new > 0 and bad == 0 and removed > 0
+    elif kind in ("ascending", "descending"):
+        ok = old == new and added == removed == 0 and facts.get("reordered") is True and facts.get("direction") == kind
+    elif kind == "difference":
+        sample = facts.get("sample")
+        if not isinstance(sample, list) or len(sample) != 3 or not all(type(x) is int for x in sample):
+            return None
+        ok = old == new and added == removed == 0 and bad == 0 and sample[0] - sample[1] == sample[2]
+    else:
+        return None
+    return rule if ok else "inconsistent"
+
+
 class BrowserContractAdapter:
     def __init__(self, page, start_url, contract, stop_path=None):
         if contract.android_package:
@@ -61,6 +95,7 @@ class BrowserContractAdapter:
         self.stop_path = Path(stop_path) if stop_path else None
         self.origins = {origin(start_url), *[origin(u) for u in contract.allowed_origins]}
         self.approved_destination = None
+        self.local_table_only = False
         self.search_destination = None
         self.search_status = None
         self.document_error = None
@@ -204,6 +239,96 @@ class BrowserContractAdapter:
                 raise ValueError("Only an identified read-only search is permitted")
         if action == "tap" and element.evaluate("e => !!e.form || !!e.closest('form')"):
             raise ValueError("Generated form submissions are unavailable")
+
+    def bind_table(self, flow, *, filled=False):
+        """Recompile the approved observations, including exact destination, before dispatch."""
+        from .web_objectives import TABLE_SAMPLE, table_cases
+        from .qa_contracts import Flow
+
+        self.guard()
+        if self.page.url != self.start_url or self.surface != self.page:
+            raise ValueError("Table entry changed")
+        self.page.wait_for_load_state("domcontentloaded", timeout=8000)
+        selector = flow.steps[-1].locator.value
+        self.page.locator(selector).wait_for(state="visible", timeout=5000)
+        self.table_id = selector.split(":")[0].partition("#")[2] or None
+        sample = self.page.evaluate(TABLE_SAMPLE, self.table_id)
+        if not sample:
+            raise ValueError("No unambiguous public table")
+        if filled:
+            field = flow.steps[3]
+            matches = [c for c in sample["controls"] if c.get("id") and "#" + c["id"] == field.locator.value]
+            if len(matches) != 1 or matches[0]["initial"] != field.value:
+                raise ValueError("Changed query input")
+            matches[0]["initial"] = ""
+        candidates = table_cases(sample, self.page.url)
+        if not any(Flow.model_validate(raw) == flow for raw in candidates):
+            raise ValueError("Control, route, schema or witness differs from approval")
+        self.table_before = sample
+        self.table_flow = flow
+        route = next((s.value for s in flow.steps if s.action == "assert_url"), None)
+        self.local_table_only = not route
+        if route:
+            self.approved_destination = self.search_destination = self.page.url + "?" + route.split("?", 1)[1]
+            self.search_status = None
+
+    def observe_rows(self, rule):
+        from .web_objectives import TABLE_SAMPLE
+
+        current = self.page.evaluate(TABLE_SAMPLE, self.table_id)
+        if not current or current["columns"] != self.table_before["columns"]:
+            return None
+        if self.search_destination and (not self.search_status or self.page.url != self.search_destination):
+            return None
+        before = self.table_before["rows"]
+        after = current["rows"]
+        from collections import Counter
+
+        previous, observed = (Counter(map(tuple, rows)) for rows in (before, after))
+        added = sum((observed - previous).values())
+        removed = sum((previous - observed).values())
+        facts = dict(
+            before=len(before),
+            after=len(after),
+            added=added,
+            removed=removed,
+            response=self.search_status,
+            transport="GET" if self.search_destination else "local",
+            mismatches=0,
+        )
+        kind, *indices = rule.split(":")
+        if kind == "expanded":
+            facts["limit"] = int(next(s.value for s in self.table_flow.steps if s.action == "select"))
+        elif kind == "matches":
+            control = next(s for s in self.table_flow.steps if s.action in ("select", "fill"))
+            term = control.value
+            if control.action == "select":
+                term = next(
+                    label
+                    for c in self.table_before["controls"]
+                    if c.get("selector") == control.locator.value
+                    for v, label in c["options"]
+                    if v == term
+                )
+            facts["mismatches"] = sum(row[int(indices[0])].casefold() != term.casefold() for row in after)
+        elif kind in ("ascending", "descending"):
+            from .qa_contracts import finite_decimal
+
+            values = [finite_decimal(r[int(indices[0])]) for r in after]
+            facts["reordered"] = before != after
+            facts["direction"] = (
+                "ascending"
+                if values == sorted(values)
+                else "descending"
+                if values == sorted(values, reverse=True)
+                else "unordered"
+            )
+        elif kind == "difference":
+            a, b, c = map(int, indices)
+            facts["mismatches"] = sum(int(r[a]) - int(r[b]) != int(r[c]) for r in after)
+            facts["sample"] = [int(after[0][a]), int(after[0][b]), int(after[0][c])]
+        self.rows_observation = facts
+        return row_verdict(rule, facts)
 
     def validate_retrieval(self, flow, button, *, filled):
         from .web_objectives import GET_SEARCH, safe_detail
@@ -384,6 +509,8 @@ class BrowserContractAdapter:
 
     def observe_property(self, step):
         from .qa_contracts import displayed_number
+        if step.action == "assert_rows":
+            return self.observe_rows(step.value)
         if step.action == "assert_url":
             from playwright.sync_api import TimeoutError as PlaywrightTimeout
 
@@ -823,6 +950,8 @@ def run_contracts(run_dir, url, contract_value, headless=True, completed=None, s
                         from .swarm import is_payment_url
                         if (contract.approved_web_ids and request.is_navigation_request()
                                 and is_payment_url(request.url)):
+                            route.abort("blockedbyclient")
+                        elif runtime.adapter.local_table_only and request.is_navigation_request():
                             route.abort("blockedbyclient")
                         elif (runtime.adapter.search_destination and request.is_navigation_request() and
                               (request.method != "GET" or request.frame != page.main_frame or request.redirected_from

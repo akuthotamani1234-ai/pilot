@@ -793,6 +793,318 @@ def prioritize_link(page, queue, seen, model, planner, goal, deadline, depth, mo
     return receipt, adapter
 
 
+# Capture only a single rectangular, public result set. Raw cells remain local.
+TABLE_SAMPLE = r"""tableId => {
+ const visible=e=>e.getClientRects().length && getComputedStyle(e).visibility==='visible';
+ const tables=[...document.querySelectorAll('table')].filter(visible);
+ if(!tables.length || location.hash || (!tableId && tables.length!==1)) return null;
+ const t=tableId?document.getElementById(tableId):tables[0];
+ if(!tables.includes(t)||t.closest('form,[contenteditable],[role=dialog]'))return null;
+ const headers=[...t.querySelectorAll('th')];
+ if(!headers.length || headers.length>24 || new Set(headers.map(h=>h.parentElement)).size!==1 ||
+    t.querySelector('table,input,textarea,select,[contenteditable]') || t.rows.length>501) return null;
+ const text=e=>e.innerText.trim().replace(/\s+/g,' ');
+ const columns=headers.map(text);
+ if(columns.some(h=>!h||h.length>60||/email|address|password|secret|token|phone|birth|customer|employee/i.test(h)))return null;
+ const rows=[...t.rows].filter(r=>visible(r)&&r.querySelector('td')).map(r=>[...r.cells].map(text));
+ if(!rows.length||rows.some(r=>r.length!==columns.length||r.some(s=>s.length>180)))return null;
+ const controls=[];
+ const linked=e=>!!t.id&&e.getAttribute('aria-controls')===t.id;
+ const orders=headers.map((h,i)=>({i,dir:h.getAttribute('aria-sort')})).filter(({i,dir})=>{
+   const h=headers[i];
+   return ['ascending','descending'].includes(dir) && h.tabIndex>=0 && !h.onclick &&
+     !h.closest('form,[contenteditable]') && !h.querySelector('a,button,input');
+ });
+ const localPage=[...document.querySelectorAll('button[aria-controls],a[aria-controls]')].filter(e=>
+   linked(e)&&visible(e)&&!e.form&&!e.onclick&&!e.closest('form,[contenteditable]')&&
+   !e.disabled&&e.getAttribute('aria-disabled')!=='true'&&text(e)==='2'&&
+   (!e.hasAttribute('href')||e.getAttribute('href')==='#'));
+ for(const e of document.querySelectorAll('input,select')){
+   if((!e.id||tables.length>1) && !linked(e))continue;
+   if(!visible(e)||e.disabled||e.onclick||e.oninput||e.onchange||e.multiple||
+      (e.id&&(!/^[a-z][\w-]{0,60}$/i.test(e.id)||document.querySelectorAll('#'+e.id).length!==1)))continue;
+   if(!e.id&&!/^[a-z][\w-]{0,60}$/i.test(t.id))continue;
+   const selector=e.id?'#'+e.id:e.localName+'[aria-controls="'+t.id+'"]';
+   if(document.querySelectorAll(selector).length!==1)continue;
+   const label=[e.labels?.[0]?.innerText,e.placeholder,e.ariaLabel,e.name,e.id].filter(Boolean).join(' ').slice(0,120);
+   if(e.matches('select')&&!e.form&&e.options.length<=80){
+     controls.push({kind:'select',id:e.id,selector,linked:linked(e),label,initial:e.value,options:[...e.options].filter(o=>!o.disabled).map(o=>[o.value,text(o)])});
+     continue;
+   }
+   if(e.type==='search'&&linked(e)&&!e.form&&!e.readOnly){
+     controls.push({kind:'local_search',selector,label,initial:e.value});
+     continue;
+   }
+   const f=e.form;
+   if(!e.id||!f || f.method!=='get'|| f.target|| f.onsubmit||f.action!==location.href||
+      f.elements.length!==2||e.readOnly||!['search','text'].includes(e.type)||
+      !/^(q|query|search|term)$/i.test(e.name)||!/search/i.test(label))continue;
+   const b=[...f.elements].find(x=>x!==e);
+   if(!b || !visible(b)||!b.matches(':is(button,input)[type=submit]:enabled')||b.name||b.onclick||
+      [...b.attributes].some(a=>a.name.startsWith('form'))||!/^search$/i.test((b.innerText||b.value||'').trim())) continue;
+   controls.push({kind:'search',id:e.id,label,name:e.name,button:b.localName,initial:e.value});
+ }
+ const pages=[...document.querySelectorAll('a[href]')].filter(a=>visible(a)&&!a.onclick&&!a.target&&
+   !a.closest('form,[contenteditable],[role=dialog]')&&!a.hasAttribute('download')&&a.origin===location.origin&&
+   a.pathname===location.pathname&&!a.hash&&/^\?(page|page_num|p)=2$/.test(a.search)&&text(a)==='2');
+ return {columns,rows,controls,orders,tableId,
+   localPage:localPage.length===1&&/^[a-z][\w-]{0,60}$/i.test(t.id)?t.id:null,next:tables.length===1&&pages.length===1?pages[0].getAttribute('href'):null};
+}"""
+
+def observed_tables(page):
+    """Scope only to unambiguous tables. Multiple regions require stable IDs."""
+    ids = page.locator("table:visible").evaluate_all("ts=>ts.map(t=>t.id)")
+    if len(ids) == 1:
+        return [page.evaluate(TABLE_SAMPLE)]
+    return [
+        page.evaluate(TABLE_SAMPLE, key)
+        for key in ids
+        if re.fullmatch(r"[A-Za-z][\w-]{0,60}", key) and ids.count(key) == 1
+    ]
+
+
+def table_cases(sample, url, *, planner=None, data=None):
+    """Compile reviewed relationships from the control, schema and available witnesses."""
+    import time
+    from urllib.parse import urlencode, urljoin
+    from .qa_contracts import public_route_path
+    from .web_state import digest
+
+    path = urlsplit(url).path
+    if (
+        not sample
+        or len(sample["rows"]) < 2
+        or urlsplit(url).query
+        or not public_route_path(path)
+        or not safe_detail(url, url + "?page=2")
+    ):
+        return []
+    columns, rows = sample["columns"], sample["rows"]
+    table = ("table#" + sample["tableId"] if sample.get("tableId") else "table") + ":visible"
+    row_selector = table + " > :is(tbody,thead,tfoot) > tr:visible:has(> td)"
+    flows = []
+
+    def op(action, selector, value=None):
+        return dict(action=action, locator=dict(strategy="css", value=selector), value=value)
+
+    def emit(basis, title, steps):
+        identity = digest([columns, basis, steps])
+        flows.append(dict(id="rows_" + identity, title=title, basis=basis, steps=steps, approved=True))
+
+    def heading(i):
+        return op("assert_text", f"{table} th:nth-child({i + 1})", columns[i])
+
+    def outcome(rule):
+        return op("assert_rows", table, rule)
+
+    def destination(route):
+        return op("assert_url", "html", route)
+
+    count = op("assert_count", row_selector, str(len(rows)))
+    if sample["next"]:
+        ref = sample["next"]
+        route = urlsplit(urljoin(url, ref))
+        if (
+            origin(urljoin(url, ref)) == origin(url)
+            and route.path == path
+            and re.fullmatch(r"(page|page_num|p)=2", route.query)
+            and re.fullmatch(r"[\w:/?.=-]+", ref)
+        ):
+            link = f'a[href="{ref}"]:text-is("2")'
+            emit(
+                "Reviewed table pagination",
+                "Verify that the next result page returns a distinct nonempty batch",
+                [count, op("tap", link), destination(path + "?" + route.query), outcome("disjoint")],
+            )
+    if sample.get("localPage") and not sample["next"]:
+        button = f':is(button,a)[aria-controls="{sample["localPage"]}"]:text-is("2")'
+        emit(
+            "Reviewed table pagination",
+            "Verify a different nonempty batch after paging",
+            [count, op("tap", button), outcome("disjoint")],
+        )
+    for item in sample.get("orders", []):
+        i = item["i"]
+        direction = "descending" if item["dir"] == "ascending" else "ascending"
+        if (
+            not protected(columns[i])
+            and len({row[i] for row in rows}) > 1
+            and all(re.fullmatch(r"[+-]?\d+(?:\.\d+)?", row[i]) for row in rows)
+        ):
+            emit(
+                "Reviewed table order",
+                "Reverse numeric order without adding or losing rows",
+                [heading(i), count, op("tap", heading(i)["locator"]["value"]), outcome(direction + ":" + str(i))],
+            )
+    for control in sample["controls"]:
+        selector = control.get("selector") or "#" + control["id"]
+        label = control["label"]
+        if control["kind"] in ("search", "local_search"):
+            if control["initial"] or protected(label):
+                continue
+            choices = []
+            for i, header in enumerate(columns):
+                term = rows[0][i]
+                if (
+                    re.fullmatch(r"[A-Za-z][A-Za-z0-9 -]{2,48}", term)
+                    and not protected(term)
+                    and len({r[i] for r in rows}) > 1
+                    and not protected(header)
+                ):
+                    choices.append(i)
+            if not choices:
+                continue
+            # Only metadata goes to the model. A chosen index cannot supply text or code.
+            if planner and data is not None and not data.get("table_reasoning"):
+                from .llm import choose_navigation
+
+                budget = data.setdefault(
+                    "table_reasoning", dict(calls=0, max_calls=1, prompt_eval_count=0, eval_count=0, cost_usd=0)
+                )
+                try:
+                    choice = choose_navigation(
+                        planner,
+                        "Which result column is searched by "
+                        + label[:80]
+                        + "? Select the best supported field or abstain.",
+                        [columns[i] for i in choices],
+                        [],
+                        budget,
+                        time.monotonic() + 60,
+                    )
+                except Exception as exc:
+                    budget.update(status="unavailable", error=type(exc).__name__)
+                    continue
+                if choice < 0:
+                    budget.update(status="abstained")
+                    continue
+                budget.update(status="selected", column=choices[choice])
+                choices = [choices[choice]]
+            for i in choices:
+                header = columns[i]
+                tokens = lambda s: {w.rstrip("s") for w in re.findall(r"[a-z]{3,}", s.lower())}
+                if (
+                    control["kind"] != "local_search"
+                    and not tokens(label).intersection(tokens(header))
+                    and header.lower() not in ("name", "title")
+                ):
+                    continue
+                term = rows[0][i]
+                if control["kind"] == "local_search":
+                    emit(
+                        "Reviewed table search",
+                        "Filter the linked table by a displayed value",
+                        [
+                            heading(i),
+                            count,
+                            op("assert_value", selector, ""),
+                            op("fill", selector, term),
+                            heading(i),
+                            outcome("matches:" + str(i)),
+                        ],
+                    )
+                    break
+                submit = f"form:has({selector}) {control['button']}[type=submit]"
+                emit(
+                    "Reviewed table search",
+                    "Search for a displayed value and verify filtered result membership",
+                    [
+                        heading(i),
+                        count,
+                        op("assert_value", selector, ""),
+                        op("fill", selector, term),
+                        op("assert_valid", selector, "true"),
+                        dict(op("tap", submit), purpose="test_form"),
+                        destination(path + "?" + urlencode({control["name"]: term})),
+                        heading(i),
+                        outcome("matches:" + str(i)),
+                    ],
+                )
+            continue
+        if protected(label):
+            continue
+        for value, text in control["options"]:
+            if value == control["initial"] or not re.fullmatch(r"[\w .-]{1,50}", value) or protected(value):
+                continue
+            select = op("select", selector, value)
+            if (
+                control.get("linked")
+                and value.isdecimal()
+                and control["initial"] == str(len(rows))
+                and len(rows) < int(value) <= 100
+            ):
+                emit(
+                    "Reviewed table size",
+                    "Increase the linked table page size without losing rows",
+                    [count, select, outcome("expanded")],
+                )
+                break
+            if re.fullmatch(r"per_page|page_size|pagesize|limit", control["id"], re.I):
+                if (
+                    sample["next"]
+                    and value.isdecimal()
+                    and text == value
+                    and str(len(rows)) == control["initial"]
+                    and len(rows) < int(value) <= 100
+                ):
+                    emit(
+                        "Reviewed table size",
+                        "Increase page size and verify retained rows and the new result bound",
+                        [
+                            count,
+                            select,
+                            destination(path + "?" + urlencode({control["id"]: value})),
+                            outcome("expanded"),
+                        ],
+                    )
+                    break
+            for i, header in enumerate(columns):
+                if not re.fullmatch(r"[A-Za-z][A-Za-z0-9 ]{1,40}", header):
+                    continue
+                if header.lower() not in label.lower().replace("_", " "):
+                    continue
+                if text in {r[i] for r in rows} and any(r[i] != text for r in rows):
+                    emit(
+                        "Reviewed table filter",
+                        "Filter by a displayed value and check every matching row",
+                        [heading(i), count, select, heading(i), outcome("matches:" + str(i))],
+                    )
+                    break
+    # Explicit arithmetic column conventions. Never learn a divisor from displayed values.
+    for i, h in enumerate(columns):
+        if h.replace(" ", "") not in ("+/-", "±"):
+            continue
+        pairs = [
+            (a, b)
+            for a, x in enumerate(columns)
+            for b, y in enumerate(columns)
+            if re.search(r"\bfor\b", x, re.I)
+            and re.search(r"\bagainst\b", y, re.I)
+            and re.split(r"\bfor\b", x.lower())[0].strip() == re.split(r"\bagainst\b", y.lower())[0].strip()
+        ]
+        if len(pairs) != 1:
+            continue
+        a, b = pairs[0]
+        if any(not re.fullmatch(r"[+-]?\d+", r[j]) for r in rows for j in (a, b, i)):
+            continue
+        emit(
+            "Reviewed table difference",
+            "Reconcile every displayed signed difference against the two operands",
+            [heading(a), heading(b), heading(i), outcome(f"difference:{a}:{b}:{i}")],
+        )
+    if data is not None:
+        data.setdefault("table_bindings", []).append(
+            dict(
+                schema=digest(columns),
+                rows=len(rows),
+                controls=len(sample["controls"]),
+                contracts=[f["id"] for f in flows],
+                status="pending_review" if flows else "no_supported_relation",
+            )
+        )
+    return flows
+
+
 def autonomous_plan(url, *, exploration_budget=0, exploration_depth=4, page_budget=2, prior=None, verified_scope=None, planner=None, target=None, section=None):
     from playwright.sync_api import sync_playwright, Error as BrowserError, TimeoutError as BrowserTimeout
     from .web_state import AccessRestricted, ApplicationModel, ready
@@ -823,6 +1135,9 @@ def autonomous_plan(url, *, exploration_budget=0, exploration_depth=4, page_budg
                 flows = property_flows(candidates["fields"])
                 flows.extend(relationship_flows(candidates, model.data, expand_options=True)
                              if verified_scope is not None else relationship_flows(candidates, model.data))
+            if prior is None and not target:
+                for sample in observed_tables(page):
+                    flows.extend(table_cases(sample, page.url, planner=planner, data=model.data))
             initial_state = model.previous
             entry_document = page.url
             root_records = record_edges(page, url, candidates)

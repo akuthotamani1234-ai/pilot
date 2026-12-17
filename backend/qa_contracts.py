@@ -171,7 +171,7 @@ class Step(Model):
         # Android Chrome: open a page of the approved website, and check (then close) a browser message (alert)
         "open",
         "assert_alert",
-        "capture_title", "assert_title", "capture_text", "assert_same", "capture_number", "cart_add", "cart_update", "assert_membership", "assert_order", "assert_items", "check", "uncheck", "assert_value", "assert_valid", "assert_range_rejected", "assert_url", "assert_number", "assert_count",
+        "capture_title", "assert_title", "capture_text", "assert_same", "capture_number", "cart_add", "cart_update", "assert_membership", "assert_order", "assert_items", "check", "uncheck", "assert_value", "assert_valid", "assert_range_rejected", "assert_url", "assert_number", "assert_count", "assert_rows",
     ]
     locator: Locator | None = None
     target: Locator | None = None
@@ -361,7 +361,9 @@ def membership_control(steps):
 
 
 class Flow(Model):
-    basis: Literal["Declared document destination", "Reviewed GET retrieval", "Approved disposable basket", "Reviewed item membership", "Reviewed exact name search", "Reviewed page transition", "Reviewed line arithmetic", "Reviewed price sort direction", "Declared field constraints", "Native radio group exclusion",
+    basis: Literal["Reviewed table search", "Reviewed table pagination", "Reviewed table size",
+                   "Reviewed table difference", "Reviewed table filter", "Reviewed table order",
+                   "Declared document destination", "Reviewed GET retrieval", "Approved disposable basket", "Reviewed item membership", "Reviewed exact name search", "Reviewed page transition", "Reviewed line arithmetic", "Reviewed price sort direction", "Declared field constraints", "Native radio group exclusion",
                    "Approved filter and restoration property", "Approved option retention",
                    "Declared numeric ordering", "Independent checkbox states",
                    "Declared control relationship", "Approved cross-page consistency"] | None = None
@@ -516,6 +518,28 @@ class Contract(Model):
                                "assert_count", "assert_checked", "assert_valid"}
                     if self.advanced_web:
                         allowed.update({"assert_range_rejected", "capture_title", "assert_title", "capture_text", "assert_same", "capture_number", "cart_add", "cart_update", "assert_membership", "assert_order", "assert_items"})
+                    if (flow.basis or "").startswith("Reviewed table "):
+                        if (not self.advanced_web or flow.frame or flow.isolated or
+                                steps[-1].action != "assert_rows" or not steps[-1].locator or
+                                not re.fullmatch(r"table(?:#[A-Za-z][\w-]{0,60})?:visible", steps[-1].locator.value) or
+                                not re.fullmatch(r"disjoint|expanded|matches:\d{1,2}|difference:\d{1,2}:\d{1,2}:\d{1,2}|(?:ascending|descending):\d{1,2}",steps[-1].value or "") or
+                                any(s.action=="assert_rows" for s in steps[:-1])):
+                            raise ValueError("Invalid reviewed table outcome")
+                        # Enforce the operation class before scheduling. The adapter then
+                        # rebuilds the exact steps from the live table before dispatch.
+                        rule = steps[-1].value.split(":")[0]
+                        expected = {
+                            "Reviewed table search": ({"matches"}, [["fill"], ["fill","tap"]]),
+                            "Reviewed table pagination": ({"disjoint"}, [["tap"]]),
+                            "Reviewed table size": ({"expanded"}, [["select"]]),
+                            "Reviewed table filter": ({"matches"}, [["select"]]),
+                            "Reviewed table order": ({"ascending","descending"}, [["tap"]]),
+                            "Reviewed table difference": ({"difference"}, [[]]),
+                        }[flow.basis]
+                        actions = [s.action for s in steps if not s.action.startswith("assert_")]
+                        if rule not in expected[0] or actions not in expected[1]:
+                            raise ValueError("Action or assertion differs from the reviewed table relationship")
+                        allowed.add("assert_rows")
                     if flow.basis == "Declared document destination":
                         if (not self.advanced_web or len(steps) != 3
                                 or steps[0].action != "assert_visible" or steps[0].value != "true"

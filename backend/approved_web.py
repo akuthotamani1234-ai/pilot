@@ -126,6 +126,10 @@ def classify(record, flow):
             from .qa_web import range_rejection
             if range_rejection(item.get("range_observation") or {}, step.value) != actual:
                 return "inconclusive"
+        if step.action == "assert_rows":
+            from .qa_web import row_verdict
+            if row_verdict(step.value, item.get("rows_observation")) != actual:
+                return "inconclusive"
         if item.get("comparison") == "mismatch":
             return {"precondition": "blocked", "postcondition": "failed"}.get(item.get("state"), "inconclusive")
         if item.get("comparison") != "passed" or " ".join(actual.split()) != " ".join(item["expected"].split()):
@@ -220,6 +224,10 @@ def consistent_pass(row, case=None):
                 or item.get("case_id") != row.get("id") or item.get("comparison") != "passed"
                 or not item.get("type", "").startswith("assert_")):
             return False
+        if item.get("type") == "assert_rows":
+            from .qa_web import row_verdict
+            if row_verdict(expected, item.get("rows_observation")) != actual:
+                return False
         if item.get("type") == "assert_range_rejected":
             from .qa_web import range_rejection
             try:

@@ -100,6 +100,9 @@ class ContractRuntime:
             raise ValueError("This flow and its test environment must be approved")
         if flow.setup_flow:
             self._flow(flow.setup_flow)
+        table = self.contract.advanced_web and (flow.basis or "").startswith("Reviewed table ")
+        if table:
+            self.adapter.bind_table(flow)
         texts = {}
         for index, step in enumerate(flow.steps, 1):
             with self.timeline.action(step.model_dump(), index, flow.id):
@@ -168,7 +171,11 @@ class ContractRuntime:
                     # from being reported as app defects, while making missing UI real test evidence.
                     if (self.contract.generated_web or self.contract.advanced_web) and step.action in ("fill", "check", "uncheck", "select", "tap"):
                         action = "search" if step.purpose == "test_form" else step.action
-                        if (step.action == "select" and self.contract.advanced_web and
+                        if table:
+                            self.adapter.bind_table(flow, filled=step.purpose=="test_form")
+                            if step.purpose!="test_form":
+                                self.adapter.validate_control(self._find(step.locator), action)
+                        elif (step.action == "select" and self.contract.advanced_web and
                                 flow.basis in ("Reviewed price sort direction", "Declared numeric ordering")):
                             self.adapter.validate_price_sort(self._find(step.locator), step.value)
                             if flow.basis == "Declared numeric ordering":
@@ -218,6 +225,8 @@ class ContractRuntime:
                             self.assertion.update(actual=actual, timestamp_ns=time.time_ns())
                             if step.action == "assert_range_rejected":
                                 self.assertion["range_observation"] = self.adapter.range_observation
+                            if step.action == "assert_rows" and actual is not None:
+                                self.assertion["rows_observation"] = self.adapter.rows_observation
                             if actual == self.assertion["expected"]:
                                 self.assertion["comparison"] = "passed"
                                 if getattr(self.adapter, "model", None):
@@ -302,7 +311,9 @@ class ContractRuntime:
                                 from .qa_contracts import navigation_assertion
                                 destination = navigation_assertion(flow.steps, index - 1)
                                 self.adapter.approved_destination = None
-                                if flow.basis == "Reviewed GET retrieval":
+                                if table:
+                                    self.adapter.bind_table(flow, filled=step.purpose=="test_form")
+                                elif flow.basis == "Reviewed GET retrieval":
                                     self.adapter.validate_retrieval(flow, element, filled=True)
                                 elif (flow.basis == "Reviewed page transition" and index < len(flow.steps)
                                       and flow.steps[index].action == "assert_url" and "?" in flow.steps[index].value):
