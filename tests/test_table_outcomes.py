@@ -126,3 +126,39 @@ def test_linked_local_search_can_use_its_observed_id_selector():
     sample = dict(SAMPLE, tableId="records", controls=[
         dict(kind="local_search", selector="#search-records", label="Search", initial="")])
     assert any(flow["basis"] == "Reviewed table search" for flow in table_cases(sample, URL))
+
+
+def test_local_collection_with_no_declared_controls_binds_filter_reset_and_expansion():
+    from backend.qa_values import fingerprint, snapshot_witness
+    from backend.web_operations import local_bindings
+    from backend.web_workflows import compose_table
+    from backend.workflow_evidence import matches_requirements, requirements
+
+    def button(name):
+        return dict(selector=f'button[data-testid="{name}-button"]', identity=name)
+
+    sample = dict(columns=["ID", "Name", "Price", "Date Stocked"],
+                  rows=[["1", "Apple", "2", "Jan"], ["2", "Pear", "3", "Feb"]], controls=[],
+                  tableId=None, local=dict(expand=button("show-more"), filter=dict(
+                      field='input[placeholder="Filter by product name"]', label="filter by product name",
+                      column=1, initial="", apply=button("filter"), reset=button("reset"))))
+    assert not table_cases(sample, URL)
+    flows = contract(compose_table(sample, local_bindings(sample, []), {})).flows
+    assert len(flows) == 2
+    flow = next(f for f in flows if any(s.action == "assert_rows" for s in f.steps))
+    spec = requirements(flow)
+    assertion_id = f"{flow.id}:4"
+    column, query, entry = spec[assertion_id]["visible_query"]
+    digest = fingerprint(snapshot_witness(sample))
+    facts = dict(column=column, query_digest=query, before_rows_digest=digest, before=2, after=1,
+                 added=0, removed=1, mismatches=0, matching=1, retained=1, transport="local")
+    evidence = dict(assertion_id=assertion_id, rows_observation=facts, row_origin=dict(entry, digest=digest))
+    assert matches_requirements([evidence], spec)
+    assert row_verdict("visible_matches:1", facts) == "visible_matches:1"
+    assert row_verdict("visible_matches:1", dict(facts, retained=0)) == "inconsistent"
+    assert row_verdict("visible_matches:1", dict(facts, mismatches=1)) == "inconsistent"
+    for altered in (dict(facts, column=0), dict(facts, query_digest=fingerprint("unknown")),
+                    dict(facts, before_rows_digest=fingerprint("changed"))):
+        assert not matches_requirements([dict(evidence, rows_observation=altered)], spec)
+    sample["local"]["filter"]["reset"]["identity"] = "reset account"
+    assert "local_reset" not in local_bindings(sample, [])

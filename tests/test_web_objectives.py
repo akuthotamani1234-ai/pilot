@@ -5,6 +5,38 @@ from backend.qa_web import run_contracts
 from tests.qa_contract_fixture import ContractFixture
 
 
+def test_catalog_search_uses_business_name_instead_of_card_action(monkeypatch):
+    from types import SimpleNamespace
+
+    from backend import web_objectives
+    from backend.qa_contracts import parse_contract
+    from backend.qa_values import fingerprint
+    from backend.workflow_evidence import matches_requirements, requirements
+
+    source = "https://shop.example.test/products"
+    link = "https://shop.example.test/product_details/1"
+    page = SimpleNamespace(url=source, evaluate=lambda *_: [dict(field="#query", button="#search", key="search")])
+    observation = dict(cardSelector="main > article", links=[dict(href=link, text="View Product")], entities=[])
+    monkeypatch.setattr(web_objectives, "catalog_records", lambda *_: observation)
+    trace = {}
+    assert web_objectives.catalog_retrieval(page, trace) is None
+    assert trace["functional_bindings"][-1]["status"] == "unresolved"
+    observation["entities"] = [dict(href=link, name="Blue Top")]
+    flow = web_objectives.catalog_retrieval(page, trace)
+    result = parse_contract(dict(test_environment=True, advanced_web=True, flows=[flow],
+                                 approved_web_ids=[flow["id"]])).flows[0]
+    assert result.steps[0] == result.steps[-1]
+    assert result.steps[-1].value == "Blue Top" and result.steps[-1].action == "assert_record"
+    assert result.steps[5].value == "/products?search=Blue%20Top"
+    spec = requirements(result, source)
+    witness = dict(assertion_id=f'{flow["id"]}:7', record_path="/product_details/1")
+    receipt = dict(method="GET", status=200, destination_digest=fingerprint(source + "?search=Blue%20Top"))
+    assert matches_requirements([witness], spec, receipt)
+    assert not matches_requirements([witness], spec, dict(receipt, method="POST"))
+    assert not matches_requirements([witness], spec, dict(receipt, destination_digest=fingerprint(source)))
+    assert not matches_requirements([dict(witness, record_path="/product_details/2")], spec, receipt)
+
+
 def test_public_form(tmp_path):
     with ContractFixture(tmp_path / "db") as site:
         url = site.url + "/"

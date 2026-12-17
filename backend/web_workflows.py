@@ -30,9 +30,12 @@ def compose_table(sample, operations, model):
 
     table = ("table#" + sample["tableId"] if sample.get("tableId") else "table") + ":visible"
 
-    def propose(path, title, steps):
+    def propose(path, title, steps, *, basis=None):
         identifier = "workflow_" + digest(steps)
-        proposals.append(dict(id=identifier, title=title, approved=True, steps=steps, workflow=True))
+        proposal = dict(id=identifier, title=title, approved=True, steps=steps, workflow=True)
+        if basis:
+            proposal["basis"] = basis
+        proposals.append(proposal)
         model.setdefault("workflow_candidates", []).append(
             dict(
                 id=identifier,
@@ -46,7 +49,26 @@ def compose_table(sample, operations, model):
         )
 
     for path in paths(operations.values(), "entry"):
-        if tuple(op.kind for op in path) == ("resize", "order"):
+        kinds = tuple(op.kind for op in path)
+        if kinds == ("local_query", "local_filter", "local_reset"):
+            propose(path, "Filter the collection by a known field value and restore the initial records", [
+                step("snapshot_collection", table, value="entry"),
+                path[0].step, path[1].step,
+                step("assert_rows", table, value=f"visible_matches:{path[1].column}"),
+                path[2].step,
+                step("assert_value", path[0].step["locator"]["value"], value=""),
+                step("snapshot_collection", table, value="restored"),
+                step("assert_relation", table, relation="restored", operands=["entry", "restored"]),
+            ], basis="Reviewed local collection")
+            continue
+        if kinds == ("local_expand",):
+            propose(path, "Expand the result collection and retain its existing records", [
+                step("snapshot_collection", table, value="entry"), path[0].step,
+                step("snapshot_collection", table, value="result"),
+                step("assert_relation", table, relation="subset", operands=["result", "entry"]),
+            ], basis="Reviewed local collection")
+            continue
+        if kinds == ("resize", "order"):
             propose(
                 path,
                 "Sort the expanded view and retain the same records",
@@ -102,7 +124,6 @@ def compose_table(sample, operations, model):
             )
             propose(path, title, steps)
             continue
-        kinds = tuple(op.kind for op in path)
         if kinds not in (("paginate", "query"), ("order", "paginate", "query")):
             continue
         column = path[-1].column

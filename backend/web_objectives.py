@@ -878,7 +878,50 @@ TABLE_SAMPLE = r"""tableId => {
  const pages=[...document.querySelectorAll('a[href]')].filter(a=>visible(a)&&!a.onclick&&!a.target&&
    !a.closest('form,[contenteditable],[role=dialog]')&&!a.hasAttribute('download')&&a.origin===location.origin&&
    a.pathname===location.pathname&&!a.hash&&/^\?(page|page_num|p)=2$/.test(a.search)&&text(a)==='2');
- return {columns,rows,controls,orders,tableId,pager,range,keys,keysSource,sortControls,orderedBy:sorted.length===1?sorted[0]:null,
+ const local={};
+ // Infer a candidate binding only within a small shared result container.
+ // The execution adapter rechecks the binding and disallows network access during the operation.
+ if(tables.length===1){
+   const norm=s=>(s||'').trim().toLowerCase().replace(/\s+/g,' ');
+   const localControl=e=>visible(e)&&!e.form&&!e.closest('form,[role=dialog],[contenteditable]')&&
+     ![...e.attributes].some(a=>a.name.startsWith('on')||a.name.startsWith('form'));
+   const locator=e=>{
+     for(const attr of ['id','data-testid','placeholder']){
+       const v=e.getAttribute(attr);
+       if(!v||! /^[A-Za-z0-9 _.-]{1,100}$/.test(v))continue;
+       const s=e.localName+'['+attr+'="'+v+'"]';
+       if(document.querySelectorAll(s).length===1)return s;
+     }
+     return null;
+   };
+   for(let root=t.parentElement,depth=0;root&&depth<3&&!root.matches('body,html,header,nav,footer');root=root.parentElement,depth++){
+     if(root.querySelectorAll('table').length!==1||root.closest('form,[role=dialog],[contenteditable]'))break;
+     const buttons=[...root.querySelectorAll('button')].filter(b=>localControl(b)&&
+       !b.closest('table')&&!b.form&&(!b.hasAttribute('type')||b.type==='button'));
+     const button=pattern=>{
+       const matches=buttons.filter(b=>pattern.test(norm(b.getAttribute('aria-label')||text(b))));
+       if(matches.length!==1)return null;
+       const e=matches[0], label=norm(e.getAttribute('aria-label')||text(e));
+       return {selector:locator(e),label,identity:[label,e.id,e.name,e.getAttribute('data-testid')].join(' ')};
+     };
+     const fields=[...root.querySelectorAll('input:is([type=text],[type=search],:not([type]))')].filter(e=>
+       localControl(e)&&!e.closest('table')&&!e.readOnly&&!e.disabled);
+     if(fields.length===1&&!local.filter){
+       const e=fields[0], label=norm(e.getAttribute('aria-label')||e.labels?.[0]?.innerText||e.placeholder);
+       const header=label.replace(/^(?:filter|search)(?: by| for)? /,'');
+       const eligible=columns.map((h,i)=>[norm(h),i]).filter(([h])=>h.length>=3&&(h===header||header.endsWith(' '+h)));
+       const apply=button(/^(filter|apply filters?|search)$/), reset=button(/^(reset|reset filters?|clear filters?)$/);
+       if(header!==label&&eligible.length===1&&apply?.selector&&reset?.selector&&locator(e)){
+         local.filter={field:locator(e),label,column:eligible[0][1],initial:e.value,apply,reset};
+       }
+     }
+     for(const [kind,pattern] of [['expand',/^(show|load) more(?: (?:items|results|records|products|rows))?$/],['next',/^next(?: page)?$/]]){
+       const found=button(pattern);
+       if(found?.selector&&!local[kind])local[kind]=found;
+     }
+   }
+ }
+ return {columns,rows,controls,orders,tableId,pager,range,keys,keysSource,sortControls,orderedBy:sorted.length===1?sorted[0]:null,local,
    localPage:localPage.filter(e=>text(e)==='2').length===1&&/^[a-z][\w-]{0,60}$/i.test(t.id)?t.id:null,
    pageLabels:localPage.map(text),next:tables.length===1&&pages.length===1?pages[0].getAttribute('href'):null};
 }"""
@@ -1251,11 +1294,31 @@ def autonomous_plan(url, *, exploration_budget=0, exploration_depth=4, page_budg
                     if current_page_only:
                         sample = dict(sample, next=None, controls=[
                             control for control in sample["controls"] if control["kind"] != "search"])
+                    bindings = model.data.setdefault("table_bindings", [])
+                    count = len(bindings)
                     atomic = table_cases(sample, page.url, planner=planner, data=model.data)
                     flows.extend(atomic)
                     from .web_operations import local_bindings
                     from .web_workflows import compose_table
-                    flows.extend(compose_table(sample, local_bindings(sample, atomic), model.data))
+                    operations = local_bindings(sample, atomic)
+                    composed = compose_table(sample, operations, model.data)
+                    flows.extend(composed)
+                    if len(bindings) == count:
+                        bindings.append(dict(rows=len(sample["rows"]), controls=len(sample["controls"])))
+                    local = sample.get("local") or {}
+                    bindings[-1].update(
+                        operations=sorted(operations), contracts=[f["id"] for f in atomic + composed],
+                        status="pending_review" if atomic or composed else "no_supported_relation",
+                        local_decisions={
+                            "filter_reset": "typed_binding" if "local_filter" in operations else
+                            "no_eligible_discriminating_rows_or_controls" if local.get("filter") else
+                            "no_unique_collection_control_and_column",
+                            "expand": "typed_binding" if "local_expand" in operations else
+                            "unsafe_or_replaced_control" if local.get("expand") else "no_unique_collection_control",
+                            "next": "next_button_lacks_independent_page_progress_witness" if local.get("next") else
+                            "no_unlinked_next_control",
+                        },
+                    )
             initial_state = model.previous
             entry_document = page.url
             root_records = [] if current_page_only else record_edges(page, url, candidates)
@@ -1265,6 +1328,10 @@ def autonomous_plan(url, *, exploration_budget=0, exploration_depth=4, page_budg
                 flows.append(pager)
             if not current_page_only and not target and prior is None and (retrieval := search_submission(page, root_records)):
                 flows.append(retrieval)
+            elif not current_page_only and not target and prior is None:
+                retrieval = catalog_retrieval(page, model.data)
+                if retrieval:
+                    flows.append(retrieval)
             if not current_page_only and not target and prior is None and (cart := private_cart_flow(page, candidates)):
                 flows.append(cart)
             if target:
@@ -1385,8 +1452,11 @@ def account_candidates(data, proposals, selected):
                 by_route.setdefault((document, digest(route)), set()).add(flow["id"])
                 document = digest(urlsplit(route).path)
             locator = step.get("locator") or {}
-            if step["action"] in ("select", "fill", "check", "tap", "uncheck"):
-                for key in re.findall(r"#([A-Za-z][\w-]*)", locator.get("value", "")):
+            if step["action"] in ("select", "fill", "check", "tap", "uncheck", "reset_collection"):
+                selector = locator.get("value", "")
+                keys = re.findall(r"#([A-Za-z][\w-]*)", selector)
+                keys += re.findall(r'\[(?:id|data-testid|placeholder)="([\w .-]{1,80})"\]', selector)
+                for key in keys:
                     by_key.setdefault((document, digest(key)), set()).add(flow["id"])
     reasoning = data.get("reasoning") or {}
     entries = data.get("candidate_trace", {})
@@ -1894,6 +1964,74 @@ def search_submission(page, records):
         return dict(id="retrieve_"+hashlib.sha256(repr(steps).encode()).hexdigest()[:14],
                     title=f'Submit the declared search and verify retrieval of "{name}" by identity',
                     basis="Reviewed GET retrieval", steps=steps, approved=True)
+
+
+CATALOG_SEARCH = r"""expected=>{
+ const visible=e=>e.getClientRects().length&&getComputedStyle(e).visibility==='visible';
+ const eligible=e=>visible(e)&&!e.form&&!e.closest('form,nav,footer,header,[role=dialog],[contenteditable]')&&
+   /^[a-z][a-z0-9_-]{0,60}$/i.test(e.id)&&document.querySelectorAll('#'+e.id).length===1&&
+   ![...e.attributes].some(a=>/^(on|form)/.test(a.name));
+ const searches=[];
+ for(const field of document.querySelectorAll('input:is([type=search],[type=text]):enabled[name][id]')){
+   const label=[field.type,field.ariaLabel,field.labels?.[0]?.innerText,field.placeholder].join(' ');
+   if(!eligible(field)||!(/^(search|q|query|term)$/.test(field.name))||!(/\bsearch\b/i.test(label))||
+      field.readOnly||field.value!==expected) continue;
+   const root=field.parentElement;
+   if(root.querySelectorAll('input:not([type=hidden]),textarea,select').length!==1)continue;
+   const buttons=[...root.querySelectorAll('button[type=button]:enabled[id]')].filter(b=>
+       eligible(b)&&!b.name&&/\bsearch\b/i.test([b.ariaLabel,b.innerText,b.id].join(' ').replace(/[_-]/g,' ')));
+   if(buttons.length===1)searches.push({field:'#'+field.id,button:'#'+buttons[0].id,key:field.name});
+ }
+ return searches;
+}"""
+
+
+def catalog_records(page, exact=None):
+    """Reuse the discovered record shape, keeping action labels out of the name witness."""
+    from .agents.discovery import ITEM_LIST_FN
+
+    return page.evaluate("(exact)=>{" + ITEM_LIST_FN + "return qaItemList(false,[],exact);}", exact) or {}
+
+
+def catalog_retrieval(page, data):
+    """Propose an isolated exact GET, contingent on the live request and entity witnesses."""
+    from urllib.parse import quote
+    from .qa_contracts import catalog_destination, public_route_path
+
+    trace = {"property": "known_entity_retrieval", "status": "unresolved"}
+    data.setdefault("functional_bindings", []).append(trace)
+    document = urlsplit(page.url)
+    bindings = page.evaluate(CATALOG_SEARCH, "")
+    if document.query or document.fragment or len(bindings) != 1:
+        trace["reason"] = "No unique, empty read-only search candidate on the entry document"
+        return None
+    control = bindings[0]
+    catalog = catalog_records(page)
+    selector = catalog.get("cardSelector")
+    if not selector:
+        trace["reason"] = "No reusable record collection independently distinguishes names from action labels"
+        return None
+    for entity in catalog.get("entities", ()):
+        name, address = entity["name"], entity["href"]
+        path = urlsplit(address).path
+        route = (document.path or "/") + "?" + control["key"] + "=" + quote(name, safe="")
+        if (not re.fullmatch(r"[A-Za-z][A-Za-z0-9 -]{2,64}", name) or protected(name)
+                or not public_route_path(path) or not safe_detail(page.url, address)
+                or not catalog_destination(route, name)):
+            continue
+        def step(action, selector, value=None, **kwargs):
+            return dict(action=action, locator=dict(strategy="css", value=selector, **kwargs), value=value)
+
+        record = step("assert_record", selector, name, item_path=path)
+        steps = [record, step("assert_value", control["field"], ""),
+                 step("fill", control["field"], name), step("assert_valid", control["field"], "true"),
+                 dict(step("tap", control["button"]), purpose="test_form"),
+                 step("assert_url", "html", route), record]
+        cid = "retrieve_" + hashlib.sha256(repr(steps).encode()).hexdigest()[:14]
+        trace.update(status="pending_review", contracts=[cid])
+        return dict(id=cid, title=f'Find the known record "{name}" and verify its identity and name',
+                    basis="Reviewed catalog retrieval", steps=steps, approved=True)
+    trace["reason"] = "No record with a safe stable destination and an unambiguous display name"
 
 
 def bind_component(page, selector):

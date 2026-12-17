@@ -171,7 +171,7 @@ class Step(Model):
         # Android Chrome: open a page of the approved website, and check (then close) a browser message (alert)
         "open",
         "assert_alert",
-        "capture_title", "assert_title", "capture_text", "assert_same", "capture_number", "cart_add", "cart_update", "assert_membership", "assert_order", "assert_items", "check", "uncheck", "assert_value", "assert_valid", "assert_range_rejected", "assert_url", "assert_number", "assert_count", "assert_rows", "snapshot_collection", "assert_relation", "capture_identity", "assert_identity",
+        "capture_title", "assert_title", "capture_text", "assert_same", "capture_number", "cart_add", "cart_update", "assert_membership", "assert_order", "assert_items", "assert_record", "reset_collection", "check", "uncheck", "assert_value", "assert_valid", "assert_range_rejected", "assert_url", "assert_number", "assert_count", "assert_rows", "snapshot_collection", "assert_relation", "capture_identity", "assert_identity",
     ]
     locator: Locator | None = None
     target: Locator | None = None
@@ -321,6 +321,14 @@ def retrieval_destination(route, term):
                 in {"search", "find", "result", "results"} and match[3] == quote_plus(term or ""))
 
 
+def catalog_destination(route, term):
+    from urllib.parse import quote
+
+    path, _, query = (route or "").partition("?")
+    return bool(public_route_path(path) and re.fullmatch(r"(?:q|query|search|term)=" + re.escape(
+        quote(term or "", safe="")), query))
+
+
 def navigation_assertion(steps, index):
     """A navigation tap must have an immediately following exact public path."""
     step = steps[index]
@@ -406,7 +414,8 @@ class Flow(Model):
                    "Declared document destination", "Reviewed GET retrieval", "Approved disposable basket", "Reviewed item membership", "Reviewed exact name search", "Reviewed page transition", "Reviewed line arithmetic", "Reviewed price sort direction", "Declared field constraints", "Native radio group exclusion",
                    "Approved filter and restoration property", "Approved option retention",
                    "Declared numeric ordering", "Independent checkbox states",
-                   "Declared control relationship", "Approved cross-page consistency"] | None = None
+                   "Declared control relationship", "Approved cross-page consistency",
+                   "Reviewed local collection", "Reviewed catalog retrieval"] | None = None
     id: str = Field(pattern=ID)
     title: str = Field(min_length=1, max_length=180)
     approved: bool = False
@@ -582,26 +591,51 @@ class Contract(Model):
                         allowed.add("assert_rows")
                     if self.advanced_web:
                         allowed.update({"snapshot_collection", "assert_relation", "capture_identity", "assert_identity"})
+                    if flow.basis == "Reviewed local collection":
+                        shape = [s.action for s in steps]
+                        if (not self.advanced_web or not flow.workflow or flow.setup_flow or flow.authentication
+                                or any(s.purpose != "navigation" or s.reference for s in steps)
+                                or shape not in (["snapshot_collection", "tap", "snapshot_collection", "assert_relation"],
+                                                 ["snapshot_collection", "fill", "tap", "assert_rows", "reset_collection",
+                                                  "assert_value", "snapshot_collection", "assert_relation"])):
+                            raise ValueError("Invalid reviewed local collection steps")
+                        if "assert_rows" in shape and (
+                            not re.fullmatch(r"visible_matches:\d{1,2}", steps[3].value or "")
+                            or steps[0].value != "entry" or steps[6].value != "restored"
+                            or steps[7].relation != "restored" or steps[7].operands != ["entry", "restored"]
+                            or steps[1].locator != steps[5].locator or steps[5].value != ""
+                            or not steps[0].locator == steps[3].locator == steps[6].locator == steps[7].locator
+                        ):
+                            raise ValueError("An exact observed filter column and restored collection are required")
+                        allowed.update({"assert_rows", "reset_collection"})
                     if flow.basis == "Declared document destination":
                         if (not self.advanced_web or len(steps) != 3
                                 or steps[0].action != "assert_visible" or steps[0].value != "true"
                                 or steps[0].locator != steps[1].locator
                                 or not navigation_assertion(steps, 1) or "?" not in steps[-1].value):
                             raise ValueError("Expected a visible link and declared document route")
-                    if flow.basis == "Reviewed GET retrieval":
+                    if flow.basis in ("Reviewed GET retrieval", "Reviewed catalog retrieval"):
+                        catalog = flow.basis == "Reviewed catalog retrieval"
                         if (not self.advanced_web or len(steps) != 7
-                                or steps[0].action not in ("assert_title", "assert_text")
+                                or steps[0].action not in (("assert_record",) if catalog else ("assert_title", "assert_text"))
                                 or steps[0] != steps[-1] or steps[0].value != steps[2].value
                                 or not re.fullmatch(r"[A-Za-z][A-Za-z0-9 -]{2,64}", steps[2].value or "")
                                 or [s.action for s in steps[1:6]] != ["assert_value","fill","assert_valid","tap","assert_url"]
-                                or not retrieval_destination(steps[5].value, steps[2].value)
+                                or not (catalog_destination if catalog else retrieval_destination)(
+                                    steps[5].value, steps[2].value)
                                 or steps[1].value != "" or steps[3].value != "true"
                                 or not steps[2].locator or not steps[4].locator
                                 or not re.fullmatch(r"#[a-zA-Z][a-zA-Z0-9_-]{0,60}", steps[2].locator.value)
                                 or not steps[1].locator == steps[2].locator == steps[3].locator
-                                or steps[4].locator.value != f"form:has({steps[2].locator.value}) button[type=submit]"
+                                or (not catalog and steps[4].locator.value !=
+                                    f"form:has({steps[2].locator.value}) button[type=submit]")
+                                or (catalog and (flow.frame or flow.isolated or flow.workflow
+                                    or not steps[0].locator or not public_route_path(steps[0].locator.item_path)
+                                    or not re.fullmatch(r"#[a-zA-Z][a-zA-Z0-9_-]{0,60}", steps[4].locator.value)))
                                 or steps[4].purpose != "test_form"):
                             raise ValueError("GET retrieval requires an approved known record, query and destination")
+                        if catalog:
+                            allowed.add("assert_record")
                     variables, texts = {}, set()
                     for index, step in enumerate(steps):
                         if step.action in ("capture_number", "capture_text", "capture_title"):
@@ -665,7 +699,7 @@ class Contract(Model):
                     raise ValueError("Supply approved exact text preconditions, a navigation tap and a changed text outcome")
 
         if not (self.generated_web or self.advanced_web) and any(
-                s.action in {"capture_title", "assert_title", "capture_text", "assert_same", "capture_number", "cart_add", "cart_update", "assert_membership", "assert_order", "assert_items", "check", "uncheck", "assert_value", "assert_valid", "assert_range_rejected", "assert_url", "assert_number", "assert_count"}
+                s.action in {"capture_title", "assert_title", "capture_text", "assert_same", "capture_number", "cart_add", "cart_update", "assert_membership", "assert_order", "assert_items", "assert_record", "reset_collection", "check", "uncheck", "assert_value", "assert_valid", "assert_range_rejected", "assert_url", "assert_number", "assert_count"}
                 for f in self.flows for s in f.steps):
             raise ValueError("Operation requires a reviewed web objective")
         if self.test_mode and not self.test_environment:
@@ -707,8 +741,12 @@ class Contract(Model):
             if flow.workflow and (not self.advanced_web or not self.approved_web_ids or flow.isolated
                                   or flow.frame or not any(s.relation for s in flow.steps)
                                   or any(s.action not in {"tap", "fill", "select", "capture_text", "snapshot_collection",
-                                                         "assert_relation", "assert_same"} for s in flow.steps)
-                                  or sum(s.action in ("tap", "fill", "select") for s in flow.steps)>4):
+                                                         "assert_relation", "assert_same"}
+                                         and not (flow.basis == "Reviewed local collection"
+                                                  and s.action in ("assert_rows", "assert_value", "reset_collection"))
+                                         for s in flow.steps)
+                                  or sum(s.action in ("tap", "fill", "select", "reset_collection")
+                                         for s in flow.steps)>4):
                 raise ValueError("Invalid bounded collection workflow")
             sort_target = None
             for step in flow.steps:

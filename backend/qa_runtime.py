@@ -113,7 +113,7 @@ class ContractRuntime:
         facet_before_order = None
         for index, step in enumerate(flow.steps, 1):
             with self.timeline.action(step.model_dump(), index, flow.id):
-                reviewed_sort = False
+                reviewed_operation = None
                 if step.reference:
                     captured_input = self.case_values[step.reference]
                     inputs.append(dict(step=f"{flow.id}:{index}", variable=step.reference,
@@ -183,10 +183,11 @@ class ContractRuntime:
                     # A missing control is a failed visibility/state assertion; an ambiguous locator
                     # remains an automation error. Keeping these separate prevents locator problems
                     # from being reported as app defects, while making missing UI real test evidence.
-                    if (self.contract.generated_web or self.contract.advanced_web) and step.action in ("fill", "check", "uncheck", "select", "tap"):
+                    if (self.contract.generated_web or self.contract.advanced_web) and step.action in (
+                            "fill", "check", "uncheck", "select", "tap", "reset_collection"):
                         action = "search" if step.purpose == "test_form" else step.action
                         if flow.workflow:
-                            reviewed_sort = self.adapter.validate_workflow_control(step) == "order"
+                            reviewed_operation = self.adapter.validate_workflow_control(step)
                         if table:
                             self.adapter.bind_table(flow, filled=step.purpose=="test_form")
                             if step.purpose!="test_form":
@@ -203,9 +204,9 @@ class ContractRuntime:
                                         witness, timeout_s=min(14, max(0, self.deadline - time.monotonic())))
                                     if facet:
                                         facet_before_order = self.adapter.order_observation
-                        elif not reviewed_sort:
+                        elif reviewed_operation not in ("order", "local_reset"):
                             self.adapter.validate_control(self._find(step.locator), action)
-                        if step.action != "tap":
+                        if step.action not in ("tap", "reset_collection"):
                             self.adapter.reserve_action()
                     if step.action in ("capture_number", "capture_text", "capture_title"):
                         source = self._find(step.locator)
@@ -265,6 +266,10 @@ class ContractRuntime:
                                                   provenance=[dict(source=v.source, locator=v.locator, variable=k, digest=fingerprint(v.value))
                                                               for k, v in zip(step.operands, values)],
                                                   collections=[v.value for v in values])
+                        if step.action == "assert_rows" and flow.basis == "Reviewed local collection":
+                            capture = self.case_values["entry"]
+                            self.assertion["row_origin"] = dict(source=capture.source, locator=capture.locator,
+                                                                variable="entry", digest=fingerprint(capture.value))
                         self.evidence.append(self.assertion)
                     if (self.contract.generated_web or self.contract.advanced_web) and step.action.startswith("assert_") and step.action != "assert_text":
                         deadline = min(self.deadline, time.monotonic() + 8)
@@ -295,6 +300,9 @@ class ContractRuntime:
                                 self.assertion["range_observation"] = self.adapter.range_observation
                             if step.action == "assert_rows" and actual is not None:
                                 self.assertion["rows_observation"] = self.adapter.rows_observation
+                            if step.action == "assert_record" and actual is not None:
+                                self.assertion["record_path"] = step.locator.item_path
+                                self.assertion["resolution"] = getattr(self.adapter, "record_resolution", "approved_collection")
                             if actual == self.assertion["expected"]:
                                 self.assertion["comparison"] = "passed"
                                 if getattr(self.adapter, "model", None):
@@ -345,11 +353,15 @@ class ContractRuntime:
                         if not hasattr(self.adapter, "long_press"):
                             raise ValueError("Long-press steps require native Android testing")
                         self.adapter.long_press(element)
-                    elif step.action == "tap":
+                    elif step.action in ("tap", "reset_collection"):
                         identity = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", self.adapter.identity(element)).replace("_", " ")
-                        guarded_identity = re.sub(r"\bsort\b", "", identity, flags=re.I) if reviewed_sort else identity
+                        reviewed_tokens = {"order": r"\bsort\b", "local_reset": r"\breset\b"}
+                        guarded_identity = re.sub(reviewed_tokens[reviewed_operation], "", identity, flags=re.I) \
+                            if reviewed_operation in reviewed_tokens else identity
                         if self._blocked(guarded_identity, navigation=step.purpose == "navigation"):
                             raise ValueError("Blocked an irreversible live control")
+                        if step.action == "reset_collection" and reviewed_operation != "local_reset":
+                            raise ValueError("Reset requires a reviewed local collection")
                         opens_login_screen = bool(
                             re.search(r"\b(open|go to)\s+(the\s+)?(login|log in|sign in)\s+(screen|page)\b", identity, re.I)
                         )
@@ -382,7 +394,7 @@ class ContractRuntime:
                                 self.adapter.approved_destination = None
                                 if table:
                                     self.adapter.bind_table(flow, filled=step.purpose=="test_form")
-                                elif flow.basis == "Reviewed GET retrieval":
+                                elif flow.basis in ("Reviewed GET retrieval", "Reviewed catalog retrieval"):
                                     self.adapter.validate_retrieval(flow, element, filled=True)
                                 elif (flow.basis == "Reviewed page transition" and index < len(flow.steps)
                                       and flow.steps[index].action == "assert_url" and "?" in flow.steps[index].value):
@@ -399,7 +411,7 @@ class ContractRuntime:
                     elif step.action in ("check", "uncheck"):
                         element.set_checked(step.action == "check", timeout=5000)
                     elif step.action == "fill":
-                        if flow.basis == "Reviewed GET retrieval":
+                        if flow.basis in ("Reviewed GET retrieval", "Reviewed catalog retrieval"):
                             self.adapter.validate_retrieval(flow, self._find(flow.steps[4].locator), filled=False)
                         self.sensitive = True  # Filled forms never enter screenshots or model input.
                         value = self.private["secrets"][step.secret_ref] if step.secret_ref else step.value

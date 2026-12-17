@@ -57,7 +57,7 @@ SNAPSHOT = r"""(pick) => {
      if (!e.matches('a[href],button,input,select,textarea,form,dialog,details,summary,[role], [popover], [popovertarget], [aria-modal],[aria-expanded],[aria-controls],iframe,ul,ol,table,h1,h2,h3,[aria-live],[rel=next]') ||
          e.matches('input[type=password],input[type=hidden],input[type=file]')) continue;
      const tag=e.localName, role=e.getAttribute('role')||tag;
-     const key=(e.id||e.name||e.getAttribute('aria-label')||e.placeholder||e.getAttribute('rel')||'').slice(0,80);
+     const key=(e.id||e.name||e.getAttribute('aria-label')||e.placeholder||e.getAttribute('rel')||e.getAttribute('data-testid')||'').slice(0,80);
      const kind=e.rel==='next'||e.closest('[class*=pagination]')?'pagination':
         e.hasAttribute('aria-expanded')?'disclosure':role;
      const id=out.length;

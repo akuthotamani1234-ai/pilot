@@ -16,6 +16,7 @@ def requirements(flow, url=None):
     if not (
         facet
         or getattr(flow, "workflow", False)
+        or getattr(flow, "basis", None) == "Reviewed catalog retrieval"
         or any(
             getattr(s, "reference", None) or getattr(s, "relation", None) or s.action == "assert_identity"
             for s in getattr(flow, "steps", ())
@@ -50,12 +51,22 @@ def requirements(flow, url=None):
             }
             if step.action == "assert_identity":
                 checks[identifier]["identity"] = identities.get(step.value)
+            if step.action == "assert_rows" and flow.basis == "Reviewed local collection":
+                checks[identifier]["visible_query"] = [int(step.value.split(":")[1]),
+                                                        fingerprint(steps[1].value), captures["entry"]]
+            if step.action == "assert_record":
+                checks[identifier]["record_path"] = step.locator.item_path
+                if index > 1:
+                    from .qa_contracts import catalog_destination
+                    path, _, query = steps[5].value.partition("?")
+                    checks[identifier]["catalog_destination"] = identity_digest(
+                        url, path, query=query if catalog_destination(steps[5].value, step.value) else "")
             if facet and step.action in ("assert_membership", "assert_order"):
                 checks[identifier]["facet"] = [step.action, step.value, filter_key]
     return checks
 
 
-def identity_digest(url, path):
+def identity_digest(url, path, *, query=""):
     """Use the reviewed origin and the exact guarded, query-free document path."""
     from .qa_contracts import public_route_path
 
@@ -73,7 +84,7 @@ def identity_digest(url, path):
         return None
     if port is not None and port != (443 if entry.scheme == "https" else 80):
         host += f":{port}"
-    return fingerprint(f"{entry.scheme}://{host}{path}")
+    return fingerprint(f"{entry.scheme}://{host}{path}" + ("?" + query if query else ""))
 
 
 def matches_requirements(evidence, checks, retrieval=None):
@@ -115,6 +126,21 @@ def matches_requirements(evidence, checks, retrieval=None):
             return False
         if receipt.get("relation") != spec["relation"] or spec["relation"] and receipt.get("expected") != "true":
             return False
+        if "visible_query" in spec:
+            column, query, entry = spec["visible_query"]
+            facts = receipt.get("rows_observation") or {}
+            capture = receipt.get("row_origin")
+            if (not isinstance(facts, dict) or facts.get("column") != column or facts.get("query_digest") != query
+                    or not binding(capture, entry) or facts.get("before_rows_digest") != capture["digest"]):
+                return False
+        if "record_path" in spec and receipt.get("record_path") != spec["record_path"]:
+            return False
+        if "catalog_destination" in spec:
+            response = retrieval or {}
+            status = response.get("status")
+            if (not spec["catalog_destination"] or response.get("destination_digest") != spec["catalog_destination"]
+                    or response.get("method") != "GET" or type(status) is not int or not 200 <= status < 300):
+                return False
         column = spec["sort_column"]
         if spec["relation"] in ("ordered", "monotonic") and column is None:
             return False

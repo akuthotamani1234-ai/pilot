@@ -101,7 +101,7 @@ SHOWN_MAIN_TEXT_JS = "() => {" + CHROME_FN + r"""
   return text.replace(/\s+/g, ' ');
 }"""
 ITEM_LIST_FN = CHROME_FN + r"""
-const qaItemList = (mark, hints) => {
+const qaItemList = (mark, hints, exact) => {
   const vis = e => { const r = e.getBoundingClientRect(), s = getComputedStyle(e);
                      return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none'; };
   const esc = v => (window.CSS && CSS.escape) ? CSS.escape(v) : v;
@@ -125,21 +125,41 @@ const qaItemList = (mark, hints) => {
     if (h) return text(h).split('\n')[0].slice(0, 80);
     return (text(c).split('\n').find(l => named(l)) || t).trim().slice(0, 80);
   };
-  const done = (cards, mains, selector) => {
+  const done = (cards, mains, selector, cardSelector) => {
     if (mark) {
       document.querySelectorAll('[data-qa-item]').forEach(x => x.removeAttribute('data-qa-item'));
       mains.forEach((a, n) => a.setAttribute('data-qa-item', String(n)));
     }
-    const names = cards.map((c, n) => nameOf(c, mains[n])), links = [];
+    const names = cards.map((c, n) => nameOf(c, mains[n])), links = [], entities = [];
     cards.forEach((c, n) => { if (!links.some(l => l.href === mains[n].href)) links.push({ href: mains[n].href, text: names[n] }); });
+    cards.forEach((c, n) => {
+      const a=mains[n], name=names[n];
+      if(!name || !named(name) || a.origin!==location.origin || a.search || a.hash) return;
+      const readable=e=>vis(e)&&!e.closest('nav,header,footer,form,button,label,[role=button],[role=navigation]');
+      const fields=[...c.querySelectorAll('p,h1,h2,h3,h4,h5,h6,[itemprop=name],[class*=name i],[class*=title i]')]
+        .filter(e=>readable(e)&&(!e.closest('a')||e.closest('a')===a)&&text(e)===name);
+      if(fields.length || readable(a)&&text(a)===name) entities.push({href:a.href,name});
+    });
     // what a card's links and controls do (a cart icon that opens the item - 'choose an option first' - instead of
     // adding it): an item whose card works differently is worth a sample of its own
     const shapeOf = (c, m) => [...c.querySelectorAll('a, button, input, select')].map(e => e.tagName[0] + (e.tagName !== 'A'
       ? '' : e.href === m.href ? '=' : /^(#|javascript)/i.test(e.getAttribute('href') || '') ? '#' : '~')).join('');
-    return { selector, links: links.slice(0, 30), names: names.slice(0, 60),
+    return { selector, cardSelector, links: links.slice(0, 30), entities: entities.slice(0, 60), names: names.slice(0, 60),
              cards: cards.map(c => text(c).slice(0, 300)).slice(0, 60), hrefs: mains.map(a => a.href).slice(0, 60),
              shapes: cards.map((c, n) => shapeOf(c, mains[n])).slice(0, 60) };
   };
+  if (exact) {
+    const matched = [];
+    for (const c of document.querySelectorAll(exact.selector)) {
+      if (!vis(c) || inChrome(c)) continue;
+      const links = (c.matches('a[href]') ? [c] : [...c.querySelectorAll('a[href]')])
+        .filter(a => a.origin===location.origin && a.pathname===exact.path && !a.search && !a.hash &&
+                     real(a) && vis(a) && !a.closest('nav,header,footer,form,[role=navigation]'));
+      if (links.length) matched.push([c, links[0]]);
+    }
+    if (matched.length!==1) return {};
+    return done([matched[0][0]], [matched[0][1]], null, exact.selector);
+  }
   // The cards of a list this website showed elsewhere (its address from the explorer - e.g. the shop's grid), here
   // perhaps with only 1 or 2 of them (a search's results): each card is the biggest element around its own link.
   for (const h of hints || []) {
@@ -237,7 +257,7 @@ const qaItemList = (mark, hints) => {
   const whole = best.cards.every((c, n) => c === mains[n]);
   let selector = whole ? `${boxSel(best.box)} > ${cardSel}` : `${boxSel(best.box)} > ${cardSel} ${linkSel}`;
   try { if (!document.querySelectorAll(selector).length) selector = whole ? cardSel : `${cardSel} ${linkSel}`; } catch (e) { selector = ''; }
-  return done(best.cards, mains, selector);
+  return done(best.cards, mains, selector, `${boxSel(best.box)} > ${cardSel}`);
 };"""
 # what the tests use: the item list of the page they are on (e.g. the search results), its cards marked; `hints` =
 # the addresses of the website's item lists that exploring found (so 1 or 2 results are read too)

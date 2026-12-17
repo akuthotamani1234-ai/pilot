@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import time
 from pathlib import Path
 from urllib.parse import urldefrag, urlsplit
@@ -64,6 +65,14 @@ def row_verdict(rule, facts):
         ok = new > 0 and added == new
     elif kind == "matches":
         ok = new > 0 and bad == 0 and removed > 0
+    elif kind == "visible_matches":
+        column = re.fullmatch(r"visible_matches:(\d{1,2})", rule)
+        matching, retained = facts.get("matching"), facts.get("retained")
+        if (not column or facts["transport"] != "local" or facts.get("column") != int(column[1])
+                or type(matching) is not int or type(retained) is not int
+                or not 0 < matching < old or not 0 <= retained <= min(matching, new)):
+            return None
+        ok = bad == 0 and matching == retained
     elif kind in ("ascending", "descending"):
         ok = old == new and added == removed == 0 and facts.get("reordered") is True and facts.get("direction") == kind
     elif kind == "difference":
@@ -96,6 +105,9 @@ class BrowserContractAdapter:
         self.origins = {origin(start_url), *[origin(u) for u in contract.allowed_origins]}
         self.approved_destination = None
         self.local_table_only = False
+        self.local_result_only = False
+        self.local_result_request_blocked = False
+        self.catalog_search_active = False
         self.search_destination = None
         self.search_status = None
         self.search_response_url = None
@@ -143,6 +155,10 @@ class BrowserContractAdapter:
 
         if getattr(self, "local_disclosure_url", None) and self.page.url != self.local_disclosure_url:
             raise ValueError("Disclosure flow left its approved document")
+        if getattr(self, "local_result_only", False) and self.page.url != self.start_url:
+            raise ValueError("Local collection flow left its approved document")
+        if getattr(self, "local_result_request_blocked", False):
+            raise ValueError("Collection activity required a request outside its approved local scope")
         if self.contract.strict_web and urldefrag(self.page.url)[0] != self.document_url:
             raise ValueError("The strict flow left its approved document")
 
@@ -313,6 +329,17 @@ class BrowserContractAdapter:
                     if v == term
                 )
             facts["mismatches"] = sum(row[int(indices[0])].casefold() != term.casefold() for row in after)
+        elif kind == "visible_matches":
+            from .qa_values import fingerprint, snapshot_witness
+
+            column = int(indices[0])
+            term = self.table_flow.steps[1].value
+            matching = Counter({row: count for row, count in previous.items()
+                                if term.casefold() in row[column].casefold()})
+            facts.update(column=column, query_digest=fingerprint(term),
+                         before_rows_digest=fingerprint(snapshot_witness(self.table_before)),
+                         matching=sum(matching.values()), retained=sum((matching & observed).values()),
+                         mismatches=sum(term.casefold() not in row[column].casefold() for row in after))
         elif kind in ("ascending", "descending"):
             from .qa_contracts import finite_decimal
 
@@ -333,6 +360,25 @@ class BrowserContractAdapter:
         return row_verdict(rule, facts)
 
     def validate_retrieval(self, flow, button, *, filled):
+        if flow.basis == "Reviewed catalog retrieval":
+            from .web_objectives import CATALOG_SEARCH
+            from urllib.parse import quote
+
+            field = flow.steps[2]
+            observed = self.page.evaluate(CATALOG_SEARCH, field.value if filled else "")
+            here = urlsplit(self.page.url)
+            if (self.page.url != self.document_url or here.query or here.fragment or len(observed) != 1
+                    or observed[0]["field"] != field.locator.value
+                    or observed[0]["button"] != flow.steps[4].locator.value):
+                raise ValueError("Catalog search control changed")
+            path = (here.path or "/") + "?" + observed[0]["key"] + "=" + quote(field.value, safe="")
+            if path != flow.steps[5].value:
+                raise ValueError("Catalog search destination differs from approval")
+            self.search_destination = here._replace(query=path.split("?", 1)[1]).geturl()
+            self.catalog_search_active = True
+            if filled:
+                self.approved_destination = self.search_destination
+            return
         from .web_objectives import GET_SEARCH, safe_detail
         from urllib.parse import urlencode
         term = flow.steps[2].value
@@ -530,6 +576,11 @@ class BrowserContractAdapter:
             if any(Flow.model_validate(raw) == flow for raw in candidates):
                 self.workflow_table = sample.get("tableId")
                 self.local_table_only = True
+                if flow.basis == "Reviewed local collection":
+                    self.table_id = self.workflow_table
+                    self.table_before = sample
+                    self.table_flow = flow
+                    self.local_result_only = True
                 return
         raise ValueError("Workflow no longer matches reviewed collection bindings")
 
@@ -541,6 +592,25 @@ class BrowserContractAdapter:
         if not sample or self.page.url != self.start_url:
             raise ValueError("Workflow collection changed")
         selector = step.locator.value
+        if self.local_result_only:
+            local = sample.get("local") or {}
+            if self.table_flow.steps[1].action == "fill":
+                binding = local.get("filter") or {}
+                approved = self.table_before["local"]["filter"]
+                if {k: v for k, v in binding.items() if k != "initial"} == {
+                    k: v for k, v in approved.items() if k != "initial"
+                }:
+                    if selector == binding["field"] and not binding["initial"] and step.action == "fill":
+                        return "local"
+                    apply, reset = binding["apply"]["selector"], binding["reset"]["selector"]
+                    if binding["initial"] == self.table_flow.steps[1].value:
+                        if step.action == "tap" and selector == apply:
+                            return "local"
+                        if step.action == "reset_collection" and selector == reset:
+                            return "local_reset"
+            elif step.action == "tap" and selector == (local.get("expand") or {}).get("selector"):
+                return "local"
+            raise ValueError("Local collection control or its prerequisite changed")
         if step.action == "tap" and self.workflow_table:
             from .web_operations import sort_selector
             if any(selector == sort_selector(self.workflow_table, i) for i in sample.get("sortControls", [])):
@@ -599,6 +669,13 @@ class BrowserContractAdapter:
             self.guard()
             again = self.surface.evaluate(TABLE_SAMPLE, table_id)
             if again and rows == snapshot_witness(again, witness):
+                if getattr(self, "local_result_only", False) and getattr(self, "local_entry", None) is not None:
+                    restored = self.table_flow.steps[-1].relation == "restored"
+                    if (rows == self.local_entry) != restored and time.monotonic() < deadline:
+                        sample = again
+                        continue
+                elif getattr(self, "local_result_only", False):
+                    self.local_entry = rows
                 return rows
             if time.monotonic() >= deadline:
                 break
@@ -609,6 +686,30 @@ class BrowserContractAdapter:
         from .qa_contracts import displayed_number
         if step.action == "assert_rows":
             return self.observe_rows(step.value)
+        if step.action == "assert_record":
+            from .web_objectives import catalog_records
+
+            self.guard()
+            self.record_resolution = "approved_collection"
+            if self.search_destination and (not self.search_status or self.page.url != self.search_destination):
+                return None
+
+            def names(observation):
+                return {item["name"] for item in observation.get("entities", ())
+                        if origin(item["href"]) == origin(self.start_url)
+                        and urlsplit(item["href"]).path == step.locator.item_path}
+
+            matches = names(catalog_records(self.surface, {"selector": step.locator.value,
+                                                            "path": step.locator.item_path}))
+            if not matches:
+                # Reobserve once by structure if the approved container was replaced.
+                # Preserve record identity and expected text and never replay the action.
+                matches = names(catalog_records(self.surface))
+                if len(matches) == 1:
+                    self.record_resolution = "collection_reidentified"
+            if len(matches) != 1:
+                return None
+            return next(iter(matches))
         if step.action == "assert_url":
             from playwright.sync_api import TimeoutError as PlaywrightTimeout
 
@@ -1054,6 +1155,9 @@ def run_contracts(run_dir, url, contract_value, headless=True, completed=None, s
                     context = browser.new_context(**({"service_workers": "block"} if contract.approved_web_ids else {}))
                     scope = Scope(url, [urlsplit(u).hostname for u in contract.allowed_origins])
                     guard_context(context, scope, [])
+                    if (contract.approved_web_ids and flows[case["contract_id"]].basis in
+                            ("Reviewed local collection", "Reviewed catalog retrieval")):
+                        context.route_web_socket("**/*", lambda socket: socket.close())
 
                     # Enforce approved origins on every navigation, before sending its request.
                     def route_request(route):
@@ -1062,11 +1166,21 @@ def run_contracts(run_dir, url, contract_value, headless=True, completed=None, s
                         if (contract.approved_web_ids and request.is_navigation_request()
                                 and is_payment_url(request.url)):
                             route.abort("blockedbyclient")
+                        elif runtime.adapter.local_result_only:
+                            if request.is_navigation_request() or (
+                                    request.resource_type in ("fetch", "xhr")
+                                    and origin(request.url) == origin(url)):
+                                runtime.adapter.local_result_request_blocked = True
+                            route.abort("blockedbyclient")
                         elif runtime.adapter.local_table_only and request.is_navigation_request():
                             route.abort("blockedbyclient")
                         elif (runtime.adapter.search_destination and request.is_navigation_request() and
                               (request.method != "GET" or request.frame != page.main_frame or request.redirected_from
                                or request.url != runtime.adapter.approved_destination)):
+                            route.abort("blockedbyclient")
+                        elif (runtime.adapter.catalog_search_active and not request.is_navigation_request()
+                              and (request.method not in ("GET", "HEAD")
+                                   or request.resource_type not in ("stylesheet", "image", "font", "script", "media"))):
                             route.abort("blockedbyclient")
                         elif contract.advanced_web and not read_only_request(request, url) and not runtime.adapter.consume_cart_post(request):
                             route.abort("blockedbyclient")
@@ -1156,7 +1270,8 @@ def run_contracts(run_dir, url, contract_value, headless=True, completed=None, s
                             if runtime.adapter.search_destination:
                                 record["retrieval_response"] = dict(method="GET", status=runtime.adapter.search_status)
                                 if (runtime.adapter.search_response_url
-                                        and any(s.action == "assert_identity" for s in flows[case["contract_id"]].steps)):
+                                        and any(s.action in ("assert_identity", "assert_record")
+                                                for s in flows[case["contract_id"]].steps)):
                                     from .qa_values import fingerprint
                                     record["retrieval_response"]["destination_digest"] = fingerprint(
                                         runtime.adapter.search_response_url)

@@ -241,14 +241,14 @@ def consistent_pass(row, case=None):
         return False
     if case and (ids != case.get("required_assertions") or case["id"] != row.get("id")):
         return False
-    if any(item.get("type") == "assert_identity" for item in evidence) and not case:
+    if any(item.get("type") in ("assert_identity", "assert_record") for item in evidence) and not case:
         return False
     if case:
         from .workflow_evidence import matches_requirements
         checks = case.get("workflow_checks")
         if checks and not matches_requirements(evidence, checks, row.get("retrieval_response")):
             return False
-        if not checks and any(item.get("type") in ("assert_relation", "assert_identity") for item in evidence):
+        if not checks and any(item.get("type") in ("assert_relation", "assert_identity", "assert_record") for item in evidence):
             return False
     if case and case.get("expected_checks") and case["expected_checks"] != [
             [item.get("type"), item.get("expression", item.get("expected"))] for item in evidence]:
