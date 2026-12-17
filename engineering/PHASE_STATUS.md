@@ -62,3 +62,6 @@ B remains open, holdout failed at 8f789aa (0/34 minimum scenarios generated). 01
 
 ### B recovery checkpoint
 2f3cb5d and 733bae3 demonstrate bounded deterministic recovery. Gate B remains failed on its original blind run. Live reasoning and fresh independent acceptance blocked. No advancement or release claim.
+
+### Local model verified · 17 December 2026
+Ollama availability resolved. B remains failed on a fresh independent sample. Subsequent route diagnostics cannot replace blind acceptance. Independent progress includes validated-history scheduling, offline parallel and requirement regressions and mandatory Android functional scope. No later gate accepted. No deployment recommendation.

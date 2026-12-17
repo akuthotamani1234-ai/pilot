@@ -162,3 +162,6 @@ See ISSUE_GATE_LEDGER.md and runs/gate-b. At 8f789aa real Studio Oscar download 
 
 ### B recovery · 17 December 2026
 See ISSUE_GATE_LEDGER.md and runs/gate-b/correction-evidence.zip. Recovered two automatically generated Magento product consistency cases in separate diagnostic runs (6 and 4 checks). Export identities checked. The focused proposal duplicates one of those flows. No model-mediated result, fresh blind score, mobile validation or new acceptance.
+
+### Live inference and blind evaluation · 17 December 2026
+See ISSUE_GATE_LEDGER.md for exact commits, validation commands, exclusions and receipt hashes. Actual llama3.1:8b model selection led to a verified Magento comparison. Cumulative historical receipts increased from two to six including an independent known-item search. TestMu's frozen blind sample failed 0/8. Three exact document routes were verified only after the blind run. 155 focused checks passed, one skipped. Evidence remains in runs/gate-b/live-inference.zip.
