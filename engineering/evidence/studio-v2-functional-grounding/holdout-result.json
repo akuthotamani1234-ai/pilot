@@ -1,0 +1,125 @@
+{
+  "candidate": "b26e5e75af2faeaea28e3a9c3220584891470b38",
+  "target": "https://qa.randomly.online/products",
+  "threshold": 0.9,
+  "denominator": 5,
+  "fully_verified": 0,
+  "coverage_pct": 0,
+  "gate_b": "FAIL",
+  "scope": "Anonymous storefront; no accounts, purchases, cart, shared writes or aggressive crawling; one worker",
+  "inventory_sha256": "b8edb4be1ef8e2eacb644afc430b05cbfe85fd1d9be415b7a78a28b5417e9c4a",
+  "inventory_sealed_before_preview": true,
+  "reviewer": {
+    "tools_enabled": false,
+    "public_observations_only": true,
+    "calls": 1,
+    "duration_ms": 13089,
+    "usage": {
+      "input_tokens": 2,
+      "output_tokens": 1484,
+      "cache_creation_input_tokens": 4410,
+      "cache_read_input_tokens": 649
+    },
+    "provider_estimate_usd": 0.0325489
+  },
+  "outcomes": [
+    {
+      "id": "R1",
+      "outcome": "Catalog listing presents products with consistent core data",
+      "verdict": "Untested",
+      "reason": "No approved executable case or mandatory assertion receipts"
+    },
+    {
+      "id": "R2",
+      "outcome": "Discounted pricing is shown correctly",
+      "verdict": "Untested",
+      "reason": "No approved executable case or mandatory assertion receipts"
+    },
+    {
+      "id": "R3",
+      "outcome": "Product detail page matches the listing item selected",
+      "verdict": "Untested",
+      "reason": "No approved executable case or mandatory assertion receipts"
+    },
+    {
+      "id": "R4",
+      "outcome": "Product options are selectable without altering product identity or price",
+      "verdict": "Untested",
+      "reason": "No approved executable case or mandatory assertion receipts"
+    },
+    {
+      "id": "R5",
+      "outcome": "Search narrows the catalog to relevant results",
+      "verdict": "Untested",
+      "reason": "No approved executable case or mandatory assertion receipts"
+    }
+  ],
+  "pages": [
+    "/products"
+  ],
+  "states": 2,
+  "transitions": 1,
+  "discovered": 281,
+  "candidate_decisions": {
+    "hidden": 1,
+    "unsafe_anchor": 75,
+    "outside_navigation_subtree": 1,
+    "no_authorized_typed_binding": 136,
+    "risk_guard": 68
+  },
+  "executable_cases": 0,
+  "executed_cases": 0,
+  "completed_assertions": 0,
+  "confirmed_application_defects": 0,
+  "reasoning": {
+    "status": "unresolved",
+    "calls": 0,
+    "max_calls": 1,
+    "actions": 0,
+    "max_actions": 1,
+    "seconds": 60,
+    "cost_usd": 0,
+    "max_cost_usd": 0,
+    "prompt_eval_count": 0,
+    "eval_count": 0,
+    "steps": [],
+    "elapsed_s": 0.0,
+    "no_call_reason": "no_eligible_frontier"
+  },
+  "preflight": {
+    "input_tokens": 12,
+    "output_tokens": 3,
+    "elapsed_s": 2.466
+  },
+  "functional_bindings": [
+    {
+      "property": "known_entity_retrieval",
+      "status": "unresolved",
+      "reason": "No unique, empty read-only search candidate on the entry document"
+    }
+  ],
+  "eligibility_witness": {
+    "links": 1000,
+    "uniquePaths": 1000,
+    "onclickProperties": 1000,
+    "inlineOnclick": 0,
+    "search": [
+      {
+        "id": false,
+        "name": false,
+        "type": "text",
+        "form": false,
+        "labelledSubmit": false
+      }
+    ],
+    "recordCandidates": 0,
+    "recordBindings": 0,
+    "searchBindings": 0
+  },
+  "artifact_sha256": {
+    "runs/functional-grounding/holdout/studio/qpilot-preview.json": "2977fedd62044178483cad8bfacb1c3a4f8a8600720c9d3ad6db3f38af568c20",
+    "runs/functional-grounding/holdout/studio/studio-preview.png": "aca5d774c13dac2d3cc197f5226d627667cc39fe7c9e96bf98d05f269d2d22aa",
+    "runs/functional-grounding/holdout/reviewer-public.json": "3d7dab4b072d7648800b82e71ca297cf44494e8addf287576239de762b2c7bcf",
+    "runs/functional-grounding/holdout/eligibility-witness.json": "38c53116c5464329044eb9febbc68e2ea19677360f4c187b6ecdb5049e5fca25"
+  }
+}

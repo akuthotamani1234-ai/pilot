@@ -193,3 +193,7 @@ See runs/bounded/evidence.sha256 and ISSUE_GATE_LEDGER.md. Practice Automation p
 ### Review corrections
 
 See ISSUE_GATE_LEDGER.md and runs/review-fixes/evidence.sha256. The three diagnostics passed 28 assertions across seven workflows. Modified receipts earned zero coverage.
+
+### Studio v2 functional grounding
+
+Frozen candidate `b26e5e75af2faeaea28e3a9c3220584891470b38` passed the Automation Exercise and CommitQuality diagnostics in Chromium Studio. The separate QA Store holdout failed **0/5** at the unchanged **90%** threshold. The earlier CommitQuality independent verdict remains **0/4**. [Diagnostic and holdout evidence](STUDIO_V2_FUNCTIONAL_GROUNDING.md).

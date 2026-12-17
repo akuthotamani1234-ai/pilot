@@ -1,0 +1,77 @@
+{
+  "required": [
+    {
+      "id": "R1",
+      "outcome": "Catalog listing presents products with consistent core data",
+      "minimum_assertions": [
+        "Listing header count (1000 found) is shown and matches the result set under the current query/filter state",
+        "Each listed product card shows brand, name, rating, review count and price",
+        "Each card links to a distinct /product/<id> detail page",
+        "Displayed page size is consistent (observed 20 quick-view buttons) and items are not duplicated within one page"
+      ],
+      "justification": "Listing text, count, card fields and product links were observed on /products."
+    },
+    {
+      "id": "R2",
+      "outcome": "Discounted pricing is shown correctly",
+      "minimum_assertions": [
+        "Items showing a discount badge (e.g. -22%) display both a current price and a struck/original price",
+        "Current price is lower than original price for every discounted item",
+        "Displayed percentage is consistent with the two prices, e.g. 63.09 vs -22%, 24.43 vs 46.09 = -47%, within rounding",
+        "Items without a badge show a single price"
+      ],
+      "justification": "Observed badge/price pairs (-47%: $24.43/$46.09; -48%: $179.89? ordering ambiguous) permit arithmetic consistency checks only."
+    },
+    {
+      "id": "R3",
+      "outcome": "Product detail page matches the listing item selected",
+      "minimum_assertions": [
+        "Opening a product from the listing loads its detail page with the same brand, name, rating, review count and price as the card",
+        "Detail page shows a stock status (In Stock observed)",
+        "Detail page shows description text, shipping (Free Shipping) and returns (30-Day Returns) info",
+        "Back control returns to the listing"
+      ],
+      "justification": "Fantastic Wooden Ball detail (Pouros Inc, 4.4, 549 reviews, $63.09) was observed and corresponds to the first card."
+    },
+    {
+      "id": "R4",
+      "outcome": "Product options are selectable without altering product identity or price",
+      "minimum_assertions": [
+        "Color options (Gold, Black, Blue) and size options (XL, XS) are offered",
+        "Selecting an option updates the visible selected state, with exactly one selection per option group",
+        "Selecting options does not change product name, brand or price (price-neutrality is only an assertion on the observed product, not a general rule)"
+      ],
+      "justification": "Option buttons were observed. Selection effects were not observed, so only outcome-level checks are listed."
+    },
+    {
+      "id": "R5",
+      "outcome": "Search narrows the catalog to relevant results",
+      "minimum_assertions": [
+        "Entering a term in the search box (placeholder: products, brands, categories) changes the results and the found count",
+        "Every returned product matches the term in name, brand or category",
+        "A term with no matches yields an explicit empty result state with a count of 0, or the observed equivalent",
+        "Clearing the search restores the full set"
+      ],
+      "justification": "A search input scoped to products, brands, categories exists. Results were not observed, so assertions are limited to relevance and count consistency."
+    }
+  ],
+  "excluded": [
+    "Pagination: no pagination controls or links were observed, so page navigation, page counts and ordering across pages are not required.",
+    "Filters and sorting: no filter or sort controls were observed, so no outcomes are required.",
+    "Low Stock indicator: seen on one item only, and its threshold is unknown. Only display consistency with the detail page could be checked, not a business rule.",
+    "Rating correctness: rating and review values are displayed but no rule links them to a computed value.",
+    "Quick view: the buttons exist but their content was not observed.",
+    "Cart, wishlist, login, orders, deals, categories, docs, contact and legal routes: out of scope or not observed in scope. Add to Cart is excluded as a cart action.",
+    "Theme toggle: not a business outcome.",
+    "Color/size-specific stock, price, image variants: not observed.",
+    "Claim that all products are in stock: only one product detail was observed.",
+    "Description text mismatch: the observed description (violet Towels) does not match the product name (Wooden Ball). It is likely generated demo data, and no content rule was supplied, so it is not required."
+  ],
+  "observation_limits": [
+    "Only two pages were observed: the first listing page (truncated text, about 38 of 20+ cards shown) and one product detail page.",
+    "No interaction results were captured: search, option selection, quick view and navigation were not exercised.",
+    "The count of 1000 and the page size are observed values, not guaranteed. No pagination controls appeared in the controls list.",
+    "The discount badge-to-price association in the flattened text is positional and partly ambiguous, so R2 assertions are arithmetic consistency checks only.",
+    "Credit should require observed state change or data match, not the mere presence or visibility of controls, links or text."
+  ]
+}

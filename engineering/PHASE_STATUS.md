@@ -97,3 +97,5 @@ Receipt integrity, canonical record identity and dedicated facet plus sort have 
 ## Studio v2 Phase 1 continuation
 
 Autonomous web testing remains **PARTIAL**. The compact Ollama model and local preflight restored usable inference. The reviewed catalog diagnostic passed 15 assertions. The fresh sealed CommitQuality holdout generated zero executable contracts and failed **0/4** at the unchanged **90%** threshold. The user-requested subsequent validation phases remain pending. See [Phase 1 validation](STUDIO_V2_PHASE1.md).
+
+Candidate `b26e5e7` fixed the known record-name and local collection grounding failures. Chromium Studio passed 19 mandatory assertions across five reviewed cases. Four cases earned business-verification credit. The new independent QA Store holdout failed **0/5** at **90%**, with no eligible typed frontier for its scripted controls. Phase 1 remains **PARTIAL**. See [functional grounding evidence](STUDIO_V2_FUNCTIONAL_GROUNDING.md).

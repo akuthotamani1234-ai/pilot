@@ -1,0 +1,444 @@
+{
+  "candidate": "b26e5e75af2faeaea28e3a9c3220584891470b38",
+  "archive_replay": {
+    "automation_exercise": {
+      "case_id": "TC-F4AB2A9A",
+      "verdict": "inconclusive",
+      "reason": "The observed link text differs from the asserted record name. Bind the assertion to the observed record text instead of the detail link.",
+      "artifacts_sha256": {
+        "runs/phase1-resume/studio/automationexercise.com_20261218_020002/generated_tests/test_flows_ai.py": "25d30e62f940c157e7eb0106bd6e25e3fc0ddf0b0d845d614a15ad46bf9891c0",
+        "runs/phase1-resume/studio/automationexercise.com_20261218_020002/results.json": "c76f21954b5e4b75d6559076dd0e4b2061904c46b6b215bb30f967055cb1529c"
+      }
+    },
+    "commitquality": {
+      "table_bindings": [
+        {
+          "schema": "25914946ae94f2fc99bb",
+          "rows": 10,
+          "controls": 0,
+          "contracts": [],
+          "status": "no_supported_relation"
+        }
+      ],
+      "executable_contracts": 0,
+      "artifacts_sha256": {
+        "runs/phase1-resume/independent/qpilot-preview.json": "8364734352e7e130e3f32481111937a1f04b19db0a494a1ef1032d4d6cb7b06c"
+      },
+      "previous_gate_b": {
+        "verified": 0,
+        "required": 4,
+        "verdict": "FAIL"
+      }
+    }
+  },
+  "studio_diagnostics": [
+    {
+      "run": "automationexercise.com_20261218_051743",
+      "target": "https://automationexercise.com/products",
+      "preflight": {
+        "input_tokens": 12,
+        "output_tokens": 3,
+        "elapsed_s": 0.384
+      },
+      "reasoning": null,
+      "pages": 2,
+      "states": 4,
+      "transitions": 3,
+      "discovered": 154,
+      "candidate_stages": {
+        "not_generated": 151,
+        "scheduled": 3
+      },
+      "table_bindings": null,
+      "functional_bindings": [
+        {
+          "property": "known_entity_retrieval",
+          "status": "pending_review",
+          "contracts": [
+            "retrieve_afcbd1924636eb"
+          ]
+        }
+      ],
+      "cases": [
+        {
+          "id": "contract_retrieve_afcbd1924636eb",
+          "title": "Find the known record \"Blue Top\" and verify its identity and name",
+          "verdict": "passed",
+          "approved_manifest_pass": true,
+          "business_verified": true,
+          "scope": {
+            "property_id": "bc57e74f4a861e01",
+            "basis": "Reviewed catalog retrieval",
+            "members": [
+              "retrieve_afcbd1924636eb"
+            ]
+          },
+          "duration_s": 3.147,
+          "evidence": [
+            {
+              "assertion_id": "retrieve_afcbd1924636eb:1",
+              "type": "assert_record",
+              "expected": "Blue Top",
+              "actual": "Blue Top",
+              "comparison": "passed",
+              "source": "Reviewed catalog retrieval",
+              "record_path": "/product_details/1",
+              "resolution": "approved_collection"
+            },
+            {
+              "assertion_id": "retrieve_afcbd1924636eb:2",
+              "type": "assert_value",
+              "expected": "",
+              "actual": "",
+              "comparison": "passed",
+              "source": "Reviewed catalog retrieval"
+            },
+            {
+              "assertion_id": "retrieve_afcbd1924636eb:4",
+              "type": "assert_valid",
+              "expected": "true",
+              "actual": "true",
+              "comparison": "passed",
+              "source": "Reviewed catalog retrieval"
+            },
+            {
+              "assertion_id": "retrieve_afcbd1924636eb:6",
+              "type": "assert_url",
+              "expected": "/products?search=Blue%20Top",
+              "actual": "/products?search=Blue%20Top",
+              "comparison": "passed",
+              "source": "Reviewed catalog retrieval"
+            },
+            {
+              "assertion_id": "retrieve_afcbd1924636eb:7",
+              "type": "assert_record",
+              "expected": "Blue Top",
+              "actual": "Blue Top",
+              "comparison": "passed",
+              "source": "Reviewed catalog retrieval",
+              "record_path": "/product_details/1",
+              "resolution": "approved_collection"
+            }
+          ],
+          "retrieval_response": {
+            "method": "GET",
+            "status": 200,
+            "destination_digest": "0bfe6c6ffe5811dc31b4fe8246bd7ecb25b07fdc7ca24b961ebc14f5764a897a"
+          }
+        },
+        {
+          "id": "contract_record_f042a94db8a41d",
+          "title": "Open \"View Product\" for \"Blue Top\" then verify the same name and price",
+          "verdict": "passed",
+          "approved_manifest_pass": true,
+          "business_verified": true,
+          "scope": {
+            "property_id": "3cf10a296da5af7d",
+            "basis": "Approved cross-page consistency",
+            "members": [
+              "record_f042a94db8a41d"
+            ]
+          },
+          "duration_s": 2.401,
+          "evidence": [
+            {
+              "assertion_id": "record_f042a94db8a41d:1",
+              "type": "assert_text",
+              "expected": "Blue Top",
+              "actual": "Blue Top",
+              "comparison": "passed",
+              "source": "Approved cross-page consistency"
+            },
+            {
+              "assertion_id": "record_f042a94db8a41d:5",
+              "type": "assert_url",
+              "expected": "/product_details/1",
+              "actual": "/product_details/1",
+              "comparison": "passed",
+              "source": "Approved cross-page consistency"
+            },
+            {
+              "assertion_id": "record_f042a94db8a41d:6",
+              "type": "assert_same",
+              "expected": "[redacted]",
+              "actual": "[redacted]",
+              "comparison": "passed",
+              "source": "Approved cross-page consistency"
+            },
+            {
+              "assertion_id": "record_f042a94db8a41d:7",
+              "type": "assert_number",
+              "expected": "500",
+              "actual": "500",
+              "comparison": "passed",
+              "source": "Approved cross-page consistency"
+            }
+          ],
+          "retrieval_response": null
+        },
+        {
+          "id": "contract_route_15045dc13a8139",
+          "title": "/product_details/1 — name — Required text accepts one character and rejects empty input",
+          "verdict": "passed",
+          "approved_manifest_pass": true,
+          "business_verified": false,
+          "scope": {
+            "property_id": "ea9e801b13c14251",
+            "basis": "Declared field constraints",
+            "members": [
+              "route_15045dc13a8139"
+            ]
+          },
+          "duration_s": 1.626,
+          "evidence": [
+            {
+              "assertion_id": "route_15045dc13a8139:1",
+              "type": "assert_text",
+              "expected": "Blue Top",
+              "actual": "Blue Top",
+              "comparison": "passed",
+              "source": "Declared field constraints"
+            },
+            {
+              "assertion_id": "route_15045dc13a8139:3",
+              "type": "assert_url",
+              "expected": "/product_details/1",
+              "actual": "/product_details/1",
+              "comparison": "passed",
+              "source": "Declared field constraints"
+            },
+            {
+              "assertion_id": "route_15045dc13a8139:5",
+              "type": "assert_value",
+              "expected": "A",
+              "actual": "A",
+              "comparison": "passed",
+              "source": "Declared field constraints"
+            },
+            {
+              "assertion_id": "route_15045dc13a8139:6",
+              "type": "assert_valid",
+              "expected": "true",
+              "actual": "true",
+              "comparison": "passed",
+              "source": "Declared field constraints"
+            },
+            {
+              "assertion_id": "route_15045dc13a8139:8",
+              "type": "assert_value",
+              "expected": "",
+              "actual": "",
+              "comparison": "passed",
+              "source": "Declared field constraints"
+            },
+            {
+              "assertion_id": "route_15045dc13a8139:9",
+              "type": "assert_valid",
+              "expected": "false",
+              "actual": "false",
+              "comparison": "passed",
+              "source": "Declared field constraints"
+            }
+          ],
+          "retrieval_response": null
+        }
+      ],
+      "execution": {
+        "calls": 0,
+        "failed_calls": 0,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "cost_usd": 0,
+        "run_seconds": 9.4,
+        "test_exec_seconds": 7.2
+      },
+      "artifacts_sha256": {
+        "runs/functional-grounding/automation-final/qpilot-preview.json": "46ec129c532b55faf318970b12d365c952b9fd222b70fa3ad1a8fe727d76428f",
+        "runs/functional-grounding/automation-final/studio-preview.png": "ce68e61f8566b1df57b10ad24af87bbefa07cbbcd518331ba81ce631bbf6e50a",
+        "runs/functional-grounding/automation-final/studio-result.png": "2168a9de6dfdca2696020c04b576df466013bb8a55e26e3e95555b0e310ab75d",
+        "runs/functional-grounding/studio-final/automationexercise.com_20261218_051743/contract_results.json": "e548c4cdc0ab70244821f700f9419102fe5cf817b1a29654348267e837c23320",
+        "runs/functional-grounding/studio-final/automationexercise.com_20261218_051743/approved_cases.json": "6ada57541ad02e87a5cd69dbc4d9350521e0605d3d4f09665f46b2545b079822"
+      }
+    },
+    {
+      "run": "commitquality.com_20261218_051656",
+      "target": "https://commitquality.com/",
+      "preflight": {
+        "input_tokens": 12,
+        "output_tokens": 3,
+        "elapsed_s": 0.1
+      },
+      "reasoning": null,
+      "pages": 1,
+      "states": 1,
+      "transitions": 0,
+      "discovered": 12,
+      "candidate_stages": {
+        "not_generated": 9,
+        "scheduled": 3
+      },
+      "table_bindings": [
+        {
+          "schema": "25914946ae94f2fc99bb",
+          "rows": 10,
+          "controls": 0,
+          "contracts": [
+            "workflow_3e9ebf271eb2e8ccfa6d",
+            "workflow_4fb821fb302984f58b67"
+          ],
+          "status": "pending_review",
+          "operations": [
+            "local_expand",
+            "local_filter",
+            "local_query",
+            "local_reset"
+          ],
+          "local_decisions": {
+            "filter_reset": "typed_binding",
+            "expand": "typed_binding",
+            "next": "no_unlinked_next_control"
+          }
+        }
+      ],
+      "functional_bindings": null,
+      "cases": [
+        {
+          "id": "contract_workflow_3e9ebf271eb2e8ccfa6d",
+          "title": "Expand the result collection and retain its existing records",
+          "verdict": "passed",
+          "approved_manifest_pass": true,
+          "business_verified": true,
+          "scope": {
+            "property_id": "70a8572fbc4d66a3",
+            "basis": "Reviewed local collection",
+            "members": [
+              "workflow_3e9ebf271eb2e8ccfa6d"
+            ]
+          },
+          "duration_s": 1.808,
+          "evidence": [
+            {
+              "assertion_id": "workflow_3e9ebf271eb2e8ccfa6d:4",
+              "type": "assert_relation",
+              "expected": "true",
+              "actual": "true",
+              "comparison": "passed",
+              "source": "Reviewed local collection",
+              "relation": "subset",
+              "provenance": [
+                {
+                  "source": "workflow_3e9ebf271eb2e8ccfa6d:3",
+                  "locator": "table:visible",
+                  "variable": "result",
+                  "digest": "e69951dd80fd62681f72993f02823e7731ace3d9b9443b3878a59d1813ea6743"
+                },
+                {
+                  "source": "workflow_3e9ebf271eb2e8ccfa6d:1",
+                  "locator": "table:visible",
+                  "variable": "entry",
+                  "digest": "379e09a12f2ae72c43b87eab9cc00b49320dccdb2fe32fadac9d0df1b23185a8"
+                }
+              ],
+              "collection_sizes": [
+                11,
+                10
+              ]
+            }
+          ],
+          "retrieval_response": null
+        },
+        {
+          "id": "contract_workflow_4fb821fb302984f58b67",
+          "title": "Filter the collection by a known field value and restore the initial records",
+          "verdict": "passed",
+          "approved_manifest_pass": true,
+          "business_verified": true,
+          "scope": {
+            "property_id": "58413723c18af688",
+            "basis": "Reviewed local collection",
+            "members": [
+              "workflow_4fb821fb302984f58b67"
+            ]
+          },
+          "duration_s": 1.929,
+          "evidence": [
+            {
+              "assertion_id": "workflow_4fb821fb302984f58b67:4",
+              "type": "assert_rows",
+              "expected": "visible_matches:1",
+              "actual": "visible_matches:1",
+              "comparison": "passed",
+              "source": "Reviewed local collection",
+              "rows_observation": {
+                "before": 10,
+                "after": 5,
+                "added": 1,
+                "removed": 6,
+                "response": null,
+                "transport": "local",
+                "mismatches": 0,
+                "column": 1,
+                "query_digest": "52302fe700afa820ab4fb221e2ccbd49bd6302a93a1e5aefc91d73cfecb956b2",
+                "before_rows_digest": "379e09a12f2ae72c43b87eab9cc00b49320dccdb2fe32fadac9d0df1b23185a8",
+                "matching": 4,
+                "retained": 4
+              }
+            },
+            {
+              "assertion_id": "workflow_4fb821fb302984f58b67:6",
+              "type": "assert_value",
+              "expected": "",
+              "actual": "",
+              "comparison": "passed",
+              "source": "Reviewed local collection"
+            },
+            {
+              "assertion_id": "workflow_4fb821fb302984f58b67:8",
+              "type": "assert_relation",
+              "expected": "true",
+              "actual": "true",
+              "comparison": "passed",
+              "source": "Reviewed local collection",
+              "relation": "restored",
+              "provenance": [
+                {
+                  "source": "workflow_4fb821fb302984f58b67:1",
+                  "locator": "table:visible",
+                  "variable": "entry",
+                  "digest": "379e09a12f2ae72c43b87eab9cc00b49320dccdb2fe32fadac9d0df1b23185a8"
+                },
+                {
+                  "source": "workflow_4fb821fb302984f58b67:7",
+                  "locator": "table:visible",
+                  "variable": "restored",
+                  "digest": "379e09a12f2ae72c43b87eab9cc00b49320dccdb2fe32fadac9d0df1b23185a8"
+                }
+              ],
+              "collection_sizes": [
+                10,
+                10
+              ]
+            }
+          ],
+          "retrieval_response": null
+        }
+      ],
+      "execution": {
+        "calls": 0,
+        "failed_calls": 0,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "cost_usd": 0,
+        "run_seconds": 8.3,
+        "test_exec_seconds": 3.7
+      },
+      "artifacts_sha256": {
+        "runs/functional-grounding/commitquality-final/qpilot-preview.json": "f85655fad9802dab9ed4ea8371c5e18d076a6aac402148f050fffcbb5d293e92",
+        "runs/functional-grounding/commitquality-final/studio-preview.png": "97a22dad090b3873724c008c47b3d581a11487d6959d0d3edff4ac0ba23fca30",
+        "runs/functional-grounding/commitquality-final/studio-result.png": "6a955ef60c2b2f29b718a4b56029d59570fe787be3e727445052ccc0f7ea7ff5",
+        "runs/functional-grounding/studio-final/commitquality.com_20261218_051656/contract_results.json": "4d0632d27ba0d919157f1fdb27de46ac247806532a269df407ef7fa46d6f7dd8",
+        "runs/functional-grounding/studio-final/commitquality.com_20261218_051656/approved_cases.json": "ff8dfc22819b0d15764b10cfc2614d039252780c540a78ea9d13e9deef9ba812"
+      }
+    }
+  ]
+}
