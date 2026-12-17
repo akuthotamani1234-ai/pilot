@@ -2310,7 +2310,7 @@ def journeys_script(journeys: list[dict]) -> str:
     return "\n".join(out).rstrip() + "\n"
 
 
-def site_script(pages: list[dict]) -> str:
+def site_script(pages: list[dict], selected_tests: set[str] | None = None) -> str:
     """test_site.py: the small checks that run on EVERY page (opens, no JavaScript errors, pictures load).
 
     A checkout or payment page is recorded by the crawl and is not opened again here.
@@ -2318,7 +2318,7 @@ def site_script(pages: list[dict]) -> str:
     from ..swarm import is_payment_url
     rows = [{"slug": _ident(p["slug"]), "url": p["url"], "guest": not p.get("auth"), "images": p.get("imageCount") or 0}
             for p in pages if not is_payment_url(p.get("final_url") or p.get("url") or "")]
-    return "\n".join([
+    code = "\n".join([
         '"""Small checks for the whole website: every page opens, has no JavaScript errors, and its pictures load."""',
         "import pytest",
         "from playwright.sync_api import TimeoutError as PlaywrightTimeoutError",
@@ -2369,6 +2369,14 @@ def site_script(pages: list[dict]) -> str:
         "    assert not broken, f\"Broken pictures on {pg['url']}:\\n\" + '\\n'.join(broken)",
         "",
     ])
+    if selected_tests is None:
+        return code
+    lines = code.splitlines(keepends=True)
+    for node in reversed(ast.parse(code).body):
+        if isinstance(node, ast.FunctionDef) and node.name.startswith("test_") and node.name not in selected_tests:
+            start = node.decorator_list[0].lineno if node.decorator_list else node.lineno
+            del lines[start - 1:node.end_lineno]
+    return "".join(lines)
 
 
 def _full_rows(code: str, pages: list[dict]) -> str:
@@ -2409,6 +2417,34 @@ def _requirement_evidence() -> str:
 def script_pages(app_map: list[dict]) -> dict[str, dict]:
     """The pages tests may be written for, by slug (page_status.page_testable: also a proven client-rendered 404)."""
     return {p["slug"]: p for p in app_map if page_testable(p)}
+
+
+def _focused_script_evidence(case_json: str, page: dict) -> str:
+    """Keep exact locators with concise observations near the single requested workflow."""
+    words = set(re.findall(r"[a-z0-9]{3,}", case_json.lower()))
+    controls = []
+    for group in ("inputs", "buttons", "assertion_elements", "links"):
+        for node in page.get(group) or []:
+            selector = node.get("selector")
+            if not selector or len(selector) > 200:
+                continue
+            label = " ".join(str(node[k]) for k in
+                             ("text", "accname", "label", "placeholder", "name", "type") if node.get(k))
+            controls.append((group, selector, label[:110]))
+    controls.sort(key=lambda row: -len(words.intersection(re.findall(r"[a-z0-9]{3,}", " ".join(row[1:]).lower()))))
+    evidence = dict(url=page["url"], controls=[], headings=[
+        str(heading)[:100] for heading in (page.get("headings") or [])[:5]])
+    items = page.get("itemLinks") or {}
+    if items.get("selector"):
+        evidence["result_cards"] = str(items["selector"])[:200]
+    for entry in controls:
+        if entry in evidence["controls"]:
+            continue
+        evidence["controls"].append(entry)
+        if len(json.dumps(evidence, ensure_ascii=False)) > 1900:
+            evidence["controls"].pop()
+            break
+    return json.dumps(evidence, ensure_ascii=False, separators=(",", ":"))
 
 
 def _llm_flows(flows: list[dict], pages: dict[str, dict]) -> str:
@@ -2494,15 +2530,32 @@ def _llm_flows(flows: list[dict], pages: dict[str, dict]) -> str:
                          "len(summary_rows) == len(cart_rows), equality of quantities by name, and "
                          "sorted(summary_rows) == sorted(cart_rows). Include all three fields in each tuple.")
     short_local_case = (settings.llm_provider == "ollama" and settings.objective_focus and len(flows) == 1
-                        and len(flows[0].get("steps") or ()) <= 5 and not flows[0].get("requirement_test"))
+                        and len(used) == 1 and len(used[0]["url"]) <= 300
+                        and len(cases) <= 1400 and len(flows[0].get("steps") or ()) <= 5
+                        and not flows[0].get("requirement_test") and not allowed("pay"))
     generation = {"max_output": 640, "max_attempts": 1, "temperature": 0} if short_local_case else {}
 
     def generate(prompt):
-        if short_local_case:
-            prompt += "\nWrite one compact test, include every required assertion, and stop after the final line."
         return extract_code(ask_llm(prompt, system=SYSTEM, agent="script_generator", page="site", **generation))
 
-    code = generate(load_prompt("script_generator").format(pages=data, cases=cases, checkout_rule=rule))
+    if short_local_case:
+        test_name = "test_" + _ident(flows[0]["id"])
+        marker = "@pytest.mark.guest\n" if flows[0].get("guest") else ""
+        local_prompt = (
+            "Implement exactly the case below in one compact Python pytest module. Follow the provided workflow "
+            "and assert its required outcome in the actual result surface after the actions. Use the exact "
+            "observed locators. If the result or a prerequisite cannot be bound, do not invent it. "
+            "Use the already configured page fixture. Never import sync_playwright or launch a browser. "
+            "Use this module shape with the exact test name:\nimport pytest\n"
+            "from playwright.sync_api import expect\n" + marker + f"def {test_name}(page):\n"
+            "    # Perform the recorded steps and assert the result here.\n"
+            "Return Python only and omit the example comment. "
+            "Do not add interactions outside the case.\nRequired case:\n" + cases
+            + "\nObserved controls (group, selector, label):\n" + _focused_script_evidence(cases, used[0])
+            + "\nWorkflow restrictions:\n" + rule)
+        code = generate(local_prompt)
+    else:
+        code = generate(load_prompt("script_generator").format(pages=data, cases=cases, checkout_rule=rule))
 
     def problem(c: str) -> str | None:
         err = validate_script(c) or grounding_problem(c, used, _requirement_evidence())
@@ -2535,13 +2588,17 @@ def _llm_flows(flows: list[dict], pages: dict[str, dict]) -> str:
 
     code = snapped(code)
     err = problem(code)
-    if err:  # one self-repair attempt (with the real controls when a selector was the problem)
+    if err and short_local_case:
+        code = snapped(generate(local_prompt + "\nPrevious attempt was rejected. Correct this issue without "
+                                "changing the case or its assertions:\n" + err[:300]))
+        err = problem(code)
+    elif err:  # one self-repair attempt (with the real controls when a selector was the problem)
         hint = ("\nREAL CONTROLS OF THE PAGES (use these selectors exactly):\n" + observed_controls_hint(used)
                 if "not observed" in err.lower() else "")
         code = snapped(generate(load_prompt("fix_script").format(error=err, code=code) + hint + "\nWORKFLOW RULES:\n" + rule
                                 + "\nTEST CASES:\n" + cases + "\nOBSERVED PAGES (use only this evidence):\n" + data))
         err = problem(code)
-    if err and any(f.get("my_test") for f in flows):  # the owner's / Jira tests: reach the page, check what is certain
+    if err and not short_local_case and any(f.get("my_test") for f in flows):
         code = snapped(generate(load_prompt("fix_script").format(error=err, code=code) + UNSEEN_PAGE_HINT
                                 + "\nWORKFLOW RULES:\n" + rule + "\nTEST CASES:\n" + cases
                                 + "\nREAL CONTROLS OF THE PAGES (use these selectors exactly):\n"
@@ -3434,9 +3491,12 @@ def _generate(state: QAState, pages: dict, cases: list[dict], save, rejected: li
     # approved requirement test cases run there; these site-wide checks belong to the autonomous / hybrid runs)
     from .. import requirement_tests
     site_wide = not requirement_tests.only()
-    if pages and site_wide:
-        save("test_site.py", site_script(list(pages.values())), "template")
-    code, n_links = all_links_script(state["app_map"]) if site_wide else ("", 0)
+    site_tests = {name for case in cases if "test_site.py" in (case.get("files") or [])
+                  for name in (case.get("tests") or []) if not case.get("blocked")}
+    if pages and site_wide and site_tests:
+        save("test_site.py", site_script(list(pages.values()), site_tests), "template")
+    link_checks = site_wide and any(case.get("id") == "site_links" and not case.get("blocked") for case in cases)
+    code, n_links = all_links_script(state["app_map"]) if link_checks else ("", 0)
     if n_links:
         save("test_all_links.py", code, "template")
     plugins = [c for c in cases if c.get("kind") == "plugin" and not c.get("blocked")]

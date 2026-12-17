@@ -111,3 +111,33 @@ def test_detail_component_read_survives_url_change_before_dom_commit():
         exec(scoped, env)
         assert env["value"] == "selected"
         browser.close()
+
+
+def test_focused_script_evidence_keeps_relevant_selectors_in_small_context():
+    import json
+
+    from backend.agents.script_generator import _focused_script_evidence
+
+    page = {
+        "url": "https://example.test/products",
+        "buttons": [{"selector": f".unrelated-{i}", "text": "Unrelated action " * 10} for i in range(40)]
+        + [{"selector": "#apply-filter", "text": "Apply filter"}],
+        "inputs": [{"selector": "#product-search", "placeholder": "Search product name"}],
+        "itemLinks": {"selector": ".product-card"},
+    }
+    raw = _focused_script_evidence("Search for a product and apply filter.", page)
+    observed = json.loads(raw)
+    assert len(raw) <= 1900
+    assert {entry[1] for entry in observed["controls"]} >= {"#apply-filter", "#product-search"}
+    assert observed["result_cards"] == ".product-card"
+
+
+def test_site_smoke_script_only_includes_retained_checks():
+    from backend.agents.script_generator import site_script
+
+    page = {"slug": "shop", "url": "https://example.test/shop"}
+    code = site_script([page], {"test_page_loads"})
+    compile(code, "test_site.py", "exec")
+    assert "def test_page_loads" in code
+    assert "def test_no_console_errors" not in code
+    assert "def test_images_load" not in code
