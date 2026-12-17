@@ -73,3 +73,7 @@ See engineering/ISSUE_GATE_LEDGER.md for Android persistence, private Oscar pari
 ### Gate B after fb6c5fb
 
 FAILED. The independent public holdout produced no contracts and verified 0/11 required outcomes. See ISSUE_GATE_LEDGER.md for the frozen evidence and reporting fix. No phase promotion.
+
+### Gate B after 8c04fcf
+
+FAILED. Diagnostic identity and pagination checks passed. Independent public forms holdout verified zero critical outcomes. See ISSUE_GATE_LEDGER.md. No phase promotion.

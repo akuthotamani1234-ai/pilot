@@ -173,3 +173,7 @@ The continuation entry in engineering/ISSUE_GATE_LEDGER.md indexes runs/next/mea
 ### Gate B frozen execution 4cd1e18
 
 See ISSUE_GATE_LEDGER.md and runs/outcomes/{preflight.sha256,holdout/plan.json,holdout.log,post.sha256,regression.log}. Independent sample sealed before execution. 0/11 verified. Earlier development checks are separate.
+
+### Gate B e372261
+
+See ISSUE_GATE_LEDGER.md and runs/trace/{original-40.json,final/summary.json,preflight.sha256,post.sha256,blind/summary.json}. Nine diagnostic assertions passed. Two holdout control checks received no business credit.
