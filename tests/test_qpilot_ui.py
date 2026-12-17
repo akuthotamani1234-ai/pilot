@@ -58,8 +58,8 @@ def ui():
                 request.fulfill(content_type="application/json", body=json.dumps(data))
             elif path.startswith("/static/"):
                 file = ROOT / "frontend" / path.removeprefix("/static/")
-                content_type = "text/css" if file.suffix == ".css" else "text/javascript"
-                request.fulfill(content_type=content_type, body=file.read_text(encoding="utf-8"))
+                content_type = {".css": "text/css", ".woff2": "font/woff2"}.get(file.suffix, "text/javascript")
+                request.fulfill(content_type=content_type, body=file.read_bytes())
             else:
                 request.fulfill(content_type="text/html", body=(ROOT / "frontend" / "chat.html").read_text(encoding="utf-8"))
         page.route("http://qpilot.fixture/**", route)
@@ -116,4 +116,27 @@ def test_repository_requires_review_and_sends_exact_proposal(ui):
     expect(page.get_by_role("link", name="Open pull request on GitHub")).to_be_visible()
     assert requests[-1][1]["proposal_id"] == "reviewed-1"
     page.screenshot(path=str(ROOT / ".snapshots" / "qpilot_review" / "repository-preview.png"), full_page=True)
+    assert not errors
+
+
+def test_appearance_is_persistent_and_navigation_is_keyboard_accessible(ui):
+    page, requests, errors = ui
+    theme = page.get_by_role("button", name="Switch to dark mode")
+    theme.focus()
+    page.keyboard.press("Enter")
+    expect(page.locator("html")).to_have_attribute("data-theme", "dark")
+    page.reload()
+    expect(page.locator("html")).to_have_attribute("data-theme", "dark")
+    rail = page.get_by_role("button", name="Collapse navigation")
+    rail.click()
+    expect(page.locator("#railToggle")).to_have_attribute("aria-expanded", "false")
+    assert page.locator("#side").evaluate("(element) => element.inert")
+    page.get_by_role("button", name="Expand navigation").click()
+    expect(page.locator("#side")).to_be_visible()
+    page.set_viewport_size({"width": 360, "height": 800})
+    page.locator("#menuBtn").click()
+    expect(page.locator("#menuBtn")).to_have_attribute("aria-expanded", "true")
+    page.keyboard.press("Escape")
+    expect(page.locator("#menuBtn")).to_have_attribute("aria-expanded", "false")
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
     assert not errors

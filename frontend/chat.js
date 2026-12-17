@@ -375,7 +375,8 @@
   }
 
   function greet() {
-    $("thread").insertAdjacentHTML("beforeend", '<div class="workspace-welcome"><div class="welcome-top"><span class="section-label">FROM PRODUCT TO PROOF</span><span class="subtle-label">One connected workflow</span></div><div class="workflow-cards"><article><span class="workflow-icon violet"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="m12 3 10 5-10 5L2 8l10-5Zm-9 9 9 5 9-5M3 16l9 5 9-5"/></svg></span><span class="step-label">01 / DISCOVER</span><h3>Know your product</h3><p>Map pages, menus, and components within your selected scope.</p></article><article><span class="workflow-icon sky"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="m12 3 2.4 6.6L21 12l-6.6 2.4L12 21l-2.4-6.6L3 12l6.6-2.4L12 3Z"/></svg></span><span class="step-label">02 / GENERATE</span><h3>Build meaningful checks</h3><p>Turn observed controls and expected behavior into executable tests.</p></article><article><span class="workflow-icon mint"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="m8 12 3 3 5-6"/><path d="M12 3 4 6v6c0 5 8 9 8 9s8-4 8-9V6l-8-3Z"/></svg></span><span class="step-label">03 / VERIFY</span><h3>See the evidence</h3><p>Review actual results, screenshots, coverage, and release gates.</p></article></div><div class="welcome-note"><span class="note-dot"></span>Discovery and functional verification are reported separately. A run in the sidebar is an earlier result. Start a new test to see the swarm.</div></div>');
+    $("thread").insertAdjacentHTML("beforeend",
+      '<p class="workspace-welcome empty-guide">Run details, assertions and report links appear here after you start a test.</p>');
     setWorkspaceMode("web");
   }
 

@@ -205,3 +205,57 @@ body {
   .panel-head { flex-direction: column; gap: 4px; }
   .gates li { grid-template-columns: 64px 1fr; }
 }
+
+.dashboard-layout {
+  display: grid;
+  grid-template-columns: 214px minmax(0, 1fr);
+  min-height: 100dvh;
+}
+.dashboard-nav {
+  position: sticky;
+  top: 0;
+  align-self: start;
+  min-height: 100dvh;
+  padding: 22px 16px;
+  background: var(--qp-rail);
+  border-right: 1px solid var(--qp-rail-line);
+}
+.dashboard-brand { display: block; margin: 4px 10px 28px; color: white; font-size: 23px; font-weight: 700; text-decoration: none; }
+.dashboard-nav nav { display: grid; gap: 5px; }
+.dashboard-nav nav a {
+  padding: 9px 10px;
+  border-radius: 8px;
+  color: var(--qp-rail-text);
+  font-size: 14px;
+  text-decoration: none;
+}
+.dashboard-nav nav a:is(:hover, [aria-current]) { color: #fff; background: #2a2542; }
+.dashboard-layout .shell { width: 100%; max-width: 1080px; min-width: 0; padding-top: 26px; }
+.dashboard-layout .hero {
+  border: 1px solid var(--qp-line);
+  border-radius: 16px;
+  padding: clamp(16px,4vw,32px);
+  background: var(--qp-hero);
+}
+.dashboard-layout .hero h1 { letter-spacing: -.04em; }
+.dashboard-layout .lede { margin-bottom: 0; }
+.dashboard-top { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom: 12px; }
+.dashboard-section { color: var(--qp-action); font-size: 11px; font-weight: 650; letter-spacing: .12em; }
+.dashboard-layout .panel { border-radius: 12px; box-shadow: var(--qp-shadow); margin-top: 16px; }
+.dashboard-layout :is(.actions button,.field input) { background: var(--qp-surface); color: var(--qp-ink); }
+.dashboard-layout .actions { flex-wrap: wrap; }
+.dashboard-layout .error { color: var(--qp-bad); }
+.dashboard-layout .gates li.done .pill { background: var(--qp-good-bg); color: var(--qp-good); border-color: var(--qp-line); }
+.dashboard-layout .gates li.partial .pill { background: var(--qp-warn-bg); color: var(--qp-warn); border-color: var(--qp-line); }
+.dashboard-layout .gates li.now .pill { background: var(--qp-tint); color: var(--qp-action); border-color: var(--qp-line); }
+.dashboard-layout .pill { color: var(--qp-muted); }
+.dashboard-layout a:not(.dashboard-nav a) { color: var(--qp-action); }
+.dashboard-layout :is(p,small,code) { overflow-wrap: anywhere; }
+@media (max-width: 760px) {
+  .dashboard-layout { grid-template-columns: minmax(0,1fr); }
+  .dashboard-nav { position: static; min-height: auto; padding: 10px 14px; }
+  .dashboard-brand { margin: 0 5px 6px; font-size: 19px; }
+  .dashboard-nav nav { display: flex; flex-wrap: wrap; }
+  .dashboard-nav nav a { font-size: 12px; padding: 5px 7px; }
+  .dashboard-layout .shell { padding-top: 14px; }
+}

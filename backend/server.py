@@ -772,7 +772,7 @@ def _studio_file(name: str) -> Path | None:
 
 
 def _ui_asset_digests() -> dict[str, str]:
-    names = ("chat.js", "workflow.js", "contract-builder.js", "chat.css", "studio.css", "qpilot.css",
+    names = ("chat.js", "workflow.js", "contract-builder.js", "chat.css", "studio.css", "qpilot.css", "appearance.css", "appearance.js",
              "execution.js", "repository.js", "workspace.js", "android-workspace.js", "android-scenarios.js", "mcp-settings.js")
     out = {}
     for name in names:
@@ -5345,7 +5345,7 @@ def requirements_page():
     if page is None:
         raise HTTPException(404, "The Studio page is a link.")
     html = page.read_text(encoding="utf-8")
-    for name in ("requirements.js", "requirements.css", "studio.css", "qpilot.css"):  # (never a stale build after a pull)
+    for name in ("requirements.js", "requirements.css", "studio.css", "qpilot.css", "appearance.css", "appearance.js"):  # (never a stale build after a pull)
         asset = _studio_file(name)
         if asset is not None:
             digest = hashlib.sha256(asset.read_bytes()).hexdigest()[:12]

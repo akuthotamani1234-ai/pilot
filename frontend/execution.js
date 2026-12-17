@@ -73,17 +73,21 @@
     node.setAttribute("aria-label", "Live execution");
     document.getElementById("thread")?.prepend(node);
     node.innerHTML = '<div class="live-heading"><div><span class="eyebrow">LIVE EXECUTION</span>' +
-      '<h2>See every action</h2></div><span id="livePhase" class="status-chip">Preparing</span></div>' +
+      '<h2>Run activity</h2></div><span id="livePhase" class="status-chip">Preparing</span></div>' +
       '<p id="liveCurrent" role="status" aria-live="polite">Preparing the test environment…</p><p id="liveExpected" class="live-explanation"></p>' +
       '<p id="liveMode" class="live-explanation"></p>' +
+      '<section class="recorded-preview" aria-labelledby="recordedPreviewTitle">' +
+      '<div class="recorded-preview-head"><h3 id="recordedPreviewTitle">Recorded preview</h3>' +
+      '<p class="small muted" id="recordedPreviewStatus" role="status">Waiting for an available frame…</p></div>' +
+      '<img id="recordedFrame" alt="Latest recorded frame from the test browser or device" hidden></section>' +
       '<section id="liveRequest" class="live-agents" hidden aria-labelledby="liveRequestTitle">' +
-      '<div class="live-swarm-head"><div><span class="eyebrow">YOUR REQUEST</span><h3 id="liveRequestTitle">What you asked Qpilot to test</h3></div>' +
+      '<div class="live-swarm-head"><div><span class="eyebrow">YOUR REQUEST</span><h3 id="liveRequestTitle">Approved testing request</h3></div>' +
       '<span id="liveRequestCount" class="status-chip">0 instructions</span></div>' +
       '<ol id="liveRequestList" class="live-request"></ol></section>' +
       '<section id="liveAgents" class="live-agents" hidden aria-labelledby="liveAgentsTitle">' +
-      '<div class="live-swarm-head"><div><span class="eyebrow">AGENTS</span><h3 id="liveAgentsTitle">Every agent of this run</h3></div>' +
+      '<div class="live-swarm-head"><div><span class="eyebrow">AGENTS</span><h3 id="liveAgentsTitle">Agent activity</h3></div>' +
       '<span id="liveAgentsCount" class="status-chip">0 agents</span></div>' +
-      '<p class="live-swarm-note">Registered when the run starts. States come from the run itself: waiting, running, completed, failed or skipped.</p>' +
+      '<p class="live-swarm-note">Status from the current run.</p>' +
       '<ol id="liveAgentsGrid" class="live-agents-grid"></ol></section>' +
       '<section id="liveSwarm" class="live-swarm" hidden aria-labelledby="liveSwarmTitle">' +
       '<div class="live-swarm-head"><div><span class="eyebrow">SWARM VIEW</span><h3 id="liveSwarmTitle">Parallel workers</h3></div>' +
@@ -111,8 +115,9 @@
       `<li class="event-${esc(event.status)}"><span class="event-state">${esc(event.status)}</span>` +
       `<div><b>${esc(event.text)}</b><small>${esc(event.case_title || event.test)} · ${esc(event.worker)} · ${esc(event.elapsed)}s</small>` +
       `${event.url ? `<small>${esc(event.url)}</small>` : ""}` +
-      `${event.expected ? `<small>Expected: ${esc(event.expected)}</small>` : ""}` +
-      `${event.observed ? `<small>Observed: ${esc(event.observed)}</small>` : ""}` +
+      `${event.expected != null || event.observed != null ? `<dl class="assertion-values">
+        ${event.expected != null ? `<div><dt>Expected</dt><dd>${esc(event.expected)}</dd></div>` : ""}
+        ${event.observed != null ? `<div><dt>Actual</dt><dd>${esc(event.observed)}</dd></div>` : ""}</dl>` : ""}` +
       `${event.selector ? `<details><summary>Target details</summary><code>${esc(event.selector)}</code></details>` : ""}</div></li>`).join("");
     node.querySelector("#liveCount").textContent = `${rows.length} recorded events`;
     node.querySelector("#liveEarlier").hidden = showAll || rows.length <= 200;
@@ -254,6 +259,52 @@
       if (pending) { const next = pending; pending = null; poll(next, generation); }
     }
   }
+  let previewRequest = null;
+  async function pollPreview(job, token) {
+    if (previewRequest === token) return;
+    const node = panel();
+    const img = node.querySelector("#recordedFrame");
+    const status = node.querySelector("#recordedPreviewStatus");
+    const section = img.closest(".recorded-preview");
+    const workers = node.querySelector("#liveSwarm");
+    section.hidden = !workers.hidden && Boolean(workers.querySelector(".has-screen"));
+    if (section.hidden || (img.dataset.terminal === "true" && job.status !== "running")) return;
+    previewRequest = token;
+    try {
+      const response = await fetch(`/api/runs/${encodeURIComponent(job.id)}/live`);
+      if (!response.ok) throw new Error("Frame unavailable");
+      const { frames } = await response.json();
+      if (token !== generation) return;
+      const latest = (frames || [])
+        .filter(frame => /^[a-z0-9-]{1,40}$/.test(frame.worker) && Number.isFinite(frame.updated))
+        .sort((a, b) => b.updated - a.updated)[0];
+      if (!latest) {
+        img.hidden = true;
+        status.textContent = job.status === "running" ? "No frame available yet" : "No frame was recorded for this run";
+      } else {
+        const src = `/api/runs/${encodeURIComponent(job.id)}/live/${latest.worker}?v=${latest.updated}`;
+        if (img.getAttribute("src") !== src || img.hidden) {
+          const preview = new Image();
+          preview.onload = () => {
+            if (token !== generation) return;
+            img.src = src;
+            img.hidden = false;
+            status.textContent = "Latest recorded frame";
+          };
+          preview.onerror = () => {
+            if (token !== generation) return;
+            status.textContent = img.hidden ? "Frame unavailable" : "Showing the last available frame";
+          };
+          preview.src = src;
+        }
+      }
+      if (job.status !== "running") img.dataset.terminal = "true";
+    } catch {
+      if (token === generation) status.textContent = img.hidden ? "Frame unavailable" : "Showing the last available frame";
+    } finally {
+      if (previewRequest === token) previewRequest = null;
+    }
+  }
   window.QpilotLive = {
     update(job) {
       if (current !== job.id) {
@@ -270,7 +321,7 @@
         "Watch: one visible Chrome window, one action at a time. Fast: isolated hidden workers.";
       node.querySelector("#livePhase").textContent = job.status === "running" ?
         (job.current || "Preparing").replaceAll("_", " ") : `Process ${job.status}`;
-      if (job.id) { poll(job, generation); pollAgents(job, generation); pollObjective(job, generation); }
+      if (job.id) { poll(job, generation); pollAgents(job, generation); pollObjective(job, generation); pollPreview(job, generation); }
     },
     reset() { current = null; pending = null; generation++; document.getElementById("qpilotLive")?.remove(); }
   };

@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Qpilot | Jira</title>
 <link rel="stylesheet" href="/static/requirements.css">
+<link rel="stylesheet" href="/static/appearance.css">
+<script src="/static/appearance.js" defer></script>
 </head>
 <body class="rq-workspace">
 <a class="rq-skip" href="#rqMain">Skip to content</a>
@@ -40,7 +42,7 @@
   <header class="rq-top">
     <button type="button" class="rq-icon" id="navToggle" aria-controls="sidebar" aria-expanded="true" aria-label="Toggle workspace navigation" title="Toggle workspace navigation"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 5v14"/></svg></button>
     <nav class="rq-crumb" aria-label="Breadcrumb"><a href="#overview">Jira workspace</a><span aria-hidden="true">/</span><span id="crumb" aria-current="page">Overview</span></nav>
-    <div class="rq-top-actions"><span id="topProject"></span><span id="topConnection" aria-label="Jira connection"></span>
+    <div class="rq-top-actions"><button type="button" class="appearance-button" data-theme-toggle>Dark mode</button><span id="topProject"></span><span id="topConnection" aria-label="Jira connection"></span>
       <button type="button" id="openSearch" class="rq-icon" aria-label="Search requirements" title="Search requirements"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/></svg></button>
       <details class="rq-account-menu" id="noticeMenu"><summary aria-label="Workflow notifications" title="Workflow notifications"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M5 17h14l-2-3V9a5 5 0 0 0-10 0v5l-2 3ZM10 20h4"/></svg></summary>
         <section class="rq-menu"><h2>Workflow notifications</h2><ul id="notices"><li>Checking workflow status…</li></ul></section>

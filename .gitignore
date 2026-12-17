@@ -95,3 +95,6 @@ yarn-error.log*
 
 # the applications' feature inventories across runs (backend/inventory.py)
 inventory/
+
+# Local Git recovery bundles are validated separately from tracked source.
+*.bundle

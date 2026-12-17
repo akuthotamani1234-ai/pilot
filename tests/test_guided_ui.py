@@ -37,8 +37,8 @@ def studio():
             request.fulfill(content_type="application/json", body=json.dumps(data))
         elif path.startswith("/static/"):
             file = ROOT / "frontend" / path.removeprefix("/static/")
-            request.fulfill(content_type="text/css" if file.suffix == ".css" else "text/javascript",
-                            body=file.read_text(encoding="utf-8"))
+            request.fulfill(content_type={".css": "text/css", ".woff2": "font/woff2"}.get(file.suffix, "text/javascript"),
+                            body=file.read_bytes())
         else:
             request.fulfill(content_type="text/html", body=(ROOT / "frontend" / "chat.html").read_text(encoding="utf-8"))
 

@@ -121,12 +121,23 @@ export function App() {
   }
 
   return (
-    <div className="shell">
+    <div className="dashboard-layout">
+      <aside className="dashboard-nav">
+        <a className="dashboard-brand" href="/">Qpilot</a>
+        <nav aria-label="Workspace navigation">
+          <a href="/">Test studio</a>
+          <a href="/dashboard/" aria-current="page">Dashboard</a>
+          <a href="/requirements">Requirements</a>
+          <a href="/qa-lab">Accuracy lab</a>
+        </nav>
+      </aside>
+      <main className="shell">
       <header className="hero">
-        <p className="brand">Qpilot</p>
+        <div className="dashboard-top"><span className="dashboard-section">MISSION CONTROL</span>
+          <button type="button" className="appearance-button" data-theme-toggle>Dark mode</button></div>
         <h1>Enterprise readiness</h1>
         <p className="lede">
-          React/TypeScript dashboard for blueprint gates and approvals. Gates A–J stay incomplete until live evidence lands.
+          Review engineering progress, live evidence gaps and pending approvals.
         </p>
       </header>
 
@@ -136,13 +147,13 @@ export function App() {
       {blueprint ? (
         <section className="panel" aria-labelledby="gatesTitle">
           <div className="panel-head">
-            <h2 id="gatesTitle">Blueprint gates</h2>
+            <h2 id="gatesTitle">Engineering blueprint</h2>
             <p>
               {blueprint.counts.gates_strong_or_done} strong · {blueprint.counts.gates_partial} partial ·{" "}
               {blueprint.counts.gates_open} open / {blueprint.counts.gates_total}
             </p>
           </div>
-          <p className="rule">{blueprint.rule}</p>
+          <p className="rule">{blueprint.rule} These statuses belong to the engineering blueprint.</p>
           {blueprint.active ? (
             <p className="now">
               Now: <strong>{blueprint.active.label}</strong>
@@ -334,6 +345,7 @@ export function App() {
           </p>
         </section>
       ) : null}
+      </main>
     </div>
   );
 }
