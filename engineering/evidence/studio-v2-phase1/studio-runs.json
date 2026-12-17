@@ -1,0 +1,911 @@
+{
+  "normal_ai_assisted": [
+    {
+      "label": "automationexercise",
+      "status": {
+        "id": 1,
+        "source": "https://automationexercise.com/products",
+        "run": "automationexercise.com_20261218_003934",
+        "status": "done",
+        "exit_code": 0,
+        "provider_preflight": {
+          "requested": "ollama",
+          "configured": "ollama",
+          "privacy_mode": "cloud",
+          "model": "qwen2.5:1.5b",
+          "provider": "ollama",
+          "ready": true,
+          "reason": "",
+          "recovery": "",
+          "probe_usage": {
+            "input_tokens": 12,
+            "output_tokens": 3,
+            "elapsed_s": 2.39
+          }
+        },
+        "pages": 0,
+        "cases": 0,
+        "tests": null,
+        "cost": {
+          "calls": 0,
+          "tokens": 0,
+          "cost_usd": 0
+        }
+      },
+      "reported": {
+        "verdict": "Insufficient Evidence",
+        "incomplete_reason": "",
+        "stop_kind": "",
+        "test_cases": 0,
+        "tests_ran": null
+      },
+      "model": {
+        "provider": "ollama",
+        "model": "qwen2.5:1.5b",
+        "calls": 0,
+        "failed_calls": 0,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "cost_usd": 0,
+        "run_seconds": 10.9,
+        "tests_executed": 0
+      },
+      "pytest_outcomes": {},
+      "objective_cases": [],
+      "objective_receipts": [],
+      "raw_artifact_hashes": {
+        "objective.json": "b4f949b609c8328f29e75b70e1595fda94a277c7a5167017033e76cf93ddf53f",
+        "app_map.json": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "results.json": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "test_cases.json": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "cost.json": "91825e7c742ecf7d17c1a7cb8403886cf0f6ae911b18c8c0fee8c8a15a747815",
+        "report.html": "e2414769743d7f418e29573cdeee7b398e838c1f6fb7f7818806d77c72865694"
+      }
+    },
+    {
+      "label": "automationexercise-complete",
+      "status": {
+        "id": 1,
+        "source": "https://automationexercise.com/products",
+        "run": "automationexercise.com_20261218_004100",
+        "status": "done",
+        "exit_code": 0,
+        "provider_preflight": {
+          "requested": "ollama",
+          "configured": "ollama",
+          "privacy_mode": "cloud",
+          "model": "qwen2.5:1.5b",
+          "provider": "ollama",
+          "ready": true,
+          "reason": "",
+          "recovery": "",
+          "probe_usage": {
+            "input_tokens": 12,
+            "output_tokens": 3,
+            "elapsed_s": 0.094
+          }
+        },
+        "pages": 1,
+        "cases": 6,
+        "tests": null,
+        "cost": {
+          "calls": 2,
+          "tokens": 0,
+          "cost_usd": 0.0
+        }
+      },
+      "reported": {
+        "verdict": "Insufficient Evidence",
+        "incomplete_reason": "The run was stopped while writing the test cases: ollama timed out after 60s. Retry when the provider is available..",
+        "stop_kind": "ai_unavailable",
+        "test_cases": 6,
+        "tests_ran": null
+      },
+      "model": {
+        "provider": "ollama",
+        "model": "qwen2.5:1.5b",
+        "calls": 2,
+        "failed_calls": 2,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "cost_usd": 0.0,
+        "run_seconds": 147.1,
+        "tests_executed": 0
+      },
+      "pytest_outcomes": {},
+      "objective_cases": [],
+      "objective_receipts": [],
+      "raw_artifact_hashes": {
+        "objective.json": "7094c15aeb060187baa614aff1e9fdbd30ea17fa091fa24b410dd2c14c5a157b",
+        "app_map.json": "fb8d642be5304ab2c4bbb85d99374b72a7edd25797283fd7c5f3729029e8ce86",
+        "results.json": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "test_cases.json": "72a0b9c389a54746364e2f718238a39906c0154a2820da856235a78528c8a38f",
+        "cost.json": "595cc689fcc22f4d13f7d7df2696a54467ad65e18ad2b7bb1c98daf9082f0e03",
+        "report.html": "decb64bc83599898ad0ae57b6497617464b6e6b3beefa01d154895a5c0953e78"
+      }
+    },
+    {
+      "label": "automationexercise-targeted",
+      "status": {
+        "id": 1,
+        "source": "https://automationexercise.com/products",
+        "run": "automationexercise.com_20261218_004447",
+        "status": "done",
+        "exit_code": 0,
+        "provider_preflight": {
+          "requested": "ollama",
+          "configured": "ollama",
+          "privacy_mode": "cloud",
+          "model": "qwen2.5:1.5b",
+          "provider": "ollama",
+          "ready": true,
+          "reason": "",
+          "recovery": "",
+          "probe_usage": {
+            "input_tokens": 12,
+            "output_tokens": 3,
+            "elapsed_s": 0.132
+          }
+        },
+        "pages": 1,
+        "cases": 6,
+        "tests": {
+          "done": 60,
+          "passed": 60,
+          "failed": 0,
+          "other": 0
+        },
+        "cost": {
+          "calls": 3,
+          "tokens": 3941,
+          "cost_usd": 0.0
+        }
+      },
+      "reported": {
+        "verdict": "Ready with Risks",
+        "incomplete_reason": "",
+        "stop_kind": "",
+        "test_cases": 6,
+        "tests_ran": null
+      },
+      "model": {
+        "provider": "ollama",
+        "model": "qwen2.5:1.5b",
+        "calls": 3,
+        "failed_calls": 0,
+        "tokens_in": 3691,
+        "tokens_out": 250,
+        "cost_usd": 0.0,
+        "run_seconds": 96.1,
+        "tests_executed": 60
+      },
+      "pytest_outcomes": {
+        "passed": 60
+      },
+      "objective_cases": [],
+      "objective_receipts": [],
+      "raw_artifact_hashes": {
+        "objective.json": "e78e14b1f4dfc0707a8fb9ab6642183f6ceeaf649e17533a73d9600f85cfd38a",
+        "app_map.json": "699e28f2316077d020a154e219088d7c5958aefaaae02b3587fd792888df71fa",
+        "results.json": "0d2a0924782ba131780748536600a673bf0c88e2d2171f6ac4bec74182a9a782",
+        "test_cases.json": "bc442186d04efb8c46838fe099127daac05f19247f1e0c27dfafdff6bee7b00c",
+        "cost.json": "aef48a2420c42744238f7eab12c2969cf04cb86207812648487c33ff73222777",
+        "report.html": "8f657f7b9921641d6d977341ab0c4608987bda122d6dfa8e15555ae4ca8cbdaa"
+      }
+    },
+    {
+      "label": "automationexercise-reviewed",
+      "status": {
+        "id": 3,
+        "source": "https://automationexercise.com/products",
+        "run": "automationexercise.com_20261218_004826",
+        "status": "done",
+        "exit_code": 0,
+        "provider_preflight": {
+          "requested": "ollama",
+          "configured": "ollama",
+          "privacy_mode": "cloud",
+          "model": "qwen2.5:1.5b",
+          "provider": "ollama",
+          "ready": true,
+          "reason": "",
+          "recovery": "",
+          "probe_usage": {
+            "input_tokens": 12,
+            "output_tokens": 3,
+            "elapsed_s": 0.099
+          }
+        },
+        "pages": 1,
+        "cases": 1,
+        "tests": null,
+        "cost": {
+          "calls": 5,
+          "tokens": 3991,
+          "cost_usd": 0.0
+        }
+      },
+      "reported": {
+        "verdict": "Insufficient Evidence",
+        "incomplete_reason": "The run was stopped while writing the test scripts: ollama timed out after 60s. Retry when the provider is available..",
+        "stop_kind": "ai_unavailable",
+        "test_cases": 1,
+        "tests_ran": null
+      },
+      "model": {
+        "provider": "ollama",
+        "model": "qwen2.5:1.5b",
+        "calls": 5,
+        "failed_calls": 2,
+        "tokens_in": 3741,
+        "tokens_out": 250,
+        "cost_usd": 0.0,
+        "run_seconds": 173.9,
+        "tests_executed": 0
+      },
+      "pytest_outcomes": {},
+      "objective_cases": [
+        {
+          "id": "ai_flow_1",
+          "tc_id": "TC-F4AB2A9A",
+          "title": "Search for 'Blue Top' on the Products page and verify that the search results contain the named product.",
+          "expected": "The search results should contain the product 'Blue Top'",
+          "execution_status": "Skipped",
+          "adjudication": "not_run",
+          "business_verified": false,
+          "actual_result": "Not automated: the AI could not write working code for it this time"
+        }
+      ],
+      "objective_receipts": [],
+      "raw_artifact_hashes": {
+        "objective.json": "2f70ba53b32a33168f951cd28e2178996b3e8ccc44be8af9e9f72879b8e255c3",
+        "app_map.json": "d58457fe22815591a7fa305beae9fbebb257646f8e75eba04782b638e3d8a6a7",
+        "results.json": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "test_cases.json": "e3f8931e19165632f394f7266ea0d7aea3ed667a9994a4f1d6efc4fa1ca5bede",
+        "cost.json": "eac24537f87a2e8d46703033e1f073ed86678c19c23386f8608f9aa290e64c53",
+        "report.html": "51a35d30de61d8b48364e700ed1fa93344dec2fe42b15aa0617284eb12204762"
+      }
+    },
+    {
+      "label": "automationexercise-bounded-script",
+      "status": {
+        "id": 4,
+        "source": "https://automationexercise.com/products",
+        "run": "automationexercise.com_20261218_015249",
+        "status": "done",
+        "exit_code": 0,
+        "provider_preflight": {
+          "requested": "ollama",
+          "configured": "ollama",
+          "privacy_mode": "cloud",
+          "model": "qwen2.5:1.5b",
+          "provider": "ollama",
+          "ready": true,
+          "reason": "",
+          "recovery": "",
+          "probe_usage": {
+            "input_tokens": 12,
+            "output_tokens": 3,
+            "elapsed_s": 2.512
+          }
+        },
+        "pages": 1,
+        "cases": 1,
+        "tests": {
+          "done": 60,
+          "passed": 59,
+          "failed": 1,
+          "other": 0
+        },
+        "cost": {
+          "calls": 7,
+          "tokens": 11209,
+          "cost_usd": 0.0
+        }
+      },
+      "reported": {
+        "verdict": "Insufficient Evidence",
+        "incomplete_reason": "",
+        "stop_kind": "",
+        "test_cases": 1,
+        "tests_ran": null
+      },
+      "model": {
+        "provider": "ollama",
+        "model": "qwen2.5:1.5b",
+        "calls": 7,
+        "failed_calls": 0,
+        "tokens_in": 10250,
+        "tokens_out": 959,
+        "cost_usd": 0.0,
+        "run_seconds": 134.6,
+        "tests_executed": 60
+      },
+      "pytest_outcomes": {
+        "passed": 59,
+        "failed": 1
+      },
+      "objective_cases": [
+        {
+          "id": "ai_flow_1",
+          "tc_id": "TC-F4AB2A9A",
+          "title": "Search for 'Blue Top' on the Products page and verify that the search results contain the named product.",
+          "expected": "The search results should contain the product 'Blue Top'",
+          "execution_status": "Skipped",
+          "adjudication": "not_run",
+          "business_verified": false,
+          "actual_result": "Not automated: the AI could not write working code for it this time"
+        }
+      ],
+      "objective_receipts": [],
+      "raw_artifact_hashes": {
+        "objective.json": "2f70ba53b32a33168f951cd28e2178996b3e8ccc44be8af9e9f72879b8e255c3",
+        "app_map.json": "87f405c0da621d1ce95cdba6fd5a0c0cfe99fc92af6e2212d418ecaa9bac35ec",
+        "results.json": "327f91dbbbd641535d5623267905aafb733e764322a5bf9e9392c3ff563f5a41",
+        "test_cases.json": "c7022471829d8e74952dd4235fb93a32881c94826e8ddacfd72ce51c109a9d8a",
+        "cost.json": "128a29dfb6de716df7390108bfa7b7202c25eb5b7930f37fced832251adbc10c",
+        "report.html": "8d4f17cfc26f1083b1f3f8a137d4eb2cf908398c0b0b7f2052b9a974489662d2"
+      }
+    },
+    {
+      "label": "automationexercise-compact-context",
+      "status": {
+        "id": 5,
+        "source": "https://automationexercise.com/products",
+        "run": "automationexercise.com_20261218_015529",
+        "status": "done",
+        "exit_code": 0,
+        "provider_preflight": {
+          "requested": "ollama",
+          "configured": "ollama",
+          "privacy_mode": "cloud",
+          "model": "qwen2.5:1.5b",
+          "provider": "ollama",
+          "ready": true,
+          "reason": "",
+          "recovery": "",
+          "probe_usage": {
+            "input_tokens": 12,
+            "output_tokens": 3,
+            "elapsed_s": 0.102
+          }
+        },
+        "pages": 1,
+        "cases": 1,
+        "tests": {
+          "done": 60,
+          "passed": 59,
+          "failed": 1,
+          "other": 0
+        },
+        "cost": {
+          "calls": 6,
+          "tokens": 6313,
+          "cost_usd": 0.0
+        }
+      },
+      "reported": {
+        "verdict": "Insufficient Evidence",
+        "incomplete_reason": "",
+        "stop_kind": "",
+        "test_cases": 1,
+        "tests_ran": null
+      },
+      "model": {
+        "provider": "ollama",
+        "model": "qwen2.5:1.5b",
+        "calls": 6,
+        "failed_calls": 0,
+        "tokens_in": 5791,
+        "tokens_out": 522,
+        "cost_usd": 0.0,
+        "run_seconds": 124.0,
+        "tests_executed": 60
+      },
+      "pytest_outcomes": {
+        "passed": 59,
+        "failed": 1
+      },
+      "objective_cases": [
+        {
+          "id": "ai_flow_1",
+          "tc_id": "TC-F4AB2A9A",
+          "title": "Search for 'Blue Top' on the Products page and verify that the search results contain the named product.",
+          "expected": "The search results should contain the product 'Blue Top'",
+          "execution_status": "Skipped",
+          "adjudication": "not_run",
+          "business_verified": false,
+          "actual_result": "Not automated: the AI could not write working code for it this time"
+        }
+      ],
+      "objective_receipts": [],
+      "raw_artifact_hashes": {
+        "objective.json": "2f70ba53b32a33168f951cd28e2178996b3e8ccc44be8af9e9f72879b8e255c3",
+        "app_map.json": "b97186e648819c0647b008cc75b1d6ea1a805be8d73f7878355fae0892e8a95a",
+        "results.json": "3d1d0cb2c2c26a5a352108cb3e7edbbfa313199309308fc4871e1fdae5e85917",
+        "test_cases.json": "d8f54a296bbb93489ae17d49818ce9acf34755a0377e720af61e01d81c364e9f",
+        "cost.json": "b05545613134dd925c7075d68820230646f6213695d45a496d63819c4949579c",
+        "report.html": "4a4d8532b9b593f3e6d56319e6c52f09e6d1055452247b4c49fac163b271a657"
+      }
+    },
+    {
+      "label": "automationexercise-fixture-context",
+      "status": {
+        "id": 6,
+        "source": "https://automationexercise.com/products",
+        "run": "automationexercise.com_20261218_015741",
+        "status": "done",
+        "exit_code": 0,
+        "provider_preflight": {
+          "requested": "ollama",
+          "configured": "ollama",
+          "privacy_mode": "cloud",
+          "model": "qwen2.5:1.5b",
+          "provider": "ollama",
+          "ready": true,
+          "reason": "",
+          "recovery": "",
+          "probe_usage": {
+            "input_tokens": 12,
+            "output_tokens": 3,
+            "elapsed_s": 0.107
+          }
+        },
+        "pages": 1,
+        "cases": 1,
+        "tests": {
+          "done": 1,
+          "passed": 0,
+          "failed": 1,
+          "other": 0
+        },
+        "cost": {
+          "calls": 6,
+          "tokens": 8980,
+          "cost_usd": 0.0
+        }
+      },
+      "reported": {
+        "verdict": "Insufficient Evidence",
+        "incomplete_reason": "",
+        "stop_kind": "",
+        "test_cases": 1,
+        "tests_ran": null
+      },
+      "model": {
+        "provider": "ollama",
+        "model": "qwen2.5:1.5b",
+        "calls": 6,
+        "failed_calls": 0,
+        "tokens_in": 8404,
+        "tokens_out": 576,
+        "cost_usd": 0.0,
+        "run_seconds": 78.1,
+        "tests_executed": 1
+      },
+      "pytest_outcomes": {
+        "failed": 1
+      },
+      "objective_cases": [
+        {
+          "id": "ai_flow_1",
+          "tc_id": "TC-F4AB2A9A",
+          "title": "Search for 'Blue Top' on the Products page and verify that the search results contain the named product.",
+          "expected": "The search results should contain the product 'Blue Top'",
+          "execution_status": "Failed",
+          "adjudication": "script_defect",
+          "business_verified": false,
+          "actual_result": "E   AttributeError: 'LocatorAssertions' object has no attribute 'should'"
+        }
+      ],
+      "objective_receipts": [
+        {
+          "test": "test_ai_flow_1",
+          "outcome": "failed",
+          "checks": 1,
+          "passed_assertions": [],
+          "error": "test_flows_ai.py:33: in test_ai_flow_1\n    expect(page.locator(\"div.features_items > div.col-sm-4 a[href]:not([href^=\\\"#\\\"]):not([href^=\\\"javascript\\\" i])\")).should(\n    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nconftest.py:463: in __getattr__\n    attr = getattr(self._real, name)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^\nE   AttributeError: 'LocatorAssertions' object has no attribute 'should'",
+          "error_type": "AttributeError",
+          "url": "https://automationexercise.com/products?search=Blue%20Top"
+        }
+      ],
+      "raw_artifact_hashes": {
+        "objective.json": "64d891a08c6baa32141fa6c57822c215b55590f7ba138167b2bf8ba744c706e5",
+        "app_map.json": "94f6b3837cebfad14d69d1dd69ab9130678758717e4b716d33d6fafe93698b1d",
+        "results.json": "6c062b75f8e1d72daa1ac41002e7da1bc7c038cce49a566aca7083897b3387dc",
+        "test_cases.json": "d0d86781fb1a3b6fd6c1180574a67c2645f47715f189b67275bf93531613df0d",
+        "cost.json": "188ea429b20e8cc1c002577d6c046cfa8f09c4d0327aacb4b757ae4fc36a5802",
+        "report.html": "97960bc3fc246a045f8be6fe1314f10d6675324e13acbc9fed709e9c988bf43d"
+      }
+    },
+    {
+      "label": "automationexercise-assertion-syntax",
+      "status": {
+        "id": 7,
+        "source": "https://automationexercise.com/products",
+        "run": "automationexercise.com_20261218_020002",
+        "status": "done",
+        "exit_code": 0,
+        "provider_preflight": {
+          "requested": "ollama",
+          "configured": "ollama",
+          "privacy_mode": "cloud",
+          "model": "qwen2.5:1.5b",
+          "provider": "ollama",
+          "ready": true,
+          "reason": "",
+          "recovery": "",
+          "probe_usage": {
+            "input_tokens": 12,
+            "output_tokens": 3,
+            "elapsed_s": 0.134
+          }
+        },
+        "pages": 1,
+        "cases": 1,
+        "tests": {
+          "done": 1,
+          "passed": 0,
+          "failed": 1,
+          "other": 0
+        },
+        "cost": {
+          "calls": 5,
+          "tokens": 4992,
+          "cost_usd": 0.0
+        }
+      },
+      "reported": {
+        "verdict": "Insufficient Evidence",
+        "incomplete_reason": "",
+        "stop_kind": "",
+        "test_cases": 1,
+        "tests_ran": null
+      },
+      "model": {
+        "provider": "ollama",
+        "model": "qwen2.5:1.5b",
+        "calls": 5,
+        "failed_calls": 0,
+        "tokens_in": 4548,
+        "tokens_out": 444,
+        "cost_usd": 0.0,
+        "run_seconds": 73.4,
+        "tests_executed": 1
+      },
+      "pytest_outcomes": {
+        "failed": 1
+      },
+      "objective_cases": [
+        {
+          "id": "ai_flow_1",
+          "tc_id": "TC-F4AB2A9A",
+          "title": "Search for 'Blue Top' on the Products page and verify that the search results contain the named product.",
+          "expected": "The search results should contain the product 'Blue Top'",
+          "execution_status": "Inconclusive",
+          "adjudication": "inconclusive",
+          "business_verified": false,
+          "actual_result": "E       14 \u00d7 locator resolved to <a href=\"/product_details/1\">\u2026</a>\nE          - unexpected value \"View Product\"\nE   \nE   Aria snapshot:\nE   - link \"\uf0fe View Product\":\nE     - /url: /product_details/1"
+        }
+      ],
+      "objective_receipts": [
+        {
+          "test": "test_ai_flow_1",
+          "outcome": "failed",
+          "checks": 1,
+          "passed_assertions": [],
+          "error": "test_flows_ai.py:33: in test_ai_flow_1\n    expect(page.locator(\"div.features_items > div.col-sm-4 a[href]:not([href^=\\\"#\\\"]):not([href^=\\\"javascript\\\" i])\")).to_contain_text(\"Blue Top\")\nconftest.py:470: in call\n    out = attr(*args, **kwargs)\n          ^^^^^^^^^^^^^^^^^^^^^\nconftest.py:341: in _sync\n    return real(self, coro)\n           ^^^^^^^^^^^^^^^^\nE   AssertionError: Locator expected to contain text 'Blue Top'\nE   Actual value: View Product \nE   Call log:\nE     - Expect \"to_contain_text\" locator(\"div.features_items > div.col-sm-4 a[href]:not([href^=\\\"#\\\"]):not([href^=\\\"javascript\\\" i])\") with timeout 5000ms\nE     - waiting for locator(\"div.features_items > div.col-sm-4 a[href]:not([href^=\\\"#\\\"]):not([href^=\\\"javascript\\\" i])\")\nE       14 \u00d7 locator resolved to <a href=\"/product_details/1\">\u2026</a>\nE          - unexpected value \"View Product\"\nE   \nE   Aria snapshot:\nE   - link \"\uf0fe View Product\":\nE     - /url: /product_details/1",
+          "error_type": "AssertionError",
+          "url": "https://automationexercise.com/products?search=Blue%20Top"
+        }
+      ],
+      "raw_artifact_hashes": {
+        "objective.json": "68701a7d607e8c899167e0b587429e26aba82eb335eb3148e18a0e2eeef5cb5e",
+        "app_map.json": "fa3494cfc1c02d31af8014b21542723cb92d044a4e43297178b8f5cc8bc0b17a",
+        "results.json": "c76f21954b5e4b75d6559076dd0e4b2061904c46b6b215bb30f967055cb1529c",
+        "test_cases.json": "2151ddb6dd318415680edc3358e7a669974f2d1a81be66ccbdfa0ca57fb1a5ee",
+        "cost.json": "bc1ebc17756f9db5e68ea13b79ada61cf823d96da1f788bf81ead4f2462b61b9",
+        "report.html": "c39797b6a645d2943b54743c79a34fa2c50ea1078f99b41d3a45d264bac5d843"
+      }
+    }
+  ],
+  "catalog": {
+    "status": {
+      "id": 2,
+      "source": "https://webscraper.io/test-sites/e-commerce/static/computers/tablets",
+      "run": "webscraper.io_20261218_004714",
+      "status": "done",
+      "exit_code": 0,
+      "provider_preflight": null,
+      "pages": null,
+      "cases": 3,
+      "tests": {
+        "done": 3,
+        "passed": 3,
+        "failed": 0,
+        "other": 0
+      },
+      "cost": {
+        "calls": 0,
+        "tokens": 0,
+        "cost_usd": 0
+      }
+    },
+    "provider_preflight": {
+      "requested": "ollama",
+      "configured": "ollama",
+      "privacy_mode": "cloud",
+      "model": "qwen2.5:1.5b",
+      "provider": "ollama",
+      "ready": true,
+      "reason": "",
+      "recovery": "",
+      "probe_usage": {
+        "input_tokens": 12,
+        "output_tokens": 3,
+        "elapsed_s": 0.107
+      }
+    },
+    "reasoning": null,
+    "reported": {
+      "verdict": "Insufficient Evidence",
+      "incomplete_reason": "",
+      "stop_kind": "",
+      "test_cases": 3,
+      "tests_ran": null
+    },
+    "model": {
+      "provider": "none",
+      "model": "",
+      "calls": 0,
+      "failed_calls": 0,
+      "tokens_in": 0,
+      "tokens_out": 0,
+      "cost_usd": 0,
+      "run_seconds": 3.9,
+      "tests_executed": 3
+    },
+    "cases": [
+      {
+        "id": "contract_page_42efe35b87cf2a",
+        "tc_id": "TC-83DEFF02",
+        "title": "Verify the next numbered page introduces a new catalog item",
+        "expected": "assert_text = 1; assert_count = 6; assert_count = 0; assert_url = /test-sites/e-commerce/static/computers/tablets?page=2; assert_text = 2; assert_count = 1",
+        "execution_status": "Passed",
+        "adjudication": "business_verified",
+        "business_verified": true,
+        "actual_result": "All mandatory approved assertions have runtime evidence."
+      },
+      {
+        "id": "contract_identity_6552a78a593e75b8bcc4",
+        "tc_id": "TC-0AA46B5D",
+        "title": "Verify the selected record retains its identity on the detail page",
+        "expected": "assert_text = Lenovo IdeaTab; assert_url = /test-sites/e-commerce/static/product/10; assert_same = name; assert_number = price; assert_identity = record_identity",
+        "execution_status": "Passed",
+        "adjudication": "business_verified",
+        "business_verified": true,
+        "actual_result": "All mandatory approved assertions have runtime evidence."
+      },
+      {
+        "id": "contract_record_1df5b323a897fa",
+        "tc_id": "TC-9428F59F",
+        "title": "Open \"Lenovo IdeaTab\" for \"Lenovo IdeaTab\" then verify the same name and price",
+        "expected": "assert_text = Lenovo IdeaTab; assert_url = /test-sites/e-commerce/static/product/10; assert_same = name; assert_number = price",
+        "execution_status": "Passed",
+        "adjudication": "business_verified",
+        "business_verified": true,
+        "actual_result": "All mandatory approved assertions have runtime evidence."
+      }
+    ],
+    "receipts": [
+      {
+        "case": "contract_page_42efe35b87cf2a",
+        "outcome": "passed",
+        "assertions": [
+          {
+            "case_id": "contract_page_42efe35b87cf2a",
+            "assertion_id": "page_42efe35b87cf2a:1",
+            "type": "assert_text",
+            "expected": "1",
+            "actual": "1",
+            "source": "Reviewed page transition",
+            "state": "precondition",
+            "timestamp_ns": 1797535036100477000,
+            "comparison": "passed"
+          },
+          {
+            "case_id": "contract_page_42efe35b87cf2a",
+            "assertion_id": "page_42efe35b87cf2a:2",
+            "type": "assert_count",
+            "expected": "6",
+            "actual": "6",
+            "source": "Reviewed page transition",
+            "state": "precondition",
+            "timestamp_ns": 1797535036140076000,
+            "comparison": "passed"
+          },
+          {
+            "case_id": "contract_page_42efe35b87cf2a",
+            "assertion_id": "page_42efe35b87cf2a:3",
+            "type": "assert_count",
+            "expected": "0",
+            "actual": "0",
+            "source": "Reviewed page transition",
+            "state": "precondition",
+            "timestamp_ns": 1797535036174172000,
+            "comparison": "passed"
+          },
+          {
+            "case_id": "contract_page_42efe35b87cf2a",
+            "assertion_id": "page_42efe35b87cf2a:5",
+            "type": "assert_url",
+            "expected": "/test-sites/e-commerce/static/computers/tablets?page=2",
+            "actual": "/test-sites/e-commerce/static/computers/tablets?page=2",
+            "source": "Reviewed page transition",
+            "state": "postcondition",
+            "timestamp_ns": 1797535036927292000,
+            "comparison": "passed"
+          },
+          {
+            "case_id": "contract_page_42efe35b87cf2a",
+            "assertion_id": "page_42efe35b87cf2a:6",
+            "type": "assert_text",
+            "expected": "2",
+            "actual": "2",
+            "source": "Reviewed page transition",
+            "state": "postcondition",
+            "timestamp_ns": 1797535037129940000,
+            "comparison": "passed"
+          },
+          {
+            "case_id": "contract_page_42efe35b87cf2a",
+            "assertion_id": "page_42efe35b87cf2a:7",
+            "type": "assert_count",
+            "expected": "1",
+            "actual": "1",
+            "source": "Reviewed page transition",
+            "state": "postcondition",
+            "timestamp_ns": 1797535037156175000,
+            "comparison": "passed"
+          }
+        ]
+      },
+      {
+        "case": "contract_identity_6552a78a593e75b8bcc4",
+        "outcome": "passed",
+        "assertions": [
+          {
+            "case_id": "contract_identity_6552a78a593e75b8bcc4",
+            "assertion_id": "identity_6552a78a593e75b8bcc4:1",
+            "type": "assert_text",
+            "expected": "Lenovo IdeaTab",
+            "actual": "Lenovo IdeaTab",
+            "source": "Approved cross-page consistency",
+            "state": "precondition",
+            "timestamp_ns": 1797535037466648000,
+            "comparison": "passed"
+          },
+          {
+            "case_id": "contract_identity_6552a78a593e75b8bcc4",
+            "assertion_id": "identity_6552a78a593e75b8bcc4:6",
+            "type": "assert_url",
+            "expected": "/test-sites/e-commerce/static/product/10",
+            "actual": "/test-sites/e-commerce/static/product/10",
+            "source": "Approved cross-page consistency",
+            "state": "postcondition",
+            "timestamp_ns": 1797535037598396000,
+            "comparison": "passed"
+          },
+          {
+            "case_id": "contract_identity_6552a78a593e75b8bcc4",
+            "assertion_id": "identity_6552a78a593e75b8bcc4:7",
+            "type": "assert_same",
+            "expected": "[redacted]",
+            "actual": "[redacted]",
+            "source": "Approved cross-page consistency",
+            "state": "postcondition",
+            "timestamp_ns": 1797535037806940000,
+            "comparison": "passed",
+            "expression": "name",
+            "text_capture": {
+              "source": "identity_6552a78a593e75b8bcc4:2",
+              "locator": "div:has(> h4:nth-of-type(2) > a[href=\"/test-sites/e-commerce/static/product/10\"]) > h4:nth-of-type(2) > a",
+              "variable": "name",
+              "digest": "db5a15a012b170137859e1c18cc06f06146e7d942bd8ba6ca8951e79361563a9"
+            },
+            "text_actual_digest": "db5a15a012b170137859e1c18cc06f06146e7d942bd8ba6ca8951e79361563a9"
+          },
+          {
+            "case_id": "contract_identity_6552a78a593e75b8bcc4",
+            "assertion_id": "identity_6552a78a593e75b8bcc4:8",
+            "type": "assert_number",
+            "expected": "69.99",
+            "actual": "69.99",
+            "source": "Approved cross-page consistency",
+            "state": "postcondition",
+            "timestamp_ns": 1797535037835993000,
+            "comparison": "passed",
+            "expression": "price"
+          },
+          {
+            "case_id": "contract_identity_6552a78a593e75b8bcc4",
+            "assertion_id": "identity_6552a78a593e75b8bcc4:9",
+            "type": "assert_identity",
+            "expected": "97d7b8b912f5763bd6c238aaf65ff8b3fc336f62c3f5c7d2ddb7dd5b157c177a",
+            "actual": "97d7b8b912f5763bd6c238aaf65ff8b3fc336f62c3f5c7d2ddb7dd5b157c177a",
+            "source": "Approved cross-page consistency",
+            "state": "postcondition",
+            "timestamp_ns": 1797535037861852000,
+            "comparison": "passed",
+            "expression": "record_identity",
+            "text_capture": {
+              "source": "identity_6552a78a593e75b8bcc4:4",
+              "locator": "div:has(> h4:nth-of-type(2) > a[href=\"/test-sites/e-commerce/static/product/10\"]) > h4:nth-of-type(2) > a",
+              "variable": "record_identity",
+              "digest": "addcccce7b39b5ae739dd70b703462e4517a063de09a3b1260b8665452cc9c66"
+            },
+            "text_actual_digest": "addcccce7b39b5ae739dd70b703462e4517a063de09a3b1260b8665452cc9c66"
+          }
+        ]
+      },
+      {
+        "case": "contract_record_1df5b323a897fa",
+        "outcome": "passed",
+        "assertions": [
+          {
+            "case_id": "contract_record_1df5b323a897fa",
+            "assertion_id": "record_1df5b323a897fa:1",
+            "type": "assert_text",
+            "expected": "Lenovo IdeaTab",
+            "actual": "Lenovo IdeaTab",
+            "source": "Approved cross-page consistency",
+            "state": "precondition",
+            "timestamp_ns": 1797535038198709000,
+            "comparison": "passed"
+          },
+          {
+            "case_id": "contract_record_1df5b323a897fa",
+            "assertion_id": "record_1df5b323a897fa:5",
+            "type": "assert_url",
+            "expected": "/test-sites/e-commerce/static/product/10",
+            "actual": "/test-sites/e-commerce/static/product/10",
+            "source": "Approved cross-page consistency",
+            "state": "postcondition",
+            "timestamp_ns": 1797535038307265000,
+            "comparison": "passed"
+          },
+          {
+            "case_id": "contract_record_1df5b323a897fa",
+            "assertion_id": "record_1df5b323a897fa:6",
+            "type": "assert_same",
+            "expected": "[redacted]",
+            "actual": "[redacted]",
+            "source": "Approved cross-page consistency",
+            "state": "postcondition",
+            "timestamp_ns": 1797535038502282000,
+            "comparison": "passed",
+            "expression": "name"
+          },
+          {
+            "case_id": "contract_record_1df5b323a897fa",
+            "assertion_id": "record_1df5b323a897fa:7",
+            "type": "assert_number",
+            "expected": "69.99",
+            "actual": "69.99",
+            "source": "Approved cross-page consistency",
+            "state": "postcondition",
+            "timestamp_ns": 1797535038531316000,
+            "comparison": "passed",
+            "expression": "price"
+          }
+        ]
+      }
+    ],
+    "raw_artifact_hashes": {
+      "approved_cases.json": "025a8922d54fa5a2a22b5bea380841d4e540216f9e87c191f137321584d00598",
+      "results.json": "e28922c5127e8a93579c9da23594c23b1c98eec9c266b31af9be26cda38cf24b",
+      "test_cases.json": "495435d6d1ba25b457dd39e8eaac1900dc4b1b2c4b4ac9d68a676ff5a7e8298b",
+      "report.html": "9c91e34931d76b680485f53b35525b1b9add9f88da86d4eb7a38541b72d487f6"
+    }
+  }
+}

@@ -1,0 +1,38 @@
+{
+  "llama": {
+    "model": "llama3.1:8b",
+    "created_at": "2026-12-17T18:58:45.26443Z",
+    "message": {
+      "role": "assistant",
+      "content": "Go"
+    },
+    "done": true,
+    "done_reason": "stop",
+    "total_duration": 71336350416,
+    "load_duration": 52035163333,
+    "prompt_eval_count": 16,
+    "prompt_eval_cached_count": 0,
+    "prompt_eval_duration": 9955266000,
+    "eval_count": 2,
+    "eval_duration": 7923825000,
+    "transport": "http=200 wall=71.777263s"
+  },
+  "qwen": {
+    "model": "qwen2.5:1.5b",
+    "created_at": "2026-12-17T19:06:56.859882Z",
+    "message": {
+      "role": "assistant",
+      "content": "Ready"
+    },
+    "done": true,
+    "done_reason": "stop",
+    "total_duration": 5218461709,
+    "load_duration": 4880222584,
+    "prompt_eval_count": 35,
+    "prompt_eval_cached_count": 0,
+    "prompt_eval_duration": 287955000,
+    "eval_count": 2,
+    "eval_duration": 31168000,
+    "transport": "http=200 wall=5.259364s"
+  }
+}

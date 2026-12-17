@@ -1,0 +1,18 @@
+[
+  {
+    "run": "automationexercise.com_20261218_015741",
+    "case": "TC-F4AB2A9A",
+    "outcome": "Failed",
+    "business_verified": false,
+    "reason": "Unsupported Playwright Python assertion: expect(...).should. Use a Playwright Python assertion such as to_contain_text for a containment expectation.",
+    "script_sha256": "4f4a2c65d12718196011bd489b4374be4a43d7d5c0577ce9c7cf289cac91b496"
+  },
+  {
+    "run": "automationexercise.com_20261218_020002",
+    "case": "TC-F4AB2A9A",
+    "outcome": "Inconclusive",
+    "business_verified": false,
+    "reason": "The observed link text differs from the asserted record name. Bind the assertion to the observed record text instead of the detail link.",
+    "script_sha256": "25d30e62f940c157e7eb0106bd6e25e3fc0ddf0b0d845d614a15ad46bf9891c0"
+  }
+]

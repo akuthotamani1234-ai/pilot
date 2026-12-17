@@ -173,3 +173,7 @@ The existing Web Scraper product 10 diagnostic passed all five assertions in 8.1
 ## Studio v2 web adjudication
 
 Archived pytest passes could overstate business verification and misdiagnose data or target defects. The [audit and evidence](STUDIO_V2_ADJUDICATION.md) record all three reproduced cases and the adjudication correction at `884e49e`. The original runs and earlier independent failure remain preserved. The new public calculator holdout produced zero executable contracts across eight sealed independent objectives. Gate B remains **FAIL (0/8)** at the unchanged **90%** threshold. The live Studio Ollama diagnostic stopped during scenario design after two inference timeouts.
+
+## Studio v2 Phase 1 · fresh product-list holdout
+
+The [Phase 1 evidence](STUDIO_V2_PHASE1.md) separates local model recovery, reviewed catalog assertions and independent coverage. The existing 8B installation answered a two-token probe in 71.78 s. The compact local model answered in 5.26 s. The catalog diagnostic passed all 15 required assertions and nine altered copies received zero credit. Frozen candidate `d6d5cb8` observed the ten-row CommitQuality product table but bound no eligible controls. Four independently sealed objectives remain untested. Gate B remains **FAIL (0/4)** at **90%**. Later changes address scoped generation and script validation and did not revise that holdout result.

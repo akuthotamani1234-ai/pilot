@@ -26,3 +26,7 @@ Bind an observed tag or an unambiguous neighboring item link in the approved typ
 
 ## 2026-12-16 · proved state paths and evidence-safe mixed batches
 Only explicitly marked disclosure prefixes may assist a dependent case. Confirm a uniquely bound main-document panel was hidden and becomes visible, revalidate binding before dispatch and block departure from the document. Do not permit a planned candidate to earn verification credit. Opt-in parallel work is confined to consecutive eligible isolated read-only cases; every serial-only case is a barrier. Uncertain worker shutdown stops later groups. Native exact-text comparisons receive privacy-preserving receipts; legacy UI/check totals are not independently verified business properties. Keep prior configured-check metrics for compatibility and disclose the new metric's narrower scope.
+
+## Studio v2 Phase 1 · local model readiness and outcome scope
+
+Use the existing provider health path to require a bounded nonempty loopback completion before AI-assisted Studio work. Preserve explicit rules fallback. Separate installed-model discovery from readiness. Honor the requested generation budget and retain reviewed user objectives ahead of supplemental cases. Keep control-level receipts visible without granting business credit. Bind property adjudication to approved case metadata and keep single-page discovery and proposed cases inside the selected scope.

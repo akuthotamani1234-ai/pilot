@@ -1,0 +1,29 @@
+[
+  {
+    "id": "contract_page_42efe35b87cf2a",
+    "original": "business_verified",
+    "mutations": {
+      "mandatory_assertion_removed": "inconclusive",
+      "assertion_reassigned": "inconclusive",
+      "actual_altered": "inconclusive"
+    }
+  },
+  {
+    "id": "contract_identity_6552a78a593e75b8bcc4",
+    "original": "business_verified",
+    "mutations": {
+      "mandatory_assertion_removed": "inconclusive",
+      "assertion_reassigned": "inconclusive",
+      "actual_altered": "inconclusive"
+    }
+  },
+  {
+    "id": "contract_record_1df5b323a897fa",
+    "original": "business_verified",
+    "mutations": {
+      "mandatory_assertion_removed": "inconclusive",
+      "assertion_reassigned": "inconclusive",
+      "actual_altered": "inconclusive"
+    }
+  }
+]

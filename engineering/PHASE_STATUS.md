@@ -93,3 +93,7 @@ Reported-view completeness and combined sort, pagination and search passed on a 
 ### Gate B corrections after bebc620
 
 Receipt integrity, canonical record identity and dedicated facet plus sort have targeted live evidence. Awaiting independent verification of the corrections. No new holdout or phase promotion.
+
+## Studio v2 Phase 1 continuation
+
+Autonomous web testing remains **PARTIAL**. The compact Ollama model and local preflight restored usable inference. The reviewed catalog diagnostic passed 15 assertions. The fresh sealed CommitQuality holdout generated zero executable contracts and failed **0/4** at the unchanged **90%** threshold. The user-requested subsequent validation phases remain pending. See [Phase 1 validation](STUDIO_V2_PHASE1.md).

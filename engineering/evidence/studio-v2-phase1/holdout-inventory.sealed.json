@@ -1,0 +1,71 @@
+{
+  "required": [
+    {
+      "id": "O1",
+      "outcome": "Anonymous visitor can load the product-list page and see the product table with its defined columns and initial rows.",
+      "minimum_assertions": [
+        "Positive: navigating to https://commitquality.com/ without authentication returns HTTP 200 and title equals 'CommitQuality - Test Automation Demo'.",
+        "Positive: controls 'Filter', 'Reset' and 'Show More' are present on the page.",
+        "Positive: table header shows exactly the columns ID, Name, Price, Date Stocked in that order.",
+        "State/data: initial table contains 10 data rows with IDs 11,10,9,8,7,6,5,4,3,2 in that order, each row having non-empty Name, Price and Date Stocked values.",
+        "Data: row 11 = Product 2 / 15 / 2021-02-01; row 10 = Product 1 / 10 / 2021-01-01 (spot-check that values match the observed record for at least these two rows).",
+        "Negative: no login prompt or access-denied state blocks the table for the anonymous visitor."
+      ],
+      "justification": "Observed text shows status 200, the title, the header row and 10 rows (IDs 11 down to 2) with no login gate. Exact IDs and the row values are observed data, but the observation is a single snapshot, so the assertions are pinned only to what was seen."
+    },
+    {
+      "id": "O2",
+      "outcome": "Filter narrows the visible list to matching rows only, using the page's filter control.",
+      "minimum_assertions": [
+        "Precondition: the filter input mechanism (field or fields it applies to) is discovered at test time; it is not shown in the observation.",
+        "Positive: applying a filter value that matches known data (e.g. 'Product 1', observed in IDs 10, 7, 5, 3) leaves only rows whose Name matches, and includes IDs 10, 7, 5 and 3 where those rows are within the visible set.",
+        "Negative: after the filter, rows whose Name is 'Product 2' (e.g. ID 11) are not displayed.",
+        "Negative/no-match: a value matching no product yields zero data rows, with no error page and with the header and controls still present.",
+        "State: applying the filter changes no row's field values, and no add/edit/delete occurs."
+      ],
+      "justification": "'Filter' is observed as a control and the data contains two distinct names, giving a concrete positive and negative oracle. Which field(s) it matches on, case sensitivity, and whether it is substring or exact are not observed, so assertions are limited to the clearly distinguishing names."
+    },
+    {
+      "id": "O3",
+      "outcome": "Reset restores the unfiltered default list after filtering.",
+      "minimum_assertions": [
+        "Positive: after a filter that reduced the rows, activating 'Reset' restores the 10-row initial view with IDs 11,10,9,8,7,6,5,4,3,2 in that order.",
+        "State: the filter input is cleared or returns to its default after Reset (the exact default is discovered at test time).",
+        "Negative: after Reset no filter-excluded row remains hidden (e.g. ID 11 'Product 2' is visible again after a 'Product 1' filter).",
+        "Idempotence: Reset on an already-default view leaves the same 10 rows unchanged."
+      ],
+      "justification": "Reset is an observed control adjacent to Filter, and the observed default list is a concrete baseline. This is kept separate from O2 because it is a distinct reversal outcome. Whether Reset also collapses a Show More expansion is unobserved and handled as an assumption."
+    },
+    {
+      "id": "O4",
+      "outcome": "Show More progresses the list by revealing additional products beyond the initial 10 without disturbing those already shown.",
+      "minimum_assertions": [
+        "Precondition: initial view has 10 rows (IDs 11 to 2) and a 'Show More' control is present.",
+        "Positive: one activation of 'Show More' increases the data row count above 10, or reveals rows not in the initial set (for example ID 1, if it exists, which is not observed).",
+        "State: the initial 10 rows remain present with unchanged values and relative order (spot-check IDs 11, 10 and 2).",
+        "Negative: no duplicate ID appears among the displayed rows.",
+        "Negative: no product is added, edited or deleted, and the page stays on the same route with no login prompt."
+      ],
+      "justification": "'Show More' is observed beneath exactly 10 rows with the lowest visible ID being 2, which implies more data may exist. The amount revealed and whether the control disappears at the end are not observed, so assertions are limited to count increase, preservation and uniqueness. If no further data exists, the outcome changes (see conditional assumptions)."
+    }
+  ],
+  "excluded": [
+    "Add Product flow, the 'Add a Product' link, and any create, edit or delete of products (out of scope: read-only).",
+    "Login and any authenticated state.",
+    "Practice and Learn navigation and their destination pages (unrelated routes).",
+    "The advertisement banner and its external link or X contact (not a product-list outcome).",
+    "Sorting, pagination beyond one Show More step, and price or date semantics such as currency, formatting rules or stock validity (no supported business semantics).",
+    "Visual layout, performance, accessibility, responsiveness and cross-browser behavior.",
+    "Server-side or API behavior, persistence, and data durability."
+  ],
+  "observation_limits": [
+    "Single static text snapshot; no DOM structure, attributes, input fields, network calls or element states were observed.",
+    "The filter field type, its target column(s), matching rule (substring or exact, case sensitivity) and debounce or submit behavior are unknown.",
+    "The number of products beyond the 10 shown, the Show More increment, and end-of-list behavior are unknown; the observation shows IDs 11 to 2 and no ID 1, which does not prove its absence or presence.",
+    "Duplicate names with the same price and date across different IDs (e.g. Product 2 on IDs 11, 9, 8, 6, 4, 2) are observed, so Name is not a unique key and ID should be used for row identity.",
+    "Descending ID order is observed but not confirmed as an intended sort rule.",
+    "Data is on a public demo and may be changed by other visitors, so exact rows may drift between observation and test.",
+    "Whether Reset also collapses Show More progression, or whether filtering applies to rows not yet loaded, is unobserved.",
+    "Conditional assumptions: (A1) the filter control is usable anonymously and without side effects; (A2) at least one more product exists beyond the first 10, otherwise O4 reduces to verifying that Show More causes no change or disappears; (A3) filtering matches on Name, which is plausible but unverified, and assertions for O2 should be adjusted if it matches another field; (A4) the 'Reset' also clears any filter input value; (A5) data seen in the observation remains the seed state at test time."
+  ]
+}

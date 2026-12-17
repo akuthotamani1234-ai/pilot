@@ -1,0 +1,315 @@
+{
+  "candidate": "d6d5cb822b4ab4a549344415f5630178e21ca3e0",
+  "url": "https://commitquality.com/",
+  "scope": "one browser, anonymous product-list page, no sign-in or mutations",
+  "verdict": "FAIL",
+  "inventory_sha256": "8bfae29a6af38b284552e61bafc91e70809d41b344419f9f0f936b37ae497487",
+  "threshold_percent": 90,
+  "verified": 0,
+  "untested": 4,
+  "application_failures": 0,
+  "coverage_percent": 0,
+  "executed_assertions": 0,
+  "executable_contracts": 0,
+  "objectives": [
+    {
+      "id": "O1",
+      "outcome": "Anonymous visitor can load the product-list page and see the product table with its defined columns and initial rows.",
+      "status": "untested",
+      "reason": "No authorized executable case"
+    },
+    {
+      "id": "O2",
+      "outcome": "Filter narrows the visible list to matching rows only, using the page's filter control.",
+      "status": "untested",
+      "reason": "No authorized executable case"
+    },
+    {
+      "id": "O3",
+      "outcome": "Reset restores the unfiltered default list after filtering.",
+      "status": "untested",
+      "reason": "No authorized executable case"
+    },
+    {
+      "id": "O4",
+      "outcome": "Show More progresses the list by revealing additional products beyond the initial 10 without disturbing those already shown.",
+      "status": "untested",
+      "reason": "No authorized executable case"
+    }
+  ],
+  "model_calls": 0,
+  "model_cost_usd": 0,
+  "provider_preflight": {
+    "requested": "ollama",
+    "configured": "ollama",
+    "privacy_mode": "cloud",
+    "model": "qwen2.5:1.5b",
+    "provider": "ollama",
+    "ready": true,
+    "reason": "",
+    "recovery": "",
+    "probe_usage": {
+      "input_tokens": 12,
+      "output_tokens": 3,
+      "elapsed_s": 0.092
+    }
+  },
+  "observed": {
+    "pages": [
+      "/"
+    ],
+    "feature_coverage": {
+      "observed_interactive": 11,
+      "business_outcomes_bound": 0,
+      "unresolved_interactive": 11,
+      "blocked": 1,
+      "status": "unresolved",
+      "basis": "Observed feature identities; no independent feature-to-outcome binding"
+    },
+    "table_bindings": [
+      {
+        "schema": "25914946ae94f2fc99bb",
+        "rows": 10,
+        "controls": 0,
+        "contracts": [],
+        "status": "no_supported_relation"
+      }
+    ],
+    "navigation_walk": {
+      "termination": "single_page_scope",
+      "attempts": 0
+    },
+    "candidate_trace": {
+      "a 8dafa9dc95cee3a53f84-1": {
+        "document": "df7e940f72aa93cbcb6d",
+        "key": "",
+        "visible": true,
+        "enabled": true,
+        "risky": false,
+        "address": "af85b73c4a6c3e862ef5",
+        "route": "df7e940f72aa93cbcb6d",
+        "numbered": false,
+        "condition": "unsafe_anchor",
+        "proposals": [],
+        "scheduled": [],
+        "stage": "not_generated",
+        "reasoning": "not_offered",
+        "decision": "unsafe_anchor",
+        "eligibility": "unresolved"
+      },
+      "a 3c92d4484306852f6c12-1": {
+        "document": "df7e940f72aa93cbcb6d",
+        "key": "",
+        "visible": true,
+        "enabled": true,
+        "risky": false,
+        "address": "bdfa505447a207a21020",
+        "route": "c2beb5e534814acc825f",
+        "numbered": false,
+        "condition": "unsafe_anchor",
+        "proposals": [],
+        "scheduled": [],
+        "stage": "not_generated",
+        "reasoning": "not_offered",
+        "decision": "unsafe_anchor",
+        "eligibility": "unresolved"
+      },
+      "a 6a75bd6cf5f68c4d23ca-1": {
+        "document": "df7e940f72aa93cbcb6d",
+        "key": "",
+        "visible": true,
+        "enabled": true,
+        "risky": false,
+        "address": "ca667da17943b52baf46",
+        "route": "cb9b9f0af483b1c1dd4e",
+        "numbered": false,
+        "condition": "unsafe_anchor",
+        "proposals": [],
+        "scheduled": [],
+        "stage": "not_generated",
+        "reasoning": "not_offered",
+        "decision": "unsafe_anchor",
+        "eligibility": "unresolved"
+      },
+      "a f4c7287a7046cbffb3e7-1": {
+        "document": "df7e940f72aa93cbcb6d",
+        "key": "",
+        "visible": true,
+        "enabled": true,
+        "risky": false,
+        "address": "87cf2e90b08a1cf695f7",
+        "route": "a956c6bb98210f9d5125",
+        "numbered": false,
+        "condition": "unsafe_anchor",
+        "proposals": [],
+        "scheduled": [],
+        "stage": "not_generated",
+        "reasoning": "not_offered",
+        "decision": "unsafe_anchor",
+        "eligibility": "unresolved"
+      },
+      "a 7bd0aae80b76a40555c9-1": {
+        "document": "df7e940f72aa93cbcb6d",
+        "key": "",
+        "visible": true,
+        "enabled": true,
+        "risky": false,
+        "address": "a0cbab2bd61a70c9b46e",
+        "route": "f843c0448fc91cb5691b",
+        "numbered": false,
+        "condition": "unsafe_anchor",
+        "proposals": [],
+        "scheduled": [],
+        "stage": "not_generated",
+        "reasoning": "not_offered",
+        "decision": "unsafe_anchor",
+        "eligibility": "unresolved"
+      },
+      "a f4c7287a7046cbffb3e7-2": {
+        "document": "df7e940f72aa93cbcb6d",
+        "key": "",
+        "visible": true,
+        "enabled": true,
+        "risky": false,
+        "address": "d0221e4e333c1fe9104a",
+        "route": "5bd5afd7834a7557042b",
+        "numbered": false,
+        "condition": "unsafe_anchor",
+        "proposals": [],
+        "scheduled": [],
+        "stage": "not_generated",
+        "reasoning": "not_offered",
+        "decision": "unsafe_anchor",
+        "eligibility": "unresolved"
+      },
+      "input 044d214508f82220033d-1": {
+        "document": "df7e940f72aa93cbcb6d",
+        "key": "e7c6f1c2c74e46f478e6",
+        "visible": true,
+        "enabled": true,
+        "risky": false,
+        "condition": "no_authorized_typed_binding",
+        "proposals": [],
+        "scheduled": [],
+        "stage": "not_generated",
+        "reasoning": "not_offered",
+        "decision": "no_authorized_typed_binding",
+        "eligibility": "unresolved"
+      },
+      "button 8f5c79067e110dbd87e8-1": {
+        "document": "df7e940f72aa93cbcb6d",
+        "key": "",
+        "visible": true,
+        "enabled": true,
+        "risky": false,
+        "condition": "no_authorized_typed_binding",
+        "proposals": [],
+        "scheduled": [],
+        "stage": "not_generated",
+        "reasoning": "not_offered",
+        "decision": "no_authorized_typed_binding",
+        "eligibility": "unresolved"
+      },
+      "button 8f5c79067e110dbd87e8-2": {
+        "document": "df7e940f72aa93cbcb6d",
+        "key": "",
+        "visible": true,
+        "enabled": true,
+        "risky": true,
+        "condition": "risk_guard",
+        "proposals": [],
+        "scheduled": [],
+        "stage": "not_generated",
+        "reasoning": "not_offered",
+        "decision": "risk_guard",
+        "eligibility": "unresolved"
+      },
+      "table b499593f4b1f2eb6dfd9-1": {
+        "document": "df7e940f72aa93cbcb6d",
+        "key": "",
+        "visible": true,
+        "enabled": true,
+        "risky": false,
+        "condition": "observation_only",
+        "proposals": [],
+        "scheduled": [],
+        "stage": "not_generated",
+        "reasoning": "not_offered",
+        "decision": "observation_only",
+        "eligibility": "unresolved"
+      },
+      "button 8f5c79067e110dbd87e8-3": {
+        "document": "df7e940f72aa93cbcb6d",
+        "key": "",
+        "visible": true,
+        "enabled": true,
+        "risky": false,
+        "condition": "no_authorized_typed_binding",
+        "proposals": [],
+        "scheduled": [],
+        "stage": "not_generated",
+        "reasoning": "not_offered",
+        "decision": "no_authorized_typed_binding",
+        "eligibility": "unresolved"
+      },
+      "a 3c92d4484306852f6c12-2": {
+        "document": "df7e940f72aa93cbcb6d",
+        "key": "",
+        "visible": true,
+        "enabled": true,
+        "risky": false,
+        "address": "bdfa505447a207a21020",
+        "route": "c2beb5e534814acc825f",
+        "numbered": false,
+        "condition": "unsafe_anchor",
+        "proposals": [],
+        "scheduled": [],
+        "stage": "not_generated",
+        "reasoning": "not_offered",
+        "decision": "unsafe_anchor",
+        "eligibility": "unresolved"
+      }
+    },
+    "verification": "failed_no_executable_contracts"
+  },
+  "states": 1,
+  "transitions": 0,
+  "reviewer_usage": {
+    "input_tokens": 2,
+    "cache_creation_input_tokens": 2922,
+    "cache_read_input_tokens": 649,
+    "output_tokens": 2397,
+    "output_tokens_details": {
+      "thinking_tokens": 0
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 2922,
+      "ephemeral_5m_input_tokens": 0
+    },
+    "inference_geo": "global",
+    "iterations": [
+      {
+        "input_tokens": 2,
+        "output_tokens": 2397,
+        "cache_read_input_tokens": 649,
+        "cache_creation_input_tokens": 2922,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 2922
+        },
+        "type": "message"
+      }
+    ],
+    "speed": "standard",
+    "fallback_credit": null
+  },
+  "seal_time": "2026-12-17T19:12:21.895333+00:00",
+  "preview_time": "2026-12-17T19:17:58.556124+00:00",
+  "preview_sha256": "8364734352e7e130e3f32481111937a1f04b19db0a494a1ef1032d4d6cb7b06c",
+  "screenshot_sha256": "fa168e4fa41abf018becb3874016d78064628380651fdf01148fe44edf39f60c"
+}
