@@ -297,3 +297,17 @@ def test_calculation_lineage_excludes_navigation_evidence():
                step("assert_number", ".total", "unit * 2")]))
     assert scenario["outcome_checks"] == [dict(assertion_id="total:3", operation="assert_number",
                                               expected="unit * 2", capture_steps=[1])]
+
+
+def test_empty_frontier_with_unresolved_features_fails_even_with_empty_scope():
+    data = dict(features={"a": {"action": "navigate"}}, navigation_walk={"attempts": 0})
+    web.schedule_autonomous_cases([], [], data, set())
+    assert data["verification"] == "failed_no_executable_contracts"
+    assert data["generation_diagnostic"]["reason"] == "no_eligible_frontier"
+    assert data["incomplete"]
+    previous = Flow.model_validate(dict(id="example", title="Previous case", approved=True,
+                                        steps=[step("assert_text", "h1", "Name")]))
+    web.schedule_autonomous_cases([], [], data, {flow_signature(previous)})
+    assert data["verification"] == "unresolved_coverage"
+    assert data["closure"]["historical_receipts"] == 1
+    assert not data["closure"]["complete_site_claim"]

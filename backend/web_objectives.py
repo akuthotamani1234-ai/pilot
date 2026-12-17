@@ -860,7 +860,7 @@ def autonomous_plan(url, *, exploration_budget=0, exploration_depth=4, page_budg
     data["unknown"] = list(dict.fromkeys(data["unknown"]))
     data["scenarios"] = [scenario_info(f) for f in flows]
     if not flows:
-        if not (prior is not None or verified_scope is not None):
+        if prior is None and verified_scope is None:
             data.update(verification="failed_no_executable_contracts", incomplete=True)
         return dict(model=data, review=[], contract=None)
     contract = parse_contract(dict(test_environment=True, advanced_web=True, flows=flows,
@@ -941,6 +941,23 @@ def schedule_autonomous_cases(flows, review, data, verified_scope=None):
                         complete_site_claim=False, scheduled=len(selected),
                         deferred=len(pending)-len(selected))
         data["closure"] = coverage
+        if not selected and coverage["discovery_gaps"]:
+            data["incomplete"] = True
+            if not verified_scope and not flows and not data.get("discovery_error"):
+                data["verification"] = "failed_no_executable_contracts"
+            else:
+                # A previous receipt is still valid for its exact signature.
+                # Empty follow-up scheduling does not close the site.
+                data["verification"] = "unresolved_coverage"
+            if not flows:
+                walk = data.get("navigation_walk", {})
+                data["generation_diagnostic"] = dict(
+                    reason=("discovery_error" if data.get("discovery_error") else
+                            "no_eligible_frontier" if walk.get("attempts") == 0 else
+                            "no_grounded_property"),
+                    attempted=walk.get("attempts"), prior_receipts=len(verified_scope),
+                    model_calls=data.get("reasoning", {}).get("calls", 0),
+                    automatic_replay=False)
     by_id = {item["id"]: item for item in review}
     return selected, [by_id[flow["id"]] for flow in selected if flow["id"] in by_id]
 
