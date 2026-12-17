@@ -110,6 +110,11 @@ def classify(record, flow):
     if record.get("document_response_error") or ("document_statuses" in record and not document_witness(record)):
         return "inconclusive"
     evidence = record.get("contract_evidence", [])
+    if flow.basis == "Declared document destination" and record.get("outcome") == "passed":
+        response = record.get("retrieval_response") or {}
+        status = response.get("status")
+        if response.get("method") != "GET" or type(status) is not int or not 200 <= status < 300:
+            return "inconclusive"
     assertions = [(i, s) for i, s in enumerate(flow.steps, 1) if s.action.startswith("assert_")]
     for (index, step), item in zip(assertions, evidence):
         actual = item.get("actual")

@@ -273,6 +273,25 @@ def public_route_path(path):
                                   r"payment|register|consent", path, re.I))
 
 
+def public_destination(value):
+    """Preserve the exact query. Only declarative resource routes, never arbitrary parameters."""
+    if public_route_path(value):
+        return True
+    path, _, query = (value or "").partition("?")
+    if not public_route_path(path) or len(query) > 160:
+        return False
+    route = re.fullmatch(
+        r"(?:route|view)=([a-z]+(?:/[a-z]+){0,3})"
+        r"(?:&(?:language=[a-z]{2}(?:-[a-z]{2})?|([a-z]+)_id=[1-9][0-9]{0,8}))?", query)
+    if not route:
+        return False
+    segments = route[1].split("/")
+    resources = {"article", "blog", "catalog", "category", "collection", "common", "detail",
+                 "details", "home", "index", "information", "item", "list", "news", "offers",
+                 "page", "product", "products", "shop", "special", "store"}
+    return set(segments) <= resources and (not route[2] or route[2] == segments[-1])
+
+
 def retrieval_destination(route, term):
     """Only a single literal search term may cross the reviewed form boundary."""
     from urllib.parse import quote_plus
@@ -289,7 +308,7 @@ def navigation_assertion(steps, index):
         return None
     after = steps[index + 1]
     path = after.value or ""
-    if after.action == "assert_url" and public_route_path(path):
+    if after.action == "assert_url" and public_destination(path):
         return path
     return None
 
@@ -342,7 +361,7 @@ def membership_control(steps):
 
 
 class Flow(Model):
-    basis: Literal["Reviewed GET retrieval", "Approved disposable basket", "Reviewed item membership", "Reviewed exact name search", "Reviewed page transition", "Reviewed line arithmetic", "Reviewed price sort direction", "Declared field constraints", "Native radio group exclusion",
+    basis: Literal["Declared document destination", "Reviewed GET retrieval", "Approved disposable basket", "Reviewed item membership", "Reviewed exact name search", "Reviewed page transition", "Reviewed line arithmetic", "Reviewed price sort direction", "Declared field constraints", "Native radio group exclusion",
                    "Approved filter and restoration property", "Approved option retention",
                    "Declared numeric ordering", "Independent checkbox states",
                    "Declared control relationship", "Approved cross-page consistency"] | None = None
@@ -497,6 +516,12 @@ class Contract(Model):
                                "assert_count", "assert_checked", "assert_valid"}
                     if self.advanced_web:
                         allowed.update({"assert_range_rejected", "capture_title", "assert_title", "capture_text", "assert_same", "capture_number", "cart_add", "cart_update", "assert_membership", "assert_order", "assert_items"})
+                    if flow.basis == "Declared document destination":
+                        if (not self.advanced_web or len(steps) != 3
+                                or steps[0].action != "assert_visible" or steps[0].value != "true"
+                                or steps[0].locator != steps[1].locator
+                                or not navigation_assertion(steps, 1) or "?" not in steps[-1].value):
+                            raise ValueError("Expected a visible link and declared document route")
                     if flow.basis == "Reviewed GET retrieval":
                         if (not self.advanced_web or len(steps) != 7
                                 or steps[0].action not in ("assert_title", "assert_text")

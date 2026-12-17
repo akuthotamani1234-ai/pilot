@@ -231,9 +231,9 @@ class BrowserContractAdapter:
 
     def validate_isolated_navigation(self, element, expected_path):
         """Recheck the live link before a concurrent worker may follow it."""
-        from .qa_contracts import public_route_path
+        from .qa_contracts import public_destination
         from .web_objectives import safe_detail
-        if not public_route_path(expected_path):
+        if not public_destination(expected_path):
             raise ValueError("Concurrent navigation needs an exact approved destination")
         address = element.evaluate("""e=>{
           const a=e.closest('a[href]');
@@ -246,10 +246,15 @@ class BrowserContractAdapter:
         if not address:
             raise ValueError("Concurrent navigation requires an ordinary public link")
         target = urlsplit(address)
-        if (target.path != expected_path or target.query or target.fragment
+        actual_route = target.path + ("?" + target.query if target.query else "")
+        if (actual_route != expected_path or target.fragment
                 or not safe_detail(self.start_url, address)):
             raise ValueError("Concurrent navigation no longer matches the approved public link")
         self.approved_destination = address
+        if target.query:
+            # Reuse the strict GET response gate; history.pushState is insufficient.
+            self.search_destination = address
+            self.search_status = None
 
     def observe_public_destination(self, destination, deadline):
         """Use only the exact public GET just bound to the current link."""

@@ -675,7 +675,7 @@ def prioritize_link(page, queue, seen, model, planner, goal, deadline, depth, mo
         if before != model.previous or len(path) >= depth:
             continue
         candidate_url = item[2]["url"] if kind == "record" else item["url"]
-        if urlsplit(candidate_url).path in prior_paths:
+        if route_value(candidate_url) in prior_paths:
             continue
         if (kind == "record" and item[2]["url"] not in seen
                 and (model_target == item[1] or not model_target and
@@ -722,7 +722,7 @@ def prioritize_link(page, queue, seen, model, planner, goal, deadline, depth, mo
         element = adapter.find(locator, optional=True)
         if element is None or not element.is_enabled(timeout=1000):
             raise ValueError("missing or disabled link")
-        adapter.validate_isolated_navigation(element, urlsplit(item["url"]).path)
+        adapter.validate_isolated_navigation(element, route_value(item["url"]))
         if adapter.approved_destination != item["url"] or not element.evaluate("""(a, label) =>
             (a.innerText+" "+(a.getAttribute("aria-label")||"")).slice(0,160)===label""",
                 item["label"], timeout=1000):
@@ -864,7 +864,7 @@ def autonomous_plan(url, *, exploration_budget=0, exploration_depth=4, page_budg
     return dict(model=data, contract=contract.model_dump(exclude_none=True), review=review)
 
 
-CONTROL_PROPERTY_BASES = frozenset({"Approved option retention", "Independent checkbox states",
+CONTROL_PROPERTY_BASES = frozenset({"Declared document destination", "Approved option retention", "Independent checkbox states",
                                     "Reviewed price sort direction", "Declared field constraints",
                                     "Declared control relationship"})
 
@@ -1425,19 +1425,30 @@ def walk_records(page, model, url, initial_state, edges, pages, depth, capacity)
     return results
 
 
+def route_value(address):
+    from .qa_contracts import public_destination
+    parts = urlsplit(address)
+    route = parts.path + ("?" + parts.query if parts.query else "")
+    return route if public_destination(route) else None
+
+
 def public_navigation_edges(page, entry, records):
     """Return explicit, unique, visible read-only links within the entry subtree."""
-    from .qa_contracts import origin, public_route_path
+    from .qa_contracts import origin
 
     base = urlsplit(entry)
     root = base.path.rstrip("/") or "/"
     record_urls = {edge[2]["url"] for edge in records}
     links = page.evaluate(r"""() => {
-      const nodes=[...document.querySelectorAll('a[href]')];
+      // A hidden responsive copy does not compete for the live binding.
+      // The runtime independently rechecks visible uniqueness before dispatch.
+      const nodes=[...document.querySelectorAll('a[href]')].filter(a=>{
+        const box=a.getBoundingClientRect();
+        return box.width>0 && box.height>0 && getComputedStyle(a).visibility==='visible';
+      });
       const counts=new Map();
       for(const a of nodes) counts.set(a.getAttribute('href'),(counts.get(a.getAttribute('href'))||0)+1);
-      return nodes.filter(a=>a.getClientRects().length && getComputedStyle(a).visibility==='visible' &&
-        !a.closest('form,[contenteditable],[role=dialog]') && !a.hasAttribute('download') &&
+      return nodes.filter(a=>!a.closest('form,[contenteditable],[role=dialog]') && !a.hasAttribute('download') &&
         !a.hasAttribute('onclick') && (!a.target||a.target==='_self') &&
         counts.get(a.getAttribute('href'))===1 && a.origin===location.origin)
         .slice(0,500).map(a=>({href:a.getAttribute('href'),url:a.href, nav:!!a.closest('nav,[role=navigation]'),
@@ -1446,12 +1457,12 @@ def public_navigation_edges(page, entry, records):
     edges = {}
     for link in links:
         raw, address = link["href"], link["url"]
-        if (not re.fullmatch(r"[a-zA-Z0-9_./:-]{1,240}", raw) or ".." in raw
+        if (not re.fullmatch(r"[a-zA-Z0-9_./:?&=-]{1,240}", raw) or ".." in raw
                 or address in record_urls or address == page.url):
             continue
         target = urlsplit(address)
-        if (target.query or target.fragment or origin(address) != origin(entry)
-                or not public_route_path(target.path)
+        if (target.fragment or origin(address) != origin(entry)
+                or not route_value(address)
                 or not (root == "/" or target.path == root or target.path.startswith(root + "/"))
                 or protected(link["text"])
                 or not safe_detail(entry, address)):
@@ -1513,9 +1524,9 @@ def walk_public_graph(page, model, entry, initial_state, records, links, pages, 
             model.data["reasoning"]["seek_new_property"] = True
             goal = "Find a category with filters or sorting."
     if prior_paths:
-        queue = deque(sorted(queue, key=lambda edge: urlsplit(address(edge)).path in prior_paths))
+        queue = deque(sorted(queue, key=lambda edge: route_value(address(edge)) in prior_paths))
         model.data["prior_navigation"] = dict(historical_paths=len(prior_paths),
-            deferred=sum(urlsplit(address(edge)).path in prior_paths for edge in queue))
+            deferred=sum(route_value(address(edge)) in prior_paths for edge in queue))
     scheduled = {address(edge) for edge in queue}
     seen = {entry, page.url}
     results = []
@@ -1584,7 +1595,7 @@ def walk_public_graph(page, model, entry, initial_state, records, links, pages, 
                 route = prefix + [
                     dict(action="assert_visible", locator=dict(strategy="css", value=selector), value="true"),
                     dict(action="tap", locator=dict(strategy="css", value=selector)),
-                    dict(action="assert_url", locator=dict(strategy="css", value="html"), value=urlsplit(destination).path),
+                    dict(action="assert_url", locator=dict(strategy="css", value="html"), value=route_value(destination)),
                 ]
                 if receipt:
                     receipt["result"] = "dispatch"
@@ -1599,6 +1610,20 @@ def walk_public_graph(page, model, entry, initial_state, records, links, pages, 
                 if receipt:
                     receipt.update(after=model.previous, result="observed")
                 routes_resolved += 1
+                if urlsplit(destination).query:
+                    # A standalone link contract only. Do not infer business semantics
+                    # from an HTTP success or chain an unvalidated query into other cases.
+                    if not prefix and not target:
+                        fid = "route_" + hashlib.sha256(destination.encode()).hexdigest()[:14]
+                        title = "Verify the declared public GET destination " + route_value(destination)
+                        flow = dict(id=fid, title=title[:180], approved=True, steps=route,
+                                    basis="Declared document destination")
+                        results.append(dict(contract=dict(flows=[flow]), review=[dict(id=fid,
+                            steps=[title, "Require an exact non-redirected top-level 2xx response"])]))
+                        route_cases += 1
+                    gaps.append(dict(path=route_value(destination), reason="destination_business_rules_unknown",
+                                     status="Requirements needed"))
+                    continue
             stage = "destination_properties"
             if planner:
                 remaining = deadline - time.monotonic()
@@ -1651,7 +1676,7 @@ def walk_public_graph(page, model, entry, initial_state, records, links, pages, 
             # spending every page on siblings. Preserve shorter queued paths.
             if kind == "link" and not path and not eligible and len(path) + 1 < depth:
                 novel = [e for e in children if address(e) not in scheduled and address(e) not in seen
-                         and urlsplit(address(e)).path not in prior_paths]
+                         and route_value(address(e)) not in prior_paths]
                 if novel:
                     child = next((e for e in novel if e[0] == "record"), novel[0])
                     children.remove(child)

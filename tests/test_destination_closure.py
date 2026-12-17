@@ -232,3 +232,24 @@ def test_changed_title_keeps_an_existing_route_open_for_review():
     gap = catalog_gap(current, prior)
     assert gap["verified"] == 0 and gap["remaining"] == 1
     assert gap["historical_receipts"] == 1 and gap["distinct_scenarios_seen"] == 2
+
+
+@pytest.mark.parametrize("route", [
+    "/catalog?route=product/delete", "/?view=account", "/?route=product/list&token=abc",
+    "/?route=page&item_id=4", "/?route=product%2Fdetail", "/?route=item&item_id=-1",
+    "/?route=blog#fragment", "//host/?route=home", "/?route=home&route=home",
+    "/?route=catalog&sort=price", "/?route=product&next=https://host/",
+])
+def test_public_document_routes_reject_opaque_or_mutating_parameters(route):
+    from backend.qa_contracts import public_destination
+    assert not public_destination(route)
+    assert public_destination("/browse?view=article&article_id=7")
+    assert public_destination("/?route=catalog/list&language=fr-ca")
+
+
+def test_declared_document_needs_real_get_witness():
+    from backend.approved_web import classify
+    flow = SimpleNamespace(basis="Declared document destination")
+    for witness in ({}, {"method": "GET", "status": 302}, {"method": "POST", "status": 200}):
+        assert classify(dict(outcome="passed", document_statuses=[200], retrieval_response=witness),
+                        flow) == "inconclusive"
