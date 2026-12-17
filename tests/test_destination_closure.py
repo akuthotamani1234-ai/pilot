@@ -191,6 +191,8 @@ def test_verified_cases_do_not_consume_new_batch_slots():
     assert data["batch"]["deferred"] == 0
     web.schedule_autonomous_cases(follow, follow_review, data, covered)
     assert data["closure"]["total"] == 125
+    assert data["closure"]["by_expectation_basis"] == {
+        "unspecified": {"proposed": 125, "matched_receipts": 100, "pending": 25}}
     assert data["closure"]["verified"] == 100
     covered.update(flow_signature(Flow.model_validate(f)) for f in follow)
     assert web.schedule_autonomous_cases(follow, follow_review, data, covered) == ([], [])

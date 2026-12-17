@@ -337,15 +337,21 @@ def catalog_gap(proposals, verified_scope):
 
     current = {}
     missing = []
+    # Count typed expectation sources separately from cases. A hundred
+    # records with one consistency rule do not establish a hundred features.
+    by_basis = {}
     for raw in proposals:
         flow = Flow.model_validate(raw)
         if flow.id in current:
             raise ValueError("Duplicate proposed case")
         key = flow_signature(flow)
         current[flow.id] = key
+        bucket = by_basis.setdefault(flow.basis or "unspecified", dict(proposed=0, matched_receipts=0, pending=0))
+        bucket["proposed"] += 1
+        bucket["matched_receipts" if key in verified_scope else "pending"] += 1
         if key not in verified_scope:
             missing.append(flow.id)
-    return dict(unit="contracts", total=len(current), verified=len(current)-len(missing),
+    return dict(unit="contracts", by_expectation_basis=by_basis, total=len(current), verified=len(current)-len(missing),
                 remaining=len(missing), missing=sorted(missing),
                 historical_receipts=len(verified_scope),
                 distinct_scenarios_seen=len(verified_scope.union(current.values())),
