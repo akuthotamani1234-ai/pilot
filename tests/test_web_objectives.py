@@ -46,10 +46,15 @@ def test_current_page_preview_never_walks_other_documents(tmp_path, monkeypatch)
 
     monkeypatch.setattr(web_objectives, "walk_public_graph", refuse_walk)
     monkeypatch.setattr(web_objectives, "walk_records", refuse_walk)
+    monkeypatch.setattr(web_objectives, "observed_tables", lambda *args: [
+        dict(columns=["Name"], rows=[["First"], ["Second"]], next="?page=2", controls=[
+            dict(kind="search", id="search", label="Search name", name="q", button="button", initial="")])])
     with ContractFixture(tmp_path / "db", demo_links=True) as site:
         plan = web_objectives.autonomous_plan(site.url + "/catalog", planner="local", current_page_only=True)
         assert plan["model"]["pages"] == ["/catalog"]
         assert plan["model"]["navigation_walk"]["termination"] == "single_page_scope"
+        assert not any(step["action"] == "assert_url"
+                       for flow in (plan["contract"] or {}).get("flows", []) for step in flow["steps"])
 
 
 def test_url_only_range_and_reporting(tmp_path):

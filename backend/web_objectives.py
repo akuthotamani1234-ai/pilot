@@ -1248,6 +1248,9 @@ def autonomous_plan(url, *, exploration_budget=0, exploration_depth=4, page_budg
                 flows.extend(compose_facet_order(flows))
                 model.data["composition_entry"] = model.previous
                 for sample in observed_tables(page, model.data):
+                    if current_page_only:
+                        sample = dict(sample, next=None, controls=[
+                            control for control in sample["controls"] if control["kind"] != "search"])
                     atomic = table_cases(sample, page.url, planner=planner, data=model.data)
                     flows.extend(atomic)
                     from .web_operations import local_bindings
