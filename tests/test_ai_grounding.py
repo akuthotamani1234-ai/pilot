@@ -141,3 +141,12 @@ def test_site_smoke_script_only_includes_retained_checks():
     assert "def test_page_loads" in code
     assert "def test_no_console_errors" not in code
     assert "def test_images_load" not in code
+
+
+def test_rejects_foreign_assertion_syntax_before_execution():
+    from backend.agents.script_generator import validate_script
+
+    source = "def test_search(page):\n    expect(page.locator('.results')).should(have.text('Blue Top'))\n"
+    assert "Unsupported Playwright Python assertion" in validate_script(source)
+    valid = "def test_search(page):\n    expect(page.locator('.results')).to_contain_text('Blue Top')\n"
+    assert validate_script(valid) is None

@@ -81,6 +81,10 @@ def validate_script(code: str, need_tests: bool = True) -> str | None:
                 return f"Banned attribute: .{node.attr} (no hidden / internal attributes)"
             if node.attr in BANNED_ATTRS:
                 return f"Banned attribute: .{node.attr}"
+            if (isinstance(node.value, ast.Call) and isinstance(node.value.func, ast.Name)
+                    and node.value.func.id == "expect" and not node.attr.startswith(("to_", "not_to_"))):
+                return (f"Unsupported Playwright Python assertion: expect(...).{node.attr}. "
+                        "Use a Playwright Python assertion such as to_contain_text for a containment expectation.")
             if node.attr in ("post", "put", "patch", "delete", "fetch") and (
                     (isinstance(node.value, ast.Attribute) and node.value.attr == "request")
                     or (isinstance(node.value, ast.Name) and node.value.id == "request")):
@@ -2546,6 +2550,7 @@ def _llm_flows(flows: list[dict], pages: dict[str, dict]) -> str:
             "and assert its required outcome in the actual result surface after the actions. Use the exact "
             "observed locators. If the result or a prerequisite cannot be bound, do not invent it. "
             "Use the already configured page fixture. Never import sync_playwright or launch a browser. "
+            "For text containment, use expect(page.locator(selector)).to_contain_text(text). "
             "Use this module shape with the exact test name:\nimport pytest\n"
             "from playwright.sync_api import expect\n" + marker + f"def {test_name}(page):\n"
             "    # Perform the recorded steps and assert the result here.\n"
