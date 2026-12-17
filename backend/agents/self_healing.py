@@ -258,6 +258,13 @@ def _checks_unchanged(old_code: str, new_code: str) -> str | None:
     return None
 
 
+def _locator_only(old_code, new_code):
+    """Preserve control flow, action data and expected values during automatic repair."""
+    def shape(code):
+        return ast.dump(_MaskAddresses().visit(ast.parse(code)), include_attributes=False)
+    return shape(old_code) == shape(new_code)
+
+
 def _find_old_element(selector: str, page: dict) -> tuple[str, dict, dict | None] | None:
     """Locate what the old selector pointed to. Returns (kind, element, parent_form)."""
     for f in page.get("forms", []):
@@ -352,7 +359,7 @@ def self_healing_agent(state: QAState) -> QAState:
 
     from ..config import settings
     from .failure_analysis import healable
-    targets = [] if state.get("heal_round", 0) >= settings.max_heal_rounds else [  # (an evidence-only round)
+    targets = [] if state.get("heal_round", 0) >= settings.max_heal_rounds or settings.writes_ok else [
         f for f in state.get("failures", []) if healable(f) and f.get("nodeid") not in unhealable
         and f.get("nodeid") not in tried]
     print(f"  [self-healing] round {rnd}: {len(targets)} broken script(s) to repair")
@@ -408,14 +415,9 @@ def self_healing_agent(state: QAState) -> QAState:
         entry["file"] = holder
 
         after, why_not = None, ""
-        # ---- 0) the locator matches several elements: the (first) visible one is meant (only HOW it is found changes;
-        # 'text=Power Tools' was the menu item, the page title and a filter - two of them visible)
-        if bad and NOT_UNIQUE.search(err) and "visible=true" not in bad:
-            good = f"{bad} >> visible=true >> nth=0"
-            candidate = _replace_selector(before, bad, good)
-            if candidate != before and not _safe_repair(before, candidate, is_test_file):
-                after, entry["method"], entry["change"] = candidate, "unique-locator", f"{bad}  ->  {good}"
-                entry["from"], entry["to"] = bad, good
+        # Multiple matches need a grounded replacement. Ordinal position cannot establish identity.
+        if bad and NOT_UNIQUE.search(err):
+            why_not = "Multiple matching targets. Repair needs evidence of a unique semantic match."
         # ---- 1) selector matching
         if after is None and bad and new_page:
             found = _find_old_element(bad, old_page or {}) or _find_old_element(bad, new_page)
@@ -456,6 +458,10 @@ def self_healing_agent(state: QAState) -> QAState:
             except LLMError as e:
                 why_not = f"LLM failed: {e}"
 
+        if after is not None:
+            if not _locator_only(before, after):
+                why_not = "Automatic repair must preserve the original actions, values and checks."
+                after = None
         if after is not None:
             from ..healing_policy import review_repair
             verdict = review_repair(
@@ -522,7 +528,7 @@ def self_healing_agent(state: QAState) -> QAState:
 # healing_log.json shows the before / after and why. One round; a website defect stays a failure.
 EVIDENCE_FILES = {"test_flows_ai.py"}
 EVIDENCE_CATEGORIES = {"test_defect", "test_mistake", "locator"}
-EVIDENCE_TRIES = 3  # (each try starts from the page the test reached last time)
+EVIDENCE_TRIES = 1
 PAYMENT_WORDS = re.compile(r"\bpay(?:ment)?s?\b|paypal|place[-_ ]?order|card[-_ ]?number|\bcvv\b", re.I)
 CASE_VALUES = re.compile(r"""['"“‘]([^'"”’]{1,120})['"”’]|(?<![\w.])(\d+(?:\.\d+)?)(?![\w.])""")
 
@@ -627,7 +633,8 @@ def evidence_check(old_code: str, new_code: str, test: str, case: dict, live: di
 
 def evidence_repair(state: QAState, test_dir: Path, backup_dir: Path, rnd: int) -> tuple[list[dict], list[str]]:
     """Rewrite each target test from the real page it failed on. Returns (log entries, node ids to run again)."""
-    if not llm_enabled():
+    from ..config import settings
+    if not llm_enabled() or settings.writes_ok:
         return [], []
     results = {r["nodeid"]: r for r in state.get("results", [])}
     cases = list(state.get("test_cases") or [])
@@ -668,6 +675,8 @@ def evidence_repair(state: QAState, test_dir: Path, backup_dir: Path, rnd: int) 
         new_fn = "".join(answer.splitlines(True)[new_span[0]:new_span[1]])
         after = "".join(lines[:span[0]]) + new_fn.rstrip("\n") + "\n" + "".join(lines[span[1]:])
         why = evidence_check(before, after, f["test"], case, live, explored) if after != before else "no change"
+        if why is None and not _locator_only(before, after):
+            why = "Automatic repair must preserve the original actions, values and checks."
         if why:
             entry.update(status="could not heal", change=f"rewrite refused: {why}")
             print(f"  [self-healing] X {f['file']}::{f['test']} - {entry['change']}")

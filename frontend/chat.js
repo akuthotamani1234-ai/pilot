@@ -2065,7 +2065,8 @@
     const stat = (v, l, cls = "") => `<div class="stat ${cls}"><b>${esc(v ?? 0)}</b><span>${esc(l)}</span></div>`;
     return `<h4>🧩 Features <span class="muted small">– every feature / control found, with its own result</span></h4>
       <div class="stats">${stat(F.discovered ?? 0, "features discovered")}${stat(F.tested ?? 0, "tested")}
-        ${stat(F.verified ?? 0, "verified (a checked result passed)", "good")}${stat(F.failed ?? 0, "failed", F.failed ? "bad" : "")}
+        ${stat(F.verified ?? 0, "business verified", "good")}${stat(F.failed ?? 0, "failed", F.failed ? "bad" : "")}
+        ${F.interaction ? stat(F.interaction, "interaction checks") : ""}${F.smoke ? stat(F.smoke, "smoke checks") : ""}
         ${stat(F.blocked ?? 0, "blocked (protected)")}${stat(F.needs_login ?? 0, "need a test account")}
         ${stat(F.clicked_only ?? 0, "only clicked (no result checked)", F.clicked_only ? "bad" : "")}
         ${stat(F.inconclusive ?? 0, "inconclusive (no result could be established)", F.inconclusive ? "bad" : "")}
@@ -2127,6 +2128,9 @@
     const icon = { Passed: "✓", Failed: "✗", Flaky: "~", Running: "◌", Skipped: "–", "Not run": "–", "Not automated": "–",
                    Inconclusive: "?", Blocked: "⛔" };
     const label = { Pending: "waiting", Automated: "waiting", Running: "running…", "Not automated": "no script" };
+    const verdictLabel = {business_verified: "Business verified", interaction_passed: "Interaction passed",
+      smoke_passed: "Smoke passed", application_defect: "Application defect", script_defect: "Script defect",
+      infrastructure_error: "Infrastructure error"};
     const L = p.links || {};
     const all = p.total, done = p.done;
     posted.execText = `${p.done}/${p.total} test cases · ${p.passed} passed · ${p.failed} failed`;
@@ -2144,8 +2148,8 @@
             ${c.status === "Failed" ? "- where it failed" : ""}</summary>${stepList(c.steps_done, c.steps_test)}</details>` : "";
     const list = p.cases.map((c) => `<div class="case ${esc(c.status.split(" ")[0])}" data-scroll-key="case:${esc(c.id)}"><span class="ci">${icon[c.status] || "○"}</span>
         <span class="ct" title="${esc(c.title)}">${c.size ? `<span class="size ${esc(c.size)}">${c.size === "large" ? "Large" : "Small"}</span> ` : ""}${esc(c.title || c.id)}${c.size ? "" : ` <span class="muted small">· ${esc(c.page)}</span>`}</span>
-        <span class="cs">${esc(linkProgress(c) || label[c.status] || c.status)}</span>
-        ${c.status === "Failed" && c.detail ? `<span class="ce" title="${esc(c.detail)}">${esc(c.detail)}</span>` : ""}
+        <span class="cs">${esc(linkProgress(c) || label[c.status] || verdictLabel[c.adjudication] || c.status)}</span>
+        ${["Failed", "Inconclusive", "Blocked"].includes(c.status) && c.detail ? `<span class="ce" title="${esc(c.detail)}">${esc(c.detail)}</span>` : ""}
         ${c.status === "Running" && c.detail ? `<span class="ce why">${esc(c.detail)}</span>` : ""}
         ${c.status === "Not automated" && c.detail ? `<span class="ce why" title="${esc(c.detail)}">${esc(c.detail)}</span>` : ""}
         ${steps(c)}</div>`).join("");

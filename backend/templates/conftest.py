@@ -1741,6 +1741,21 @@ def pytest_collection_modifyitems(config, items):
     # visible Chrome: ONE window - the visitor tests of a group together, then the logged-in ones (each switch
     # closes one window and opens the other). Stable: the tests of one kind keep their order.
     items.sort(key=(lambda i: (rank(i), not i.get_closest_marker("guest"))) if not HEADLESS else rank)
+    # A reused file can still contain a case rejected by this run's preflight.
+    path = RUN_DIR / "test_cases.json"
+    if _output_is_linked(path) or not path.is_file():
+        return
+    cases = json.loads(path.read_text(encoding="utf-8"))
+    held = {file: [] for case in cases if case.get("preflight_issue") for file in case.get("files", [])}
+    for case in cases:
+        if case.get("preflight_issue"):
+            for file in case.get("files", []):
+                held[file].extend(case.get("tests") or [])
+    for item in items:
+        name = item.name.split("[", 1)[0]
+        if any(name == test or (test.endswith("*") and name.startswith(test[:-1]))
+               for test in held.get(Path(str(item.fspath)).name, [])):
+            item.add_marker(pytest.mark.skip(reason="Blocked: scenario preflight rejected target or test data"))
 
 
 # The browser's own message boxes (alert / confirm / prompt) are how many websites answer ("Product added."): written

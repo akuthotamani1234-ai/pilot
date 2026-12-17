@@ -65,6 +65,7 @@ def _statuses(cases: list[dict]) -> dict:
     s = Counter(c.get("execution_status") or "Not run" for c in cases)
     out = {k.lower().replace(" ", "_"): s.get(k, 0) for k in CASE_STATUSES}
     out.update(planned=len(cases), executed=sum(s.get(k, 0) for k in EXECUTED),
+               adjudication=dict(Counter(c["adjudication"] for c in cases if c.get("adjudication"))),
                not_executed=sum(s.get(k, 0) for k in CASE_STATUSES if k not in EXECUTED))
     return out
 
@@ -86,7 +87,10 @@ def build(results: list[dict], cases: list[dict], registry: dict | None = None, 
     by_group = {g: _statuses([c for c in cases if case_group(c) == g]) for g in GROUPS}
     by_group["blocked"] = _statuses([c for c in cases if c.get("blocked")])
     functional = [c for c in cases if case_group(c) == "functional" and not c.get("blocked")]
-    fs = _statuses(functional)
+    # A green interaction row is useful telemetry, but earns no functional pass.
+    fs = _statuses([dict(c, execution_status="Inconclusive")
+                    if c.get("adjudication") in ("interaction_passed", "smoke_passed", "script_defect")
+                    else c for c in functional])
 
     workflows = [c for c in cases if case_group(c) != "input_checks"
                  and (c.get("kind") == "journey" or (c.get("ai") and c.get("kind") == "flow"))]

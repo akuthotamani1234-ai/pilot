@@ -16,11 +16,11 @@ CASES_HEADERS = ["#", "Test ID", "Page", "URL", "Feature", "Element", "Test Case
                  "Risk", "Preconditions", "Test Data", "Test Data Ref", "Test Steps", "Executed Steps",
                  "Expected Result", "Actual Result", "Automation Status", "Automated By", "Execution Status", "Details",
                  "Evidence", "Requirement / Workflow", "Skip / Block Reason", "Exec Time (s)", "AI Tokens",
-                 "AI Cost (USD)"]
+                 "AI Cost (USD)", "Evidence Verdict"]
 RESULTS_HEADERS = ["#", "Script", "Test", "Execution Status", "Duration (s)", "Checks", "Flaky", "Healed",
                    "Steps executed", "Failed at step", "Error", "Screenshot", "Trace", "Page URL"]
 WIDTHS_CASES = [5, 14, 18, 38, 18, 22, 44, 11, 11, 10, 9, 30, 28, 24, 46, 56, 40, 40, 16, 14, 16, 50, 34, 26, 30, 12,
-                11, 13]
+                11, 13, 24]
 
 
 def executed_steps(c: dict, results: list[dict] | None) -> str:
@@ -156,7 +156,29 @@ def automation_status(case: dict, test_dir: Path | None) -> tuple[str, str]:
     return "Not automated", ""
 
 
+def adjudicate_case(case: dict, results: list[dict] | None):
+    from .adjudication import Verdict, case_verdict
+
+    if case.get("target_type") == "mobile" or str(case.get("id") or "").startswith("android_"):
+        status, reason = _legacy_case_result(case, results)
+        return Verdict(status, "mobile_runtime", reason)
+    reason = requirement_block(case)
+    if reason and not case.get("tests"):
+        return Verdict("Blocked", "blocked", reason)
+    if results is None and not case.get("blocked"):
+        return Verdict("Pending", "pending")
+    hits = case_hits(case, results or [])
+    if not hits and not case.get("blocked") and not case.get("preflight_issue") and case.get("skip_reason"):
+        return Verdict("Skipped", "not_run", case["skip_reason"])
+    return case_verdict(case, hits)
+
+
 def case_result(case: dict, results: list[dict] | None) -> tuple[str, str]:
+    verdict = adjudicate_case(case, results)
+    return verdict.status, verdict.reason
+
+
+def _legacy_case_result(case: dict, results: list[dict] | None) -> tuple[str, str]:
     """Execution status of one designed case: find the test function(s) that implement it."""
     reason = requirement_block(case)
     if reason and not case.get("tests"):
@@ -421,7 +443,8 @@ def write_workbook(run_dir: Path, cases: list[dict], results: list[dict] | None 
         steps = c.get("steps") or []
         steps = "\n".join(f"{i}. {s}" for i, s in enumerate(steps, start=1)) if isinstance(steps, list) else str(steps)
         auto, how = automation_status(c, test_dir)
-        res, detail = case_result(c, results)
+        verdict = adjudicate_case(c, results)
+        res, detail = verdict.status, verdict.reason
         if auto == "Not automated" and res == "Not run":
             detail = c.get("automation_note") or "No automated script could be written for this case."
         cc = case_cost.get((c.get("page", ""), c.get("id", "")), {})
@@ -432,7 +455,8 @@ def write_workbook(run_dir: Path, cases: list[dict], results: list[dict] | None 
                    lines(c.get("preconditions")), str(c.get("test_data") or ""), c.get("test_data_ref", ""), steps,
                    executed_steps(c, results), str(c.get("expected", "")), c.get("actual_result", "") if results is not None else "", auto, how,
                    res, detail, lines(c.get("evidence")), c.get("requirement", ""), c.get("skip_reason", ""),
-                   cc.get("exec_s", ""), cc.get("tokens", ""), cc.get("cost_usd", "")])
+                   cc.get("exec_s", ""), cc.get("tokens", ""), cc.get("cost_usd", ""),
+                   verdict.kind.replace("_", " ").capitalize()])
     _style_sheet(ws, WIDTHS_CASES, [CASES_HEADERS.index("Automation Status") + 1,
                                     CASES_HEADERS.index("Execution Status") + 1])
 
@@ -455,7 +479,7 @@ def write_workbook(run_dir: Path, cases: list[dict], results: list[dict] | None 
     _coverage_sheet(wb, run_dir)
     _registry_sheet(wb, run_dir, cases)
     from .web_state import feature_coverage
-    properties = feature_coverage(results or [])
+    properties = feature_coverage(results or [], cases)
     add_property_sheet(wb, properties)
     if metrics:
         _summary_sheet(wb, metrics)

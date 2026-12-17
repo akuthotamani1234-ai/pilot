@@ -629,6 +629,16 @@ def _finding_from_result(
                     "the feature may have been removed or broken. Needs human review.")
         sev, conf = "medium", "low"
     case = _case_of(r, cases) or {}
+    from ..adjudication import failure_verdict
+    from .test_design import scenario_issue
+
+    issue = scenario_issue(case, {url.rstrip("/"): page for url, page in pages.items()})
+    verdict = failure_verdict(r, case, diagnosis=cat)
+    if issue:
+        cat, why, conf, sev = "test_defect", issue, "high", SEVERITY["test_defect"]
+    elif cat in ("product_defect", "assertion_failure", "suspect") and verdict.kind != "application_defect":
+        cat = "infrastructure" if verdict.kind == "infrastructure_error" else "inconclusive"
+        why, conf, sev = verdict.reason, "medium", SEVERITY[cat]
     from ..oracle_bind import soften_defect_category
     cat, oracle_why, oracle_decision = soften_defect_category(cat, case, r)
     if oracle_why:

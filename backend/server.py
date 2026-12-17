@@ -622,7 +622,7 @@ def _case_progress(d: Path, executing: bool) -> dict:
     link checks last - excel.RUN_ORDER), so the first case that has not run all its checks yet is the
     one running right now.
     """
-    from backend.excel import _case_files, _short_error, automation_status, case_hits, case_result, file_rank
+    from backend.excel import _case_files, _short_error, adjudicate_case, automation_status, case_hits, file_rank
 
     cases = _read_json(d / "test_cases.json", [])
     if cases and all(str(c.get("id", "")).startswith("android_") for c in cases):
@@ -640,7 +640,8 @@ def _case_progress(d: Path, executing: bool) -> dict:
     rows, unfinished = [], []
     for n, c in enumerate(cases, start=1):
         auto, how = automation_status(c, test_dir if scripts_ready else None)
-        status, detail = case_result(c, results if (results or final or c.get("blocked")) else None)
+        verdict = adjudicate_case(c, results if (results or final or c.get("blocked")) else None)
+        status, detail = verdict.status, verdict.reason
         if status in ("Not run", "Pending"):
             status, detail = ("Not automated", c.get("automation_note") or "No automated script for this case.") \
                 if auto == "Not automated" \
@@ -653,7 +654,8 @@ def _case_progress(d: Path, executing: bool) -> dict:
                      "title": c.get("title", ""), "type": c.get("type", ""), "priority": c.get("priority", ""),
                      "size": c.get("size", ""), "steps": len(c.get("steps") or []),
                      "test_data": c.get("test_data") or "",
-                     "automation": auto, "automated_by": how, "status": status, "detail": detail})
+                     "automation": auto, "automated_by": how, "status": status, "detail": detail,
+                     "adjudication": verdict.kind, "business_verified": verdict.verified})
     links = [r for r in results if r.get("file") == "test_all_links.py"]
     links_total = 0
     script = test_dir / "test_all_links.py"
@@ -683,7 +685,7 @@ def _case_progress(d: Path, executing: bool) -> dict:
         rows[i]["detail"] = f"{k} of {checks} checks done" if checks > 1 else ""
     done = sum(r["status"] in ("Passed", "Failed", "Flaky", "Skipped", "Inconclusive", "Blocked") for r in rows)
     return {
-        "cases": rows, "functional_coverage": feature_coverage(results),
+        "cases": rows, "functional_coverage": feature_coverage(results, cases),
         "done": done, "total": len(rows),
         "passed": sum(r["status"] == "Passed" for r in rows),
         "failed": sum(r["status"] in ("Failed", "Flaky") for r in rows),

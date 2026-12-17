@@ -1228,12 +1228,6 @@ def _approve(loc):
     loc.evaluate("e => e.setAttribute('data-qa-approved', '1')")  # (only on a test / staging environment)
 
 
-def _note(text):
-    """A step that could not be done on this website: said next to the result in the report, never hidden
-    (the conftest reads these lines from the test's output)."""
-    print(f'[qa-note] {text}')
-
-
 QTY_BOX = ('input[type=number], [role=spinbutton], input[name*=qty i], input[name*=quantity i], '
            'input[aria-label*=quantity i], input[class*=qty i]')
 QTY_SELECT = ('select[name*=qty i], select[name*=quantity i], select[id*=qty i], select[id*=quantity i], '
@@ -1334,7 +1328,7 @@ def _remove_own(page, name):
     if not rm.count():
         rm = row.locator('a, button, [role=button]').filter(has=page.locator(REMOVE_ICON))
     if not rm.count():
-        _note(f"the cart line of '{name}' has no remove control that could be found: removing was not tested")
+        _inconclusive(f"the cart line of '{name}' has no remove control that could be found: removing was not tested")
         return
     lines = _shown_rows(page, name)
     _approve(rm.first)
@@ -1415,8 +1409,7 @@ def _journey_test(c: dict) -> list[str]:
             "    _no_new_errors(console_errors, errors_before, 'Shopping')",
         ]
     elif kind == "product":
-        # every step is VERIFIED (and written down: _step_ok) - a step that can't be verified fails the journey,
-        # except the ones a website may not offer (said next to the result: _note)
+        # Missing mandatory observations leave the journey inconclusive.
         body = [
             "    page.goto(J['url'])",
             "    _settle(page)",
@@ -1485,19 +1478,22 @@ def _journey_test(c: dict) -> list[str]:
             "        assert qty - before == 1, f\"One '{shown}' was added: its quantity in the cart went {before:g} -> {qty:g}\"",
             "        _step_ok(f'its quantity in the cart is right ({before:g} -> {qty:g})')",
             "    else:",
-            "        _note(f\"the quantity of '{shown}' in the cart could not be read\")",
+            "        _inconclusive(f\"the quantity of '{shown}' in the cart could not be read\")",
             "    unit = _line_price(row)  # 7) its price, and the total follows the quantity",
             "    if price is not None and unit is not None:",
             "        assert abs(unit - price) < 0.01, f\"The cart shows '{shown}' for {unit:g}, the list showed {price:g}\"",
             "        _step_ok(f'its price in the cart is the price the list showed ({unit:g})')",
+            "    else:",
+            "        _inconclusive('The listing or cart unit price could not be read')",
             "    if J.get('change_cart'):  # (test environment: the cart of the test account)",
             "        sums0 = _totals(page, shown[:40])  # (the cart's total - in a cart without one, the line's own total)",
-            "        assert sums0 != (None, None), 'The cart shows no total - not for the cart, not for the line'",
-            "        if unit is not None and _one_more(row):",
+            "        if sums0 == (None, None):",
+            "            _inconclusive('No readable cart or line total before changing quantity')",
+            "        elif unit is not None and qty is not None and _one_more(row):",
             "            page.wait_for_timeout(1000)",
             "            _settle(page)",
             "            _step_ok(_total_follows(sums0, _totals(page, shown[:40]), unit, f\"One more '{shown}'\"))",
-            "        elif unit is not None:  # (a cart without quantity controls: one more, added again on its own page)",
+            "        elif unit is not None and qty is not None:  # (one more, added again on its own page)",
             "            page.goto(item_url)",
             "            _settle(page)",
             "            _choose_options(page, J['add'])",
@@ -1517,9 +1513,9 @@ def _journey_test(c: dict) -> list[str]:
             "                page.wait_for_timeout(500)",
             "            _step_ok(_total_follows(sums0, _totals(page, shown[:40]), unit,",
             "                                   f\"One more '{shown}' (added again on its page)\"))",
-            "        else:  # (no price to compare with: that step could not be done - said in the report)",
-            "            _note(f\"the cart shows no price for '{shown}': the total step was not possible\")",
-            "        if not before:",
+            "        else:",
+            "            _inconclusive(f\"the cart has no comparable price or quantity for '{shown}': the total step was not possible\")",
+            "        if before == 0:",
             "            _remove_own(page, shown[:40])  # remove it again: it must be gone (the line this test added)",
             "    # (checkout / pay is never clicked: a protected action)",
             "    _no_new_errors(console_errors, errors_before, 'The shopping journey')",
@@ -3498,6 +3494,15 @@ def script_generator_agent(state: QAState) -> QAState:
     # inner pages with 404 and renders them) is a real page - without it the AI got no page at all
     pages = script_pages(state["app_map"])
     cases = list(state["test_cases"])
+    from .test_design import scenario_issue
+    by_url = {p["url"].rstrip("/"): p for p in pages.values()}
+    held = []
+    for case in cases:
+        issue = scenario_issue(case, by_url)
+        if issue:
+            case.update(preflight_issue=issue, blocked=True, skip_reason=issue)
+            held.append(case)
+    cases = [case for case in cases if not case.get("preflight_issue")]
     scripts, sources, rejected, notes = [], {}, [], []
 
     def save(name: str, code: str, source: str):
@@ -3543,7 +3548,7 @@ def script_generator_agent(state: QAState) -> QAState:
     for c in cases:
         c["check_count"] = counts.get(c["id"], 1)
     from .test_design import finalize_cases
-    cases = finalize_cases(cases, state)  # structured fields + stable IDs (also for built-in replacements)
+    cases = finalize_cases(cases + held, state)  # structured fields + stable IDs (also for built-in replacements)
 
     # 5) coverage: every control found, and whether a generated test really uses it (chat, Excel, report)
     all_code = "\n".join(

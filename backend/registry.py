@@ -382,32 +382,9 @@ SITE_WIDE = ("site_input_values", "site_links")  # one case, many single tests: 
 NOT_PROVEN = {"locator", "test_defect", "infrastructure", "timeout", "test_data", "auth_problem", "test_mistake"}
 
 
-def _own_status(keys: list[str], by_key: dict) -> tuple | None:
-    """(status, why, failing results, assertions) of a feature's own single tests - None = none of them ran."""
-    rs = [by_key[k] for k in keys if k in by_key]
-    if not rs:
-        return None
-    bad = [r for r in rs if r.get("outcome") in ("failed", "error") and not r.get("flaky")]  # (flaky: passed on a retry)
-    checks = sum(int(r.get("checks") or 0) for r in rs)
-    if bad:
-        return "Failed", (bad[0].get("error") or "").strip().split("\n")[-1][:200], bad, checks
-    if any(r.get("outcome") == "inconclusive" for r in rs):
-        return "Inconclusive", "", [], checks
-    if all(r.get("outcome") == "skipped" for r in rs):
-        return "Skipped", (rs[0].get("error") or "")[:200], [], checks
-    return ("Flaky" if any(r.get("flaky") for r in rs) else "Passed"), "", [], checks
-
-
 def decided(f: dict, by_tc: dict, results: list[dict] | None, strength: dict | None = None) -> list[dict]:
-    """What decides a feature's status: each linked test case's result FOR THIS FEATURE (a site-wide case: its own
-    single tests), why, the failure classes of its failing tests, how many assertions ran, and whether a passed test
-    checked a state / value (strong) or only that nothing broke (weak - backend/assert_strength.py).
-
-    Interaction-only / unsubmitted input checks may pass with strong asserts (retained values) but never set
-    `strong` for business-verified credit — see assert_strength.verification_credit / counts_as_business_proof.
-    """
-    from .agents.failure_analysis import classify
-    from .assert_strength import counts_as_business_proof, of_result, verification_credit
+    """Resolve linked outcomes using runtime adjudication. AST strength stays diagnostic."""
+    from .adjudication import case_verdict
     from .excel import case_hits
     by_key = {f"{r.get('file')}::{r.get('test')}": r for r in results or []}
     out = []
@@ -416,27 +393,18 @@ def decided(f: dict, by_tc: dict, results: list[dict] | None, strength: dict | N
         if c is None:
             continue
         if t.get("own") is not None and results is not None:
-            own = _own_status(t["own"], by_key)
-            if own is None:
-                continue  # (none of its own checks ran)
-            status, why, bad, checks = own
             ran = [by_key[k] for k in t["own"] if k in by_key]
         else:
-            hits = case_hits(c, results) if results is not None else []
-            status, why = c.get("execution_status"), c.get("actual_result") or ""
-            bad = [r for r in hits if r.get("outcome") in ("failed", "error") and not r.get("flaky")]
-            checks = sum(int(r.get("checks") or 0) for r in hits) if results is not None else None
-            ran = hits
-        code_strong = not strength or any(of_result(r, strength) == "strong" for r in ran
-                                          if r.get("outcome") == "passed" or r.get("flaky"))
-        # Business-verified needs both a strong assert AND business verification credit on the case.
-        strong = bool(code_strong and counts_as_business_proof(c, "strong" if code_strong else "weak"))
-        credit = verification_credit(c)
-        if c.get("journey") == "form" or c.get("verification_level") == "input_only":
-            strong = False
-        out.append({"tc_id": t["tc_id"], "how": t["how"], "status": status, "why": why, "checks": checks,
-                    "kinds": sorted({classify(r)[0] for r in bad}), "title": c.get("title", ""), "strong": strong,
-                    "verification": credit})
+            ran = case_hits(c, results) if results is not None else []
+        checks = sum(int(r.get("checks") or 0) for r in ran) if results is not None else None
+        verdict = case_verdict(c, ran)
+        status, reason = verdict.status, verdict.reason
+        if results is None and c.get("execution_status") in ("Skipped", "Blocked", "Inconclusive"):
+            status, reason = c["execution_status"], c.get("actual_result") or reason
+        kinds = {"application_defect": ["product_defect"], "script_defect": ["test_defect"]}
+        out.append({"tc_id": t["tc_id"], "how": t["how"], "status": status, "why": reason,
+                    "checks": checks, "kinds": kinds.get(verdict.kind, []), "title": c.get("title", ""),
+                    "strong": verdict.verified, "verification": verdict.kind})
     return out
 
 
@@ -469,7 +437,7 @@ def record_outcomes(reg: dict, cases: list[dict], crawl: dict | None = None, res
         f["outcomes"] = {x["tc_id"]: x["status"] for x in linked}
         # a journey that USES the feature counts when it passed (each of its steps was verified); its failure is the
         # workflow's - the feature's own tests decide (one failing step never fails every feature on the way)
-        checked = [x for x in linked if x["how"] == "verifies" or (x["how"] == "uses" and x["status"] in ("Passed", "Flaky"))]
+        checked = [x for x in linked if x["how"] == "verifies" or (x["how"] == "uses" and x["strong"])]
         st = [x["status"] for x in checked]
         failing = [x for x in checked if x["status"] == "Failed"]
         questions = {"rule_violation", "suspect"}  # (a convention not kept / a control that did nothing: ask a person)
@@ -485,10 +453,10 @@ def record_outcomes(reg: dict, cases: list[dict], crawl: dict | None = None, res
         elif ("Passed" in st or "Flaky" in st) and not any(x["strong"] for x in checked
                                                            if x["status"] in ("Passed", "Flaky")):
             # Distinguish weak smoke from interaction-only (strong fill asserts, no business outcome).
-            interaction = any(x.get("verification") == "interaction" for x in checked
+            interaction = any(x.get("verification") == "interaction_passed" for x in checked
                               if x["status"] in ("Passed", "Flaky"))
-            f["status"], f["why"] = "smoke", (
-                "interaction/input check only - values retained, but Save/create/search/persistence was not proven"
+            f["status"], f["why"] = ("interaction" if interaction else "smoke"), (
+                "Interaction or input check completed. Business outcome remains unverified."
                 if interaction else
                 "its passed test only checked that nothing broke (no errors) - not that it works")
         elif "Passed" in st or "Flaky" in st:
@@ -536,6 +504,7 @@ STATUS_TEXT = {  # the status of a feature in words (report, Excel, chat)
     "skipped": "not tested - skipped", "test_generated": "test generated - it did not run",
     "unresolved": "not tested", "inspected": "inspected", "discovered": "discovered",
     "smoke": "smoke only - it did not break, but nothing proves it works",
+    "interaction": "interaction completed, business outcome unverified",
     "suspect": "suspect - it did nothing, while exploring and in its test (needs a person to look)",
     "rule_violation": "rule violation? - it broke a common convention (a question for you)",
     "unsupported": "unsupported - its content can't be read (a closed shadow root)"}
@@ -565,7 +534,7 @@ def _page_why(pg: dict, here: list[dict], own: list[bool]) -> str:
 def counts(reg: dict, crawl: dict | None = None) -> dict:
     fs = list(reg["features"].values())
     by = Counter(f["status"] for f in fs)
-    tested = {"verified", "failed", "needs_login", "inconclusive", "skipped", "clicked_only", "smoke", "suspect",
+    tested = {"verified", "failed", "needs_login", "inconclusive", "skipped", "clicked_only", "smoke", "interaction", "suspect",
               "rule_violation"}
     pages = list(reg["pages"].values())
     checks = reg.get("page_checks") or {}
@@ -580,7 +549,7 @@ def counts(reg: dict, crawl: dict | None = None) -> dict:
         own = [checks[ident(s)] for s in pg["slugs"] if ident(s) in checks]
         if pg["state"] in ("inspected", "tested", "verified") and (any(s in tested for s in st) or own):
             ok = all(own) and not any(s in ("failed", "inconclusive", "clicked_only") for s in st)
-            ok = ok and (any(s == "verified" for s in st) or not any(s in tested for s in st))
+            ok = ok and any(s == "verified" for s in st)
             pg["state"] = "verified" if ok else "tested"
         pg["why"] = _page_why(pg, here, own)
     ps = Counter(pg["state"] for pg in pages)
@@ -600,7 +569,8 @@ def counts(reg: dict, crawl: dict | None = None) -> dict:
                      "verified": by["verified"], "test_generated": by["test_generated"],
                      "failed": by["failed"], "blocked": by["blocked"], "needs_login": by["needs_login"],
                      "inconclusive": by["inconclusive"], "clicked_only": by["clicked_only"], "skipped": by["skipped"],
-                     "unresolved": by["unresolved"], "smoke": by["smoke"], "suspect": by["suspect"],
+                     "unresolved": by["unresolved"], "smoke": by["smoke"], "interaction": by["interaction"],
+                     "suspect": by["suspect"],
                      "rule_violation": by["rule_violation"], "unsupported": by["unsupported"],
                      "by_level": {lvl: {"discovered": sum(1 for f in fs if f["level"] == lvl),
                                         "verified": sum(1 for f in fs if f["level"] == lvl and f["status"] == "verified")}

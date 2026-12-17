@@ -206,7 +206,7 @@ def _quality_gates(state: QAState) -> list[dict]:
     if journeys:  # (a journey that failed because of OUR script is "not proven", not a website failure)
         cat = {f.get("tc_id"): f["category"] for f in failures if f.get("tc_id")}
         bad = [c["title"] for c, s in journeys if s in ("Failed", "Flaky") and cat.get(c.get("tc_id")) == "product_defect"]
-        open_ = [c["title"] for c, s in journeys if s in ("Inconclusive", "Not run", "Skipped")
+        open_ = [c["title"] for c, s in journeys if s in ("Inconclusive", "Not run", "Skipped", "Blocked", "Stopped")
                  or (s in ("Failed", "Flaky") and c["title"] not in bad)]
         gates.append(_gate("journeys", "All critical user journeys pass",
                            "fail" if bad else "risk" if open_ else "pass",
@@ -295,14 +295,17 @@ def consistency_reasons(metrics: dict | None) -> list[str]:
 
 def coverage_summary(state: QAState, run_dir: Path) -> dict:
     """Three DIFFERENT coverages, never mixed into one percentage."""
-    from ..excel import automation_status, case_result
+    from ..excel import adjudicate_case, automation_status
     crawl, app_map = state.get("crawl") or {}, state.get("app_map", [])
     visited = len(app_map)
     found = visited + crawl.get("not_visited_count", 0)
     cov = _read_run_json(run_dir, "coverage.json") or {}
     cases, results = state.get("test_cases", []), state.get("results", [])
     test_dir = run_dir / "generated_tests"
-    statuses = [case_result(c, results)[0] for c in cases]
+    decisions = [adjudicate_case(c, results) for c in cases]
+    statuses = [decision.status for decision in decisions]
+    verified_pages = {slug for case, decision in zip(cases, decisions) if decision.verified
+                      for slug in (case.get("pages") or [case.get("page")])}
     reasons: dict[str, int] = {}
     for s in crawl.get("skipped", []):
         key = s["reason"].split(" (")[0]
@@ -320,7 +323,7 @@ def coverage_summary(state: QAState, run_dir: Path) -> dict:
     return {
         "pages": {"discovered": found, "inspected": len(inspected),
                   "tested": sum(1 for p in inspected if any(s in ran for s in by_page.get(p.get("slug"), []))),
-                  "verified": sum(1 for p in inspected if "Passed" in by_page.get(p.get("slug"), [])),
+                  "verified": sum(1 for p in inspected if p.get("slug") in verified_pages),
                   "logged_in": sum(1 for p in inspected if p.get("auth")),
                   "needs_permission": len(crawl.get("needs_permission", [])),
                   "could_not_open": crawl.get("visited_failed", 0) - len(crawl.get("needs_permission", [])),
@@ -480,16 +483,17 @@ def registry_html(run_dir: Path, state: QAState) -> str:
 
 def fill_case_results(cases: list[dict], results: list[dict], failures: list[dict], test_dir: Path) -> None:
     """Automation status, actual result, execution status and evidence of every test case (after the tests ran)."""
-    from ..excel import automation_status, case_hits, case_result
+    from ..excel import adjudicate_case, automation_status, case_hits
     by_case = {f.get("tc_id"): f for f in failures if f.get("tc_id")}
     for c in cases:
-        status, detail = case_result(c, results)
+        verdict = adjudicate_case(c, results)
+        status, detail = verdict.status, verdict.reason
         hits = case_hits(c, results)
         c["automation_status"], c["automated_by"] = automation_status(c, test_dir)
         c["execution_status"] = status
-        if c.get("manifest_digest"):
-            c["business_verified"] = status == "Passed"
-            c["functionality_status"] = "Verified" if status == "Passed" else status
+        c["adjudication"] = verdict.kind
+        c["business_verified"] = verdict.verified
+        c["functionality_status"] = "Verified" if verdict.verified else verdict.kind.replace("_", " ").capitalize()
         if detail:
             c["actual_result"] = detail
         elif status == "Passed":
@@ -937,10 +941,10 @@ def reporter_agent(state: QAState) -> QAState:
     failures = sorted(failures, key=lambda f: SEV_ORDER.get(f.get("severity"), 9))
     fill_case_results(cases, results, failures, run_dir / "generated_tests")  # results + evidence of every case
     from ..web_state import feature_coverage, property_ledger
-    properties = feature_coverage(results)
+    properties = feature_coverage(results, cases)
     if properties:
         _write_run_text(run_dir, "functional_coverage.json", json.dumps(properties, indent=2))
-        _write_run_text(run_dir, "property_ledger.json", json.dumps(property_ledger(results), indent=2))
+        _write_run_text(run_dir, "property_ledger.json", json.dumps(property_ledger(results, cases), indent=2))
     from ..requirement_tests import audit_assertions, coverage_dimensions
     audit_assertions(cases, results, run_dir)
     for case in cases:
@@ -1079,7 +1083,7 @@ def reporter_agent(state: QAState) -> QAState:
           <a class="url" href="{_e(p['url'])}" target="_blank">{_e(p['url'])}</a>
           <div class="pstats">{'<span class="pill bad">page does not open</span>' if broken else ''}
             {f'<span class="pill">found by: {_e(p["found_by"])}</span>' if p.get("found_by") not in (None, "link", "start") else ''}
-            <span class="pill ok">✓ {ok} passed</span>{f'<span class="pill bad">✗ {len(bad)} failed</span>' if bad else ''}</div>
+            <span class="pill">Execution checks: {ok} completed</span>{f'<span class="pill bad">{len(bad)} execution failures</span>' if bad else ''}</div>
           {f'<ul class="fails">{bad_list}</ul>' if bad_list else ''}
         </div>
       </div>"""

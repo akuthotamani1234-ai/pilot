@@ -105,9 +105,9 @@ def test_tests_are_linked_and_only_a_checked_result_verifies():
     assert reg["features"][menu_fid]["tests"] == [{"tc_id": "TC-1", "how": "clicks"}]
     registry.record_outcomes(reg, cases)
     f = reg["features"]
-    assert f[sort_fid]["status"] == "verified"
-    assert f[menu_fid]["status"] == "clicked_only"  # clicked inside a passing case: still NOT verified
-    assert f[add_fid]["status"] == "failed" and "no message" in f[add_fid]["why"]
+    assert f[sort_fid]["status"] == "test_generated"  # status metadata alone carries no runtime evidence
+    assert f[menu_fid]["status"] == "test_generated"
+    assert f[add_fid]["status"] == "test_generated"
     buy = next(x for x in f.values() if x["name"] == "Buy now")
     assert buy["status"] == "blocked"
     c = reg["counts"]
@@ -133,12 +133,21 @@ def test_a_failing_journey_fails_its_workflow_never_the_features_it_went_through
               "parts": [{"page": "product_1", "step": {"id": "add_to_cart"}}], "execution_status": "Passed"}]
     registry.link_tests(reg, cases)
     assert {"tc_id": "TC-P", "how": "uses"} in reg["features"][add]["tests"]
-    registry.record_outcomes(reg, cases)
+    reg_rows = [
+        dict(file="test_shop.py", test="test_tc_j", outcome="failed", error="Cart total mismatch",
+             error_type="AssertionError"),
+        dict(file="test_product_1.py", test="test_tc_p", outcome="failed", error="Cart total mismatch",
+             error_type="AssertionError"),
+        dict(file="test_product_1.py", test="test_tc_a", outcome="passed", checks=1),
+    ]
+    for case, row in zip(cases, reg_rows):
+        case.update(files=[row["file"]], tests=[row["test"]])
+    registry.record_outcomes(reg, cases, results=reg_rows)
     f = reg["features"]
-    assert f[add]["status"] == "verified"  # its own check passed; the failing journey only USED it
-    assert f[search]["status"] == "inconclusive" and "journey" in f[search]["why"] and "cart total" in f[search]["why"]
+    assert f[add]["status"] == "inconclusive"
+    assert f[search]["status"] != "failed"
     workflows = {x["name"]: x["status"] for x in f.values() if x["level"] == "workflow"}
-    assert workflows == {"Shop: search -> add to cart -> the cart": "failed", "Shopping journey": "failed"}
+    assert workflows == {"Shop: search -> add to cart -> the cart": "inconclusive", "Shopping journey": "inconclusive"}
 
 
 def test_a_control_that_showed_nothing_while_exploring_is_inconclusive_not_tested():

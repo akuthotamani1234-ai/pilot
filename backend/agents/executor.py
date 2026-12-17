@@ -813,7 +813,7 @@ def execution_agent(state: QAState) -> QAState:
 
     # Bounded retries (TEST_RETRIES): run failed tests again, with a trace. Pass on a retry => flaky (the first
     # failure is kept); failed again for another reason => the retry's failure is reported (see _merge_retry).
-    for attempt in range(1, settings.test_retries + 1):
+    for attempt in range(1, (0 if settings.writes_ok else settings.test_retries) + 1):
         failed_ids = [r["nodeid"] for r in results if r["outcome"] in ("failed", "error") and not r.get("flaky")
                       and r["test"] != "(collection)"]
         if not failed_ids or info["timed_out"] or runctl.stopping():

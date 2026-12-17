@@ -104,27 +104,19 @@ PLUS = re.compile(r"^\s*(\+|＋)\s*$|\b(increment|increase|plus|qty up)\b", re.I
 MINUS = re.compile(r"^\s*(-|–|−|－)\s*$|\b(decrement|decrease|minus|qty down)\b", re.I)
 
 
-def _first_word(names: list[str]) -> str:
-    """A real word from the items listed on the page, to search for (e.g. 'Brocolli - 1 Kg' -> 'Brocolli')."""
-    for n in names:
-        for w in re.findall(r"[A-Za-z]{4,}", n):
-            return w
-    return ""
-
-
 MONEY_TEXT = re.compile(r"[₹$€£]|\b(rs|inr|usd|eur)\.?\s?\d", re.I)
 CALL_TO_ACTION = re.compile(r"^\s*(view|see|show|open|read|shop|buy|add|more|details|learn|quick)\b", re.I)
 
 
-def _card_names(il: dict) -> list[str]:
+def _card_names(il: dict, *, unambiguous=False) -> list[str]:
     """The name on each item card: its first line that is no price and no button ('Rs. 500 / Blue Top / Add to cart'
     -> 'Blue Top')."""
     out = []
     for card in il.get("cards") or []:
-        name = next((t.strip() for t in card.split("\n") if len(t.strip()) >= 3 and re.search("[A-Za-z]{3}", t)
-                     and not MONEY_TEXT.search(t) and not CALL_TO_ACTION.search(t) and not ADD_TO_CART.search(t)), "")
-        if name:
-            out.append(name)
+        names = [t.strip() for t in card.split("\n") if len(t.strip()) >= 3 and re.search("[A-Za-z]{3}", t)
+                 and not MONEY_TEXT.search(t) and not CALL_TO_ACTION.search(t) and not ADD_TO_CART.search(t)]
+        if names and (not unambiguous or len({n.casefold() for n in names}) == 1):
+            out.append(names[0])
     return out
 
 
@@ -144,6 +136,21 @@ def _item_names(p: dict) -> list[str]:
     return [n.strip() for n in dict.fromkeys(cards + list(named)) if n and n.strip()]
 
 
+def _search_names(p: dict) -> list[str]:
+    """Prefer the primary card label over discovery text that can include neighboring copy."""
+    items = p.get("itemLinks") or {}
+    names = _card_names(items, unambiguous=True) if items.get("cards") else _item_names(p)
+    return list(dict.fromkeys([*(p.get("productNames") or []), *names]))
+
+
+def search_seed_matches(page, word):
+    if not word:
+        return False
+    query = " ".join(word.casefold().split())
+    return any(re.search(r"(?<!\w)" + re.escape(query) + r"(?!\w)", " ".join(name.casefold().split()))
+               for name in _search_names(page))
+
+
 SEARCH_STOP = {"with", "from", "your", "this", "that", "pack", "free", "sale", "best", "more", "only", "items",
                "item", "home", "shop", "view", "details", "price", "cart", "size", "color", "colour", "edition",
                "product", "products"}
@@ -155,7 +162,7 @@ def site_search_word(pages: list[dict]) -> str:
     (An item listed twice - 'ABSOLUE EYE CREAM' on one page, 'Absolue Eye Cream' on another - is one item: a word of
     only one item may make the shop open that item's page instead of a list of results.)"""
     names, words, seen = [], [], set()
-    for n in (n for p in pages for n in _item_names(p)):
+    for n in (n for p in pages for n in _search_names(p)):
         if n.casefold() not in seen:
             seen.add(n.casefold())
             names.append(n)
@@ -170,20 +177,43 @@ def site_search_word(pages: list[dict]) -> str:
     return min(words, key=lambda w: (not 2 <= hits[w] <= most, abs(hits[w] - 2), words.index(w)))
 
 
-def _section(url: str) -> str:
-    return urlparse(url).path.strip("/").split("/")[0].lower()
-
-
 def section_search_word(p: dict, pages: list[dict], word: str) -> str:
-    """The word THIS page's search box looks for. The site's item word, when the page's own section lists items with
-    it (the catalog); else a word of the titles of the section's own item pages (a blog: its posts - their links all
-    say 'View post'). A product word typed into the blog's search finds nothing, and that is no bug."""
-    mine = [q for q in pages if _section(q["url"]) == _section(p["url"])]
-    if not word or any(word.lower() in n.lower() for q in mine for n in _item_names(q)):
-        return word
-    hrefs = {(l.get("href") or "").rstrip("/") for q in mine for l in (q.get("itemLinks") or {}).get("links") or []}
-    titles = [q["headings"][0] for q in pages if q.get("headings") and q["url"].rstrip("/") in hrefs]
-    return site_search_word([{"itemLinks": {"links": [{"text": t} for t in titles]}}]) or word
+    """Choose data grounded in the listing that owns the actual search control."""
+    return word if search_seed_matches(p, word) else site_search_word([p])
+
+
+def cart_action_control(control):
+    """A disclosure, selector or navigational anchor cannot witness a cart mutation."""
+    if control.get("kind") in ("collapse", "tab", "menu", "details", "modal") or control.get("role") in (
+            "tab", "menuitem", "option"):
+        return False
+    href = (control.get("href") or "").strip()
+    if control.get("tag") != "a":
+        return control.get("tag") == "button" or control.get("role") == "button"
+    if href.startswith("#") and href != "#":
+        return False
+    if href and href != "#" and not href.lower().startswith("javascript:"):
+        return False
+    return bool(control.get("onclick") or control.get("role") == "button" or not href)
+
+
+def scenario_issue(case, pages):
+    """Reject known semantic contradictions before general web script execution."""
+    page = pages.get((case.get("url") or "").rstrip("/"))
+    spec = case.get("spec") or {}
+    positive_search = (case.get("journey") in ("product", "shop") and spec.get("search")
+                       or any((part.get("step") or {}).get("id") == "search_finds_item"
+                              for part in case.get("parts") or []))
+    if positive_search and not search_seed_matches(page or {}, spec.get("word") or case.get("test_data")):
+        return "Positive search data lacks a matching observed record name in the search listing."
+    cart = next((part["step"] for part in case.get("parts") or []
+                 if (part.get("step") or {}).get("id") == "add_to_cart"), None)
+    if cart:
+        selector = cart.get("selector") or case.get("element")
+        control = next((b for b in (page or {}).get("buttons", []) if b.get("selector") == selector), {})
+        if not cart_action_control(control):
+            return "The target has no observed cart action semantics (for example, it only opens a disclosure)."
+    return ""
 
 
 def site_item_pages(pages: list[dict]) -> list[str]:
@@ -201,14 +231,14 @@ def site_item_pages(pages: list[dict]) -> list[str]:
 def features(p: dict) -> dict:
     """Which everyday features this page has, and how to reach them. Empty values = not on this page."""
     p = shown_first(p)
-    def btn(rx):  # by its text, or by the name a screen reader announces ("+" = "Increase quantity")
+    def btn(rx, eligible=lambda b: True):  # by its text, or by the name a screen reader announces
         return next((b for b in p.get("buttons", []) if b.get("selector") and not b.get("disabled")
                      and (rx.search((b.get("text") or "").strip()) or rx.search((b.get("accname") or "").strip()))
-                     and not UNSAFE_BUTTON.search(b.get("text") or "")), None)
+                     and not UNSAFE_BUTTON.search(b.get("text") or "") and eligible(b)), None)
     search = next((i for i in p.get("inputs", []) if i.get("selector") and (
         (i.get("type") or "").lower() == "search"
         or "search" in f"{i.get('placeholder')} {i.get('name')} {i.get('id')} {i.get('label')}".lower())), None)
-    add, plus, minus = btn(ADD_TO_CART), btn(PLUS), btn(MINUS)
+    add, plus, minus = btn(ADD_TO_CART, cart_action_control), btn(PLUS), btn(MINUS)
     qty = next((i for i in p.get("inputs", []) if i.get("selector") and (i.get("type") or "").lower() == "number"), None)
     # the list of items on the page (product cards...): a control repeated many times, e.g. "ADD TO CART" x 30
     many = [b for b in p.get("buttons", []) if (b.get("count") or 1) > 1 and b.get("selector")]
@@ -216,7 +246,7 @@ def features(p: dict) -> dict:
     return {
         "search": search["selector"] if search else "", "search_name": _box_name(search) if search else "",
         # (the site's search word - set by the test design for every page - else a word of this page's items)
-        "word": (p["site_word"] if "site_word" in p else _first_word(_item_names(p))) if search else "",
+        "word": (p["site_word"] if "site_word" in p else site_search_word([p])) if search else "",
         # the addresses of the website's item lists (a search result page may show only 1 or 2 of its cards)
         "site_cards": list(p.get("site_cards") or []),
         "item_pages": list(p.get("site_items") or []),  # (the address patterns of its item pages)
@@ -247,6 +277,7 @@ def feature_cases(p: dict) -> list[dict]:
                     "expected": "No items are listed, or the page says nothing was found; no JavaScript error"})
     if f["add"]:
         out.append({"id": "add_to_cart", "title": f"'{f['add_text']}' adds the item", "type": "positive",
+                    "selector": f["add"],
                     "priority": "high", "test_data": "",
                     "steps": [f"Open {page}", f"Click the first '{f['add_text']}' button"],
                     "expected": "The page reacts: the button or the cart shows the item was added; no errors"})

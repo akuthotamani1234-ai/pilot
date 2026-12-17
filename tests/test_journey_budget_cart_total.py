@@ -10,7 +10,7 @@ def _product(n: int) -> dict:
         "auth": True,
         "title": f"Item {n}",
         "headings": [f"Item {n}"],
-        "buttons": [{"text": "Add to cart", "selector": "#add-to-cart", "count": 1}],
+        "buttons": [{"text": "Add to cart", "selector": "#add-to-cart", "count": 1, "tag": "button"}],
         "links": [{"href": "http://shop.test/cart", "text": "Cart"}],
         "inputs": [{"tag": "select", "name": "size", "id": "size", "label": "Size", "selector": "#size",
                     "options": [{"value": "S", "text": "S"}, {"value": "M", "text": "M"}]}],

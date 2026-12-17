@@ -312,18 +312,24 @@ def explore_scroll(page, model, limit=2):
             break
 
 
-def property_ledger(results):
-    from .approved_web import consistent_pass
+def property_ledger(results, cases=()):
+    from .adjudication import case_verdict
+
+    approved = {case["id"]: case for case in cases if case.get("manifest_digest")}
     groups = {}
     for result in results:
         if "observed_features" not in result and not result.get("coverage_scope"):
             continue
-        cid = result["contract_id"]
+        cid = result.get("contract_id")
+        if not cid:
+            continue
         scope = result.get("coverage_scope") or dict(property_id=cid, members=[cid])
         key = "Property " + scope["property_id"]
         group = groups.setdefault(key, dict(basis=scope.get("basis"), planned=scope["members"], cases={}))
         evidence = result.get("contract_evidence", [])
-        passed = result["outcome"] == "passed" and consistent_pass(result)
+        case = approved.get(result.get("id"))
+        verdict = case_verdict(case, [result]) if case is not None else None
+        passed = verdict is not None and verdict.verified
         status = {"passed": "Fully verified" if passed else "Inconclusive", "failed": "Failed",
                   "blocked": "Blocked", "not_run": "Not tested", "stopped": "Stopped"}.get(result["outcome"], "Inconclusive")
         if cid in group["cases"] or cid not in group["planned"] or scope["members"] != group["planned"]:
@@ -342,12 +348,12 @@ def property_ledger(results):
     return groups
 
 
-def feature_coverage(results):
+def feature_coverage(results, cases=()):
     rows = {}
     for result in results:
         for feature, status in result.get("observed_features", {}).items():
             rows.setdefault(feature, status)
-    rows.update({key: value["status"] for key, value in property_ledger(results).items()})
+    rows.update({key: value["status"] for key, value in property_ledger(results, cases).items()})
     return rows
 
 

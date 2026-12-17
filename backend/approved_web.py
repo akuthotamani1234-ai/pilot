@@ -230,6 +230,8 @@ def consistent_pass(row, case=None):
             or ("document_statuses" in row and not document_witness(row))):
         return False
     evidence = row.get("contract_evidence") or []
+    if not isinstance(evidence, list) or any(not isinstance(item, dict) for item in evidence):
+        return False
     if any(item.get("type") == "assert_identity" for item in evidence) and not approved_get_witness(row):
         return False
     if not evidence or len(evidence) != row.get("checks"):
@@ -277,6 +279,37 @@ def consistent_pass(row, case=None):
         if " ".join(actual.split()) != " ".join(expected.split()):
             return False
     return any(item.get("state") == "postcondition" for item in evidence)
+
+
+def consistent_mismatch(row, case):
+    """A failed approved comparison must bind to an actual, readable postcondition."""
+    evidence = row.get("contract_evidence") or []
+    ids = case.get("required_assertions") or []
+    if not isinstance(evidence, list) or any(not isinstance(item, dict) for item in evidence):
+        return False
+    if (row.get("file") != "qa_contracts.json" or row.get("failure_kind") != "assertion_mismatch" or not evidence or
+            row.get("id") != case.get("id") or row.get("contract_id") != case.get("contract_id") or
+            not document_witness(row) or row.get("browser_cleanup") or row.get("worker_shutdown_unverified") or
+            len(evidence) > len(ids) or case.get("workflow_checks")):
+        return False
+    checks = case.get("expected_checks") or []
+    if len(checks) != len(ids):
+        return False
+    for index, (item, assertion_id) in enumerate(zip(evidence, ids)):
+        actual, expected = item.get("actual"), item.get("expected")
+        if (item.get("assertion_id") != assertion_id or item.get("case_id") != case["id"] or
+                not item.get("timestamp_ns") or not isinstance(actual, str) or not isinstance(expected, str) or
+                actual == "[redacted]" or expected == "[redacted]" or
+                [item.get("type"), item.get("expression", expected)] != checks[index]):
+            return False
+        equal = " ".join(actual.split()) == " ".join(expected.split())
+        if index == len(evidence) - 1:
+            if item.get("type") not in ("assert_text", "assert_value", "assert_checked", "assert_url"):
+                return False
+            return not equal and item.get("comparison") == "mismatch" and item.get("state") == "postcondition"
+        if not equal or item.get("comparison") != "passed":
+            return False
+    return False
 
 
 def reconcile(cases, rows):
