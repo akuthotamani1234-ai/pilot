@@ -27,6 +27,8 @@ test -f .env || (umask 077 && cp .env.example .env)
 python -m backend.server
 ```
 
+For the redesigned local Studio and reproducible public web walkthroughs, see [Studio v2 startup and validation](engineering/STUDIO_V2_VALIDATION.md).
+
 Open `http://127.0.0.1:8000/requirements` for the Jira workspace. Connect the site, select a project, preview the import, review the analyses and approve the cases before execution. The report records the run folders and case outcomes. Web automation is stored under `runs/<run>/generated_tests/`. Separate focused generations can supply scripts for a later replay.
 
 Windows supplies the one-click installer and DPAPI credential protection. Linux CI exercises repository tests. The local macOS Jira acceptance covers Chromium. Install the platform-specific Appium driver and provide a device or simulator for mobile execution. [Mobile and target acceptance](LOCAL_ACCEPTANCE_TESTING.md) · [iOS setup](docs/IOS_SETUP.md)
