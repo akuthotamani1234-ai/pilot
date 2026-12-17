@@ -863,7 +863,7 @@ def autonomous_plan(url, *, exploration_budget=0, exploration_depth=4, page_budg
                 except BrowserTimeout:
                     model.data["unknown"].append("Requested record did not become visible")
             ambiguous = not target and any(hit.get("unit_unknown") for _, _, hit in root_records)
-            seek = planner if ambiguous or not flows or (verified_scope and not target and all(
+            seek = planner if ambiguous or not flows or (not target and all(
                 proof_scope(f) == "control_property" for f in flows)) else None
             if seek and prior is None and model.previous != initial_state:
                 # DOM hydration and scroll can replace or reorder the original links.
@@ -914,6 +914,8 @@ def autonomous_plan(url, *, exploration_budget=0, exploration_depth=4, page_budg
     proposals = flows
     flows, review = schedule_autonomous_cases(flows, review, data, verified_scope)
     account_candidates(data, proposals, flows)
+    if flows and all(proof_scope(flow) == "control_property" for flow in flows):
+        data.update(verification="control_properties_only", incomplete=True)
     data["unknown"] = list(dict.fromkeys(data["unknown"]))
     data["scenarios"] = [scenario_info(f) for f in flows]
     if not flows:
@@ -986,6 +988,9 @@ def account_candidates(data, proposals, selected):
         else:
             row["eligibility"] = "unresolved"
     data["candidate_trace"] = entries
+    if reasoning and not reasoning.get("calls"):
+        reasoning["no_call_reason"] = ("no_eligible_frontier" if not data.get("navigation_walk", {}).get("attempts")
+                                       else "no_ranked_choice_dispatched")
 
 
 def schedule_autonomous_cases(flows, review, data, verified_scope=None):

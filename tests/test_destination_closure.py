@@ -337,3 +337,10 @@ def test_identity_and_price_prefixes_do_not_transfer_captures():
         steps.extend([step("tap", "a"), step("assert_url", "html", "/item")])
         steps.extend([step("assert_same", "h1", "name")]*captures)
         assert [s["action"] for s in web.record_prefix(steps)] == ["assert_text", "tap", "assert_url"]
+
+
+def test_no_rankable_frontier_explains_missing_model_usage():
+    data = dict(reasoning={"calls": 0}, navigation_walk={"attempts": 0})
+    web.account_candidates(data, [], [])
+    assert data["reasoning"]["no_call_reason"] == "no_eligible_frontier"
+    assert not data["candidate_trace"]
