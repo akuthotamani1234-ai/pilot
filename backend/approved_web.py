@@ -308,6 +308,20 @@ def flow_signature(flow):
     return flow.model_dump_json(exclude={"id", "isolated"})
 
 
+def prior_navigation_paths(verified_scope):
+    """Historical paths are scheduling hints only. Never transfer a verdict to another flow."""
+    paths = set()
+    for signature in verified_scope or ():
+        try:
+            steps = json.loads(signature)["steps"]
+        except (ValueError, KeyError, TypeError):
+            continue
+        for step in steps:
+            if step.get("action") == "assert_url" and step.get("value"):
+                paths.add(step["value"])
+    return paths
+
+
 def catalog_gap(proposals, verified_scope):
     """Compare the current, fixed proposal set against validated evidence, never IDs alone."""
     from .qa_contracts import Flow
@@ -324,6 +338,8 @@ def catalog_gap(proposals, verified_scope):
             missing.append(flow.id)
     return dict(unit="contracts", total=len(current), verified=len(current)-len(missing),
                 remaining=len(missing), missing=sorted(missing),
+                historical_receipts=len(verified_scope),
+                distinct_scenarios_seen=len(verified_scope.union(current.values())),
                 outside_current_scope=len(verified_scope.difference(current.values())),
                 evidence_scope="Prior approved receipts; current application version not established")
 

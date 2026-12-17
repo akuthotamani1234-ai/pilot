@@ -1496,6 +1496,8 @@
           }
           const gap = plan.model?.closure;
           if (gap) review.append((gap.unit === "contracts" ? "\nPreviously verified contracts " : "\nPrior verified pairs ") + gap.verified + "/" + gap.total + " · remaining " + gap.remaining);
+          if (gap?.historical_receipts) review.append("\nDistinct prior receipts " + gap.historical_receipts +
+            " · distinct scenarios across supplied runs and current proposals " + gap.distinct_scenarios_seen);
           if (gap?.outside_current_scope) review.append("\nEarlier contracts outside this scope " + gap.outside_current_scope + " (no credit)");
           if (gap?.discovery_gaps) review.append("\nUnresolved discovery entries: " + gap.discovery_gaps + " (not verified)");
           const inventory = plan.model?.feature_coverage;

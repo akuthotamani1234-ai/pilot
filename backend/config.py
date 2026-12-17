@@ -37,6 +37,7 @@ class Settings:
     # how much text Ollama reads per request (its own default, ~4k tokens, silently cuts long page summaries)
     ollama_num_ctx: int = int(os.getenv("OLLAMA_NUM_CTX", "16384"))
     # seconds to wait for one cloud AI answer (free-tier Gemini can be slow); a timed-out call is retried once
+    navigation_budget_s: int = max(1, min(300, int(os.getenv("QPILOT_NAVIGATION_BUDGET_S", "60"))))
     llm_timeout: int = int(os.getenv("LLM_TIMEOUT", "240"))
     llm_max_in_flight: int = max(1, int(os.getenv("LLM_MAX_IN_FLIGHT", "2")))
     # the AI LOOKS at screenshots: what every page shows, and before / after pictures of every failed test (website bug

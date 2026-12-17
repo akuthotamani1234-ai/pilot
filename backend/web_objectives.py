@@ -660,7 +660,7 @@ def plan_dependent_properties(current, initial, replay, data, state, flows, cont
                 row["reason"] = "no independently specified property"
 
 
-def prioritize_link(page, queue, seen, model, planner, goal, deadline, depth, model_target):
+def prioritize_link(page, queue, seen, model, planner, goal, deadline, depth, model_target, prior_paths):
     """Only choose from the current document. Revalidate after inference before dispatch."""
     import time
     from .llm import choose_navigation
@@ -674,11 +674,16 @@ def prioritize_link(page, queue, seen, model, planner, goal, deadline, depth, mo
         kind, item, before, prefix, path = edge
         if before != model.previous or len(path) >= depth:
             continue
-        if kind == "record" and item[2]["url"] not in seen and (not model_target or item[1] == model_target):
+        candidate_url = item[2]["url"] if kind == "record" else item["url"]
+        if urlsplit(candidate_url).path in prior_paths:
+            continue
+        if (kind == "record" and item[2]["url"] not in seen
+                and (model_target == item[1] or not model_target and
+                     (path or not data.get("seek_new_property")))):
             queue.remove(edge)
             queue.appendleft(edge)
             return None
-        if kind != "link" or item["url"] in seen or len(options) >= 16:
+        if kind != "link" or item["url"] in seen or len(options) >= 6:
             continue
         if item.get("label") and item["label"] not in labels:
             labels.append(item["label"])
@@ -812,7 +817,9 @@ def autonomous_plan(url, *, exploration_budget=0, exploration_depth=4, page_budg
             if (exploration_budget or planner or target) and prior is None:
                 details = walk_public_graph(page, model, url, initial_state, root_records, root_links,
                                             page_budget, exploration_depth, max(0, MAX_AUTONOMOUS_PROPOSALS - len(flows)),
-                                            expand_options=verified_scope is not None, planner=planner if not flows else None, target=target, section=section)
+                                            expand_options=verified_scope is not None,
+                                            planner=planner if not flows else None, target=target,
+                                            section=section, verified_scope=verified_scope)
             else:
                 details = walk_records(page, model, url, initial_state, root_records, page_budget, exploration_depth,
                                        max(0, MAX_AUTONOMOUS_PROPOSALS - len(flows)))
@@ -1445,7 +1452,7 @@ def public_navigation_edges(page, entry, records):
     return sorted(edges.values(), key=lambda edge: not edge["nav"])
 
 
-def walk_public_graph(page, model, entry, initial_state, records, links, pages, depth, capacity, *, expand_options=False, planner=None, target=None, section=None):
+def walk_public_graph(page, model, entry, initial_state, records, links, pages, depth, capacity, *, expand_options=False, planner=None, target=None, section=None, verified_scope=None):
     """Explore public navigation and priced record links with one shared traversal budget.
 
     Reaching a document is observation, not proof. Generate a destination property
@@ -1467,13 +1474,15 @@ def walk_public_graph(page, model, entry, initial_state, records, links, pages, 
         return (edge[1][2] if edge[0] == "record" else edge[1])["url"]
 
     import time
-    deadline = time.monotonic() + 60
+    from .config import settings
+    started = time.monotonic()
+    deadline = started + settings.navigation_budget_s
     goal = "Find a listing and compare a record identity and price, or verify a declared form constraint"
     if target:
         goal = "Compare the listing and detail name and price for " + target
     if planner:
         model.data["reasoning"] = dict(status="active", calls=0, max_calls=min(3, pages-1),
-            actions=0, max_actions=pages-1, seconds=60, cost_usd=0, max_cost_usd=0,
+            actions=0, max_actions=pages-1, seconds=settings.navigation_budget_s, cost_usd=0, max_cost_usd=0,
             prompt_eval_count=0, eval_count=0, steps=[])
     queue = deque(candidates_for(records, links, initial_state, [], []))
     if target:
@@ -1486,6 +1495,19 @@ def walk_public_graph(page, model, entry, initial_state, records, links, pages, 
         if len(queue) != 1:
             model.data["unknown"].append("Focused target missing or ambiguous")
             queue.clear()
+    from .approved_web import prior_navigation_paths
+    prior_paths = prior_navigation_paths(verified_scope) if not target else set()
+    if prior_paths and planner:
+        import json
+        # After a verified identity comparison, other rows alone do not widen property coverage.
+        if any(json.loads(signature).get("basis") == "Approved cross-page consistency"
+               for signature in verified_scope):
+            model.data["reasoning"]["seek_new_property"] = True
+            goal = "Find a category with filters or sorting."
+    if prior_paths:
+        queue = deque(sorted(queue, key=lambda edge: urlsplit(address(edge)).path in prior_paths))
+        model.data["prior_navigation"] = dict(historical_paths=len(prior_paths),
+            deferred=sum(urlsplit(address(edge)).path in prior_paths for edge in queue))
     scheduled = {address(edge) for edge in queue}
     seen = {entry, page.url}
     results = []
@@ -1496,7 +1518,7 @@ def walk_public_graph(page, model, entry, initial_state, records, links, pages, 
         if target and results:
             break
         if planner and capacity and not results and attempts < pages - 1 and time.monotonic() < deadline:
-            receipt = prioritize_link(page, queue, seen, model, planner, goal, deadline, depth, target)
+            receipt = prioritize_link(page, queue, seen, model, planner, goal, deadline, depth, target, prior_paths)
             if receipt and receipt[0] == "retry":
                 _, stale, source_url = receipt
                 seen.add(address(stale))
@@ -1620,7 +1642,8 @@ def walk_public_graph(page, model, entry, initial_state, records, links, pages, 
             # Give a barren entry branch one chance to reach a new child before
             # spending every page on siblings. Preserve shorter queued paths.
             if kind == "link" and not path and not eligible and len(path) + 1 < depth:
-                novel = [e for e in children if address(e) not in scheduled and address(e) not in seen]
+                novel = [e for e in children if address(e) not in scheduled and address(e) not in seen
+                         and urlsplit(address(e)).path not in prior_paths]
                 if novel:
                     child = next((e for e in novel if e[0] == "record"), novel[0])
                     children.remove(child)
@@ -1640,7 +1663,7 @@ def walk_public_graph(page, model, entry, initial_state, records, links, pages, 
     model.data["record_walk"] = dict(attempts=attempts, resolved=records_resolved, pages=pages,
         termination="budget" if any(g["reason"] in ("page_or_path_budget", "contract_step_budget") for g in gaps) else "exhausted")
     if planner:
-        model.data["reasoning"]["elapsed_s"] = round(time.monotonic() - (deadline - 60), 3)
+        model.data["reasoning"]["elapsed_s"] = round(time.monotonic() - started, 3)
     if planner and model.data["reasoning"]["status"] == "active":
         model.data["reasoning"]["status"] = "proposed" if results else "unresolved"
     model.data["navigation_walk"] = dict(attempts=attempts, routes_resolved=routes_resolved,

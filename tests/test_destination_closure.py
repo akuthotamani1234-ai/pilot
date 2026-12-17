@@ -205,3 +205,30 @@ def test_destination_initial_conditions_are_not_reported_as_defects():
     assert assertion_phase(steps, 5, destination_aware=True) == "precondition"
     assert assertion_phase(steps, 7, destination_aware=True) == "postcondition"
     assert assertion_phase(steps, len(steps), destination_aware=True) == "postcondition"
+
+
+def test_prior_navigation_is_only_a_scheduling_hint():
+    from backend.approved_web import prior_navigation_paths
+    prior = {"id": "old", "title": "Previously bound path", "approved": True,
+             "steps": [{"action": "assert_url", "value": "/catalog",
+                        "locator": {"strategy": "css", "value": "html"}}]}
+    signatures = {flow_signature(Flow.model_validate(prior))}
+    assert prior_navigation_paths(signatures) == {"/catalog"}
+    changed = dict(prior, id="new", steps=[dict(prior["steps"][0], value="/different")])
+    gap = catalog_gap([changed], signatures)
+    assert gap["historical_receipts"] == gap["outside_current_scope"] == 1
+    assert gap["distinct_scenarios_seen"] == 2
+    assert gap["verified"] == 0 and gap["missing"] == ["new"]
+    empty = catalog_gap([], signatures)
+    assert empty["historical_receipts"] == 1 and empty["verified"] == 0
+
+
+def test_changed_title_keeps_an_existing_route_open_for_review():
+    raw = dict(id="offer", title="First outcome", approved=True,
+               steps=[dict(action="assert_url", value="/catalog",
+                           locator=dict(strategy="css", value="html"))])
+    prior = {flow_signature(Flow.model_validate(raw))}
+    current = [dict(raw, title="Revised outcome")]
+    gap = catalog_gap(current, prior)
+    assert gap["verified"] == 0 and gap["remaining"] == 1
+    assert gap["historical_receipts"] == 1 and gap["distinct_scenarios_seen"] == 2
