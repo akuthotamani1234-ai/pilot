@@ -675,11 +675,11 @@ def prioritize_link(page, queue, seen, model, planner, goal, deadline, depth, mo
         if before != model.previous or len(path) >= depth:
             continue
         candidate_url = item[2]["url"] if kind == "record" else item["url"]
-        if route_value(candidate_url) in prior_paths:
+        if route_value(candidate_url) in prior_paths and not (kind == "link" and data.get("seek_new_property")):
             continue
         if (kind == "record" and item[2]["url"] not in seen
                 and (model_target == item[1] or not model_target and
-                     (path or not data.get("seek_new_property")))):
+                     not data.get("seek_new_property"))):
             queue.remove(edge)
             queue.appendleft(edge)
             return None
@@ -774,6 +774,8 @@ def autonomous_plan(url, *, exploration_budget=0, exploration_depth=4, page_budg
             entry_document = page.url
             root_records = record_edges(page, url, candidates)
             root_links = public_navigation_edges(page, url, root_records) if (exploration_budget or planner or target) and prior is None else []
+            if not target and prior is None and (pager := linked_page_flow(page, root_records)):
+                flows.append(pager)
             if not target and prior is None and (retrieval := search_submission(page, root_records)):
                 flows.append(retrieval)
             if not target and prior is None and (cart := private_cart_flow(page, candidates)):
@@ -806,7 +808,9 @@ def autonomous_plan(url, *, exploration_budget=0, exploration_depth=4, page_budg
                     root_records = record_edges(page, url, page.evaluate(CANDIDATES))
                 except BrowserTimeout:
                     model.data["unknown"].append("Requested record did not become visible")
-            if planner and not flows and prior is None and model.previous != initial_state:
+            seek = planner if not flows or (verified_scope and not target and all(
+                proof_scope(f) == "control_property" for f in flows)) else None
+            if seek and prior is None and model.previous != initial_state:
                 # DOM hydration and scroll can replace or reorder the original links.
                 if page.url != entry_document:
                     raise AccessRestricted("Cannot rebind changed entry document")
@@ -818,7 +822,7 @@ def autonomous_plan(url, *, exploration_budget=0, exploration_depth=4, page_budg
                 details = walk_public_graph(page, model, url, initial_state, root_records, root_links,
                                             page_budget, exploration_depth, max(0, MAX_AUTONOMOUS_PROPOSALS - len(flows)),
                                             expand_options=verified_scope is not None,
-                                            planner=planner if not flows else None, target=target,
+                                            planner=seek, target=target,
                                             section=section, verified_scope=verified_scope)
             else:
                 details = walk_records(page, model, url, initial_state, root_records, page_budget, exploration_depth,
@@ -896,12 +900,25 @@ def schedule_autonomous_cases(flows, review, data, verified_scope=None):
     pending = [flow for flow in flows if flow["id"] in remaining]
     # Prioritize relationships with observable application outcomes over
     # option selection/readback, while retaining the latter for explicit review.
-    pending.sort(key=lambda flow: proof_scope(flow) == "control_property")
+    # Give each independently testable outcome a slot before repeated entities.
+    from collections import Counter
+    import json
+    history = Counter(json.loads(sig).get("basis") for sig in verified_scope or ())
+    counts = Counter()
+    def priority(flow):
+        basis = flow.get("basis")
+        repeat = counts[basis]
+        counts[basis] += 1
+        return (proof_scope(flow) == "control_property", repeat, bool(history[basis]))
+    pending.sort(key=priority)
     selected = pending[:MAX_APPROVED_BATCH]
     key = batch_key(selected)
     if len(selected) == len(flows) and data.get("batch", {}).get("selection_digest") == key:
         by_id = {item["id"]: item for item in review}
         return selected, [by_id[f["id"]] for f in selected]
+    data["outcome_inventory"] = {
+        basis or "unspecified": dict(pending=counts[basis], prior_receipts=history[basis])
+        for basis in dict.fromkeys([*counts, *sorted(history, key=str)])}
     data["batch"] = dict(selection_digest=key, proposed=len(flows), previously_verified=coverage["verified"],
                          scheduled=len(selected), deferred=len(pending)-len(selected),
                          deferred_ids=[f["id"] for f in pending[MAX_APPROVED_BATCH:]])
@@ -1001,7 +1018,22 @@ def scenario_info(flow):
     if flow.get("basis") == "Reviewed GET retrieval":
         decision_rows.append(dict(source="declared form action and parameter", expected=steps[-2]["value"]))
         decision_rows.append(dict(source="known-item retrieval requires review", expected=steps[-1]["value"]))
+    # Bind dependencies and oracles to actual typed steps rather than UI labels.
+    captures = {}
+    outcomes = []
+    for i, step in enumerate(steps, 1):
+        action, value = step["action"], step.get("value") or ""
+        if action.startswith("capture_"):
+            captures[value] = i
+        if action in ("cart_update", "cart_add", "uncheck"):
+            inputs.append(dict(control=step["locator"]["value"], value=value or action))
+        if action.startswith("assert_") and i > first and action not in ("assert_visible", "assert_url"):
+            dependencies = ([captures[k] for k in re.findall(r"[A-Za-z_]\w*", value) if k in captures]
+                            if action in ("assert_same", "assert_number") else [])
+            outcomes.append(dict(assertion_id=f"{flow['id']}:{i}", operation=action,
+                                 expected=value, capture_steps=dependencies))
     return dict(id=flow["id"], property=flow["title"], source="inferred", basis=flow["basis"],
+                outcome_checks=outcomes,
                 proof_scope=proof_scope(flow),
                 decision_rows=decision_rows,
                 preconditions=["Authorized public test page", "Unique visible enabled target"] +
@@ -1368,6 +1400,41 @@ def private_cart_flow(page, candidates):
     return dict(id="local_cart", title=objective, basis="Approved disposable basket", approved=True, steps=steps)
 
 
+def linked_page_flow(page, records):
+    """Require declared adjacent pages and a new entity, not merely a URL change."""
+    from .qa_contracts import public_route_path
+    parts = urlsplit(page.url)
+    if parts.query or parts.fragment or not public_route_path(parts.path) or len(records) < 2:
+        return None
+    root = ':is(ul,ol,nav,[role=navigation]):has(> li[aria-current=page])'
+    active = root + ' > li[aria-current=page]'
+    destination = parts.path + "?page=2"
+    link = root + f' > li > a[href="{destination}"]:text-is("2")'
+    if page.locator(active).count() != 1 or page.locator(active).inner_text().strip() != "1":
+        return None
+    if page.locator(link).count() != 1 or not page.locator(link).is_visible():
+        return None
+    # Only compare a complete, homogeneous collection of declared item names.
+    items = 'a[itemprop="name"][href]'
+    refs = page.locator(items).evaluate_all("nodes=>nodes.map(a=>a.getAttribute('href'))")
+    if (len(refs) != len(records) or len(set(refs)) != len(refs)
+            or not all(public_route_path(ref) and re.fullmatch(r"/[a-zA-Z0-9_./-]+", ref) for ref in refs)
+            or set(refs) != {urlsplit(hit["url"]).path for _, _, hit in records}):
+        return None
+    novel = items + ":not(" + ",".join(f'[href="{ref}"]' for ref in sorted(refs)) + "):visible"
+    if len(novel) > 480:
+        return None
+    def step(action, selector, value=None):
+        return dict(action=action, locator=dict(strategy="css", value=selector), value=value)
+    return dict(id="page_" + hashlib.sha256(destination.encode()).hexdigest()[:14],
+                title="Verify the next numbered page introduces a new catalog item",
+                basis="Reviewed page transition", approved=True, steps=[
+                    step("assert_text", active, "1"), step("assert_count", items, str(len(refs))),
+                    step("assert_count", novel, "0"), step("tap", link),
+                    step("assert_url", "html", destination), step("assert_text", active, "2"),
+                    step("assert_count", ":nth-match(" + novel + ", 1)", "1")])
+
+
 def record_edges(page, url, candidates):
     edges = {}
     for action, name in candidates["records"]:
@@ -1534,15 +1601,22 @@ def walk_public_graph(page, model, entry, initial_state, records, links, pages, 
             queue.clear()
     from .approved_web import prior_navigation_paths
     prior_paths = prior_navigation_paths(verified_scope) if not target else set()
-    if prior_paths and planner:
-        import json
+    import json
+    seek_outcome = False
+    if prior_paths:
         # After a verified identity comparison, other rows alone do not widen property coverage.
         if any(json.loads(signature).get("basis") == "Approved cross-page consistency"
                for signature in verified_scope):
-            model.data["reasoning"]["seek_new_property"] = True
-            goal = "Find a category with filters or sorting."
+            seek_outcome = True
+            if planner:
+                model.data["reasoning"]["seek_new_property"] = True
+            goal = ("Choose a section likely to support a distinct workflow: filter membership, "
+                    "search retrieval, paging to new items or calculated totals. Avoid more detail comparisons.")
+    def frontier_priority(edge):
+        # A visited category can still unlock untested workflows beneath it.
+        return (seek_outcome and edge[0] == "record", route_value(address(edge)) in prior_paths)
     if prior_paths:
-        queue = deque(sorted(queue, key=lambda edge: route_value(address(edge)) in prior_paths))
+        queue = deque(sorted(queue, key=frontier_priority))
         model.data["prior_navigation"] = dict(historical_paths=len(prior_paths),
             deferred=sum(route_value(address(edge)) in prior_paths for edge in queue))
     scheduled = {address(edge) for edge in queue}
@@ -1554,7 +1628,8 @@ def walk_public_graph(page, model, entry, initial_state, records, links, pages, 
         receipt = None
         if target and results:
             break
-        if planner and capacity and not results and attempts < pages - 1 and time.monotonic() < deadline:
+        if planner and capacity and (not results or (model.data["reasoning"].get("seek_new_property")
+                and not route_cases)) and attempts < pages - 1 and time.monotonic() < deadline:
             receipt = prioritize_link(page, queue, seen, model, planner, goal, deadline, depth, target, prior_paths)
             if receipt and receipt[0] == "retry":
                 _, stale, source_url = receipt
@@ -1656,6 +1731,9 @@ def walk_public_graph(page, model, entry, initial_state, records, links, pages, 
             related = (relationship_flows(current, local_model, expand_options=True)
                        if expand_options else relationship_flows(current, local_model))
             local = [] if target else property_flows(current["fields"]) + related
+            more_records = record_edges(page, entry, current)
+            if not target and (pager := linked_page_flow(page, more_records)):
+                local.append(pager)
             for note in local_model.get("unknown", []):
                 model.data["unknown"].append(note)
             eligible = 0
@@ -1680,7 +1758,6 @@ def walk_public_graph(page, model, entry, initial_state, records, links, pages, 
                 eligible += 1
             if kind == "link" and not eligible:
                 gaps.append(dict(path=urlsplit(destination).path, reason="no_eligible_independent_property", status="Not tested"))
-            more_records = record_edges(page, entry, current)
             more_links = public_navigation_edges(page, entry, more_records)
             if target:
                 more_links = []
@@ -1705,7 +1782,7 @@ def walk_public_graph(page, model, entry, initial_state, records, links, pages, 
             if prior_paths and children:
                 # Stable partition at every expansion. Keep old paths as
                 # fallback dependencies, never treat them as proof.
-                queue = deque(sorted(queue, key=lambda e: route_value(address(e)) in prior_paths))
+                queue = deque(sorted(queue, key=frontier_priority))
         except AccessRestricted:
             model.data.update(incomplete=True, discovery_error=dict(status="blocked", reason="destination_restricted"))
             gaps.append(dict(path=urlsplit(destination).path, reason="access_restricted", status="Blocked"))

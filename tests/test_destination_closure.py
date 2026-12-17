@@ -266,3 +266,34 @@ def test_declared_document_needs_real_get_witness():
     for witness in ({}, {"method": "GET", "status": 302}, {"method": "POST", "status": 200}):
         assert classify(dict(outcome="passed", document_statuses=[200], retrieval_response=witness),
                         flow) == "inconclusive"
+
+
+def test_prioritize_distinct_workflow_before_repeated_entities():
+    def case(key, basis):
+        return dict(id=key, title="Approved property " + key, basis=basis, approved=True,
+                    steps=[step("assert_text", "h1", key)])
+    records = [case(f"row{i}", "Approved cross-page consistency") for i in range(102)]
+    page = case("next_page", "Reviewed page transition")
+    rows = records + [page]
+    scope = {flow_signature(Flow.model_validate(records[0]))}
+    data = {}
+    selected, review = web.schedule_autonomous_cases(rows, rows, data, scope)
+    assert selected[:2] == [page, records[1]]
+    web.schedule_autonomous_cases(selected, review, data, scope)
+    assert data["outcome_inventory"][records[0]["basis"]] == dict(pending=101, prior_receipts=1)
+
+
+@pytest.mark.parametrize("route", ["/store?page=3", "/store?page=2&write=1", "/other?page=2"])
+def test_numbered_pager_cannot_expand_route_scope(route):
+    adapter = object.__new__(qa_web.BrowserContractAdapter)
+    adapter.page = SimpleNamespace(url=URL)
+    with pytest.raises(ValueError, match="Numbered destination"):
+        adapter.validate_isolated_navigation(None, route, numbered=True)
+
+
+def test_calculation_lineage_excludes_navigation_evidence():
+    scenario = web.scenario_info(dict(id="total", title="Check total", basis="Reviewed line arithmetic",
+        steps=[step("capture_number", ".unit", "unit"), step("assert_visible", ".line", "true"),
+               step("assert_number", ".total", "unit * 2")]))
+    assert scenario["outcome_checks"] == [dict(assertion_id="total:3", operation="assert_number",
+                                              expected="unit * 2", capture_steps=[1])]

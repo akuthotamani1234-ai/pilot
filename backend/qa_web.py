@@ -229,11 +229,20 @@ class BrowserContractAdapter:
             raise ValueError("Observed disclosure binding no longer matches the approved path")
         self.local_disclosure_url = self.page.url
 
-    def validate_isolated_navigation(self, element, expected_path):
+    def validate_isolated_navigation(self, element, expected_path, *, numbered=False):
         """Recheck the live link before a concurrent worker may follow it."""
         from .qa_contracts import public_destination
         from .web_objectives import safe_detail
-        if not public_destination(expected_path):
+        if numbered:
+            from .qa_contracts import public_route_path
+            here = urlsplit(self.page.url)
+            if (here.query or here.fragment or not public_route_path(here.path)
+                    or expected_path != here.path + "?page=2"
+                    or not element.evaluate("""a=>a.matches('li > a[href]') && a.innerText.trim()==='2'
+                       && a.parentElement.parentElement.matches('ul,ol,nav,[role=navigation]')
+                       && a.parentElement.parentElement.querySelector(':scope > li[aria-current=page]')?.innerText.trim()==='1'""")):
+                raise ValueError("Numbered destination no longer matches the approved collection")
+        elif not public_destination(expected_path):
             raise ValueError("Concurrent navigation needs an exact approved destination")
         address = element.evaluate("""e=>{
           const a=e.closest('a[href]');

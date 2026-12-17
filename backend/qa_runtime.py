@@ -304,6 +304,9 @@ class ContractRuntime:
                                 self.adapter.approved_destination = None
                                 if flow.basis == "Reviewed GET retrieval":
                                     self.adapter.validate_retrieval(flow, element, filled=True)
+                                elif (flow.basis == "Reviewed page transition" and index < len(flow.steps)
+                                      and flow.steps[index].action == "assert_url" and "?" in flow.steps[index].value):
+                                    self.adapter.validate_isolated_navigation(element, flow.steps[index].value, numbered=True)
                                 elif flow.isolated or destination:
                                     self.adapter.validate_isolated_navigation(element, destination)
                             self.adapter.tap(element)
