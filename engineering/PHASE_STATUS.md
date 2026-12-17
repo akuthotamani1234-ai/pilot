@@ -77,3 +77,7 @@ FAILED. The independent public holdout produced no contracts and verified 0/11 r
 ### Gate B after 8c04fcf
 
 FAILED. Diagnostic identity and pagination checks passed. Independent public forms holdout verified zero critical outcomes. See ISSUE_GATE_LEDGER.md. No phase promotion.
+
+### Gate B · 6a7df9f
+
+FAILED. Four live Hockey workflows passed. Three fresh table workflows passed narrower assertions, with zero complete independent critical outcomes. No subsequent phase started. See ISSUE_GATE_LEDGER.md.

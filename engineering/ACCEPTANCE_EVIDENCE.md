@@ -177,3 +177,7 @@ See ISSUE_GATE_LEDGER.md and runs/outcomes/{preflight.sha256,holdout/plan.json,h
 ### Gate B e372261
 
 See ISSUE_GATE_LEDGER.md and runs/trace/{original-40.json,final/summary.json,preflight.sha256,post.sha256,blind/summary.json}. Nine diagnostic assertions passed. Two holdout control checks received no business credit.
+
+### Gate B · 6a7df9f
+
+See ISSUE_GATE_LEDGER.md and runs/table/{measured/exec/results.json,preflight.sha256,post.sha256,blind/exec/results.json,reg.log}. All measured execution checks passed. Independent completeness target missed.
