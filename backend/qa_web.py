@@ -507,6 +507,16 @@ class BrowserContractAdapter:
                 raise ConnectionError("Comparable collection unavailable before ordering")
             self.page.wait_for_timeout(150)
 
+    def snapshot_collection(self, locator):
+        from .qa_values import fingerprint
+        from .web_objectives import TABLE_SAMPLE
+        self.guard()
+        table_id = locator.value.split(":")[0].partition("#")[2] or None
+        sample = self.surface.evaluate(TABLE_SAMPLE, table_id)
+        if not sample or len(sample["rows"]) > 100:
+            raise ValueError("Collection missing or outside snapshot budget")
+        return tuple(fingerprint([sample["columns"], row]) for row in sample["rows"])
+
     def observe_property(self, step):
         from .qa_contracts import displayed_number
         if step.action == "assert_rows":

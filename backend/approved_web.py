@@ -130,6 +130,11 @@ def classify(record, flow):
             from .qa_web import row_verdict
             if row_verdict(step.value, item.get("rows_observation")) != actual:
                 return "inconclusive"
+        if step.action == "assert_relation":
+            from .qa_values import collection_relation
+            result = collection_relation(step.relation, item.get("collections"))
+            if result is None or str(result).lower() != actual or item.get("relation") != step.relation:
+                return "inconclusive"
         if item.get("comparison") == "mismatch":
             return {"precondition": "blocked", "postcondition": "failed"}.get(item.get("state"), "inconclusive")
         if item.get("comparison") != "passed" or " ".join(actual.split()) != " ".join(item["expected"].split()):
@@ -182,6 +187,8 @@ def finish(record, runtime, flow, secrets):
             allowed = {s.value for s in flow.steps if s.action.startswith("assert_") and s.locator == step.locator}
             if runtime.contract.strict_web or step.action in ("assert_number", "assert_count"):
                 allowed.add(item["actual"])
+            if step.action == "assert_relation":
+                allowed.update(("true", "false"))
             if step.action == "assert_order":
                 allowed.update(("ascending", "descending", "unordered"))
             if step.action == "assert_range_rejected":
@@ -224,6 +231,10 @@ def consistent_pass(row, case=None):
                 or item.get("case_id") != row.get("id") or item.get("comparison") != "passed"
                 or not item.get("type", "").startswith("assert_")):
             return False
+        if item.get("type") == "assert_relation":
+            from .qa_values import collection_relation
+            if collection_relation(item.get("relation"), item.get("collections")) is not True:
+                return False
         if item.get("type") == "assert_rows":
             from .qa_web import row_verdict
             if row_verdict(expected, item.get("rows_observation")) != actual:

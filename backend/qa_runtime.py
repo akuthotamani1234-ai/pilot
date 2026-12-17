@@ -103,9 +103,12 @@ class ContractRuntime:
         table = self.contract.advanced_web and (flow.basis or "").startswith("Reviewed table ")
         if table:
             self.adapter.bind_table(flow)
-        texts = {}
+        from .qa_values import Captured, collection_relation
+        texts = self.case_texts
         for index, step in enumerate(flow.steps, 1):
             with self.timeline.action(step.model_dump(), index, flow.id):
+                if step.reference:
+                    step = step.model_copy(update={"value": self.case_values[step.reference].value})
                 self._budget()
                 if isinstance(self.adapter, AndroidContractAdapter):
                     self.adapter.permissions.before_step(step.action)
@@ -199,7 +202,13 @@ class ContractRuntime:
                                 raise ValueError("Empty reference text")
                         else:
                             self.adapter.numbers[step.value] = displayed_number(self.adapter.text(source))
+                        captured = texts[step.value] if step.action != "capture_number" else self.adapter.numbers[step.value]
+                        self.case_values[step.value] = Captured(captured, f"{flow.id}:{index}", step.locator.value)
                         self.steps.append({"text": f"{flow.id}: step {index} {step.action}", "ok": True})
+                        continue
+                    if step.action == "snapshot_collection":
+                        value = self.adapter.snapshot_collection(step.locator)
+                        self.case_values[step.value] = Captured(value, f"{flow.id}:{index}", step.locator.value)
                         continue
                     if self.contract.approved_web_ids and step.action.startswith("assert_"):
                         self.assertion = {
@@ -216,12 +225,21 @@ class ContractRuntime:
                             self.assertion.update(expected="rejected", expression=step.value)
                         if step.action == "assert_same":
                             self.assertion.update(expected=texts[step.value], expression=step.value)
+                        if step.action == "assert_relation":
+                            values = [self.case_values[key] for key in step.operands]
+                            self.assertion.update(expected="true", expression=None, relation=step.relation,
+                                                  provenance=[dict(source=v.source, locator=v.locator) for v in values],
+                                                  collections=[v.value for v in values])
                         self.evidence.append(self.assertion)
                     if (self.contract.generated_web or self.contract.advanced_web) and step.action.startswith("assert_") and step.action != "assert_text":
                         deadline = min(self.deadline, time.monotonic() + 8)
                         while True:
                             self._budget()
-                            actual = self.adapter.observe_property(step)
+                            if step.action == "assert_relation":
+                                result = collection_relation(step.relation, self.assertion["collections"])
+                                actual = None if result is None else str(result).lower()
+                            else:
+                                actual = self.adapter.observe_property(step)
                             self.assertion.update(actual=actual, timestamp_ns=time.time_ns())
                             if step.action == "assert_range_rejected":
                                 self.assertion["range_observation"] = self.adapter.range_observation
@@ -436,6 +454,10 @@ class ContractRuntime:
     def execute(self, contract_id):
         if not self.contract.test_environment:
             raise ValueError("The configured test environment is not approved")
+        self.case_values = {}
+        self.case_texts = {}
+        if hasattr(self.adapter, "numbers"):
+            self.adapter.numbers.clear()
         self.timeout_s = contract_case_budget(self.contract, contract_id)
         self.deadline = time.monotonic() + self.timeout_s
         try:

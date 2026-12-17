@@ -171,13 +171,16 @@ class Step(Model):
         # Android Chrome: open a page of the approved website, and check (then close) a browser message (alert)
         "open",
         "assert_alert",
-        "capture_title", "assert_title", "capture_text", "assert_same", "capture_number", "cart_add", "cart_update", "assert_membership", "assert_order", "assert_items", "check", "uncheck", "assert_value", "assert_valid", "assert_range_rejected", "assert_url", "assert_number", "assert_count", "assert_rows",
+        "capture_title", "assert_title", "capture_text", "assert_same", "capture_number", "cart_add", "cart_update", "assert_membership", "assert_order", "assert_items", "check", "uncheck", "assert_value", "assert_valid", "assert_range_rejected", "assert_url", "assert_number", "assert_count", "assert_rows", "snapshot_collection", "assert_relation",
     ]
     locator: Locator | None = None
     target: Locator | None = None
     value: str | None = Field(default=None, max_length=1000)
     secret_ref: str | None = Field(default=None, pattern=SECRET_REF)
     purpose: Literal["navigation", "test_form"] = "navigation"
+    reference: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9_]{0,30}$")
+    relation: Literal["partition", "permutation", "restored", "subset", "contains", "disjoint"] | None = None
+    operands: list[str] = Field(default_factory=list, max_length=10)
     reveal_panel: str | None = Field(default=None, pattern=r"^#[a-zA-Z][\w-]{0,60}$")
     sensitive: bool = False
     permission: str | None = None
@@ -185,6 +188,17 @@ class Step(Model):
 
     @model_validator(mode="after")
     def valid_step(self, info: ValidationInfo):
+        if self.reference and (self.action not in ("fill", "select") or self.value is not None or
+                               self.secret_ref or self.sensitive):
+            raise ValueError("Typed references are restricted to public form values")
+        if self.action == "assert_relation":
+            if (not self.relation or self.value is not None or self.reference or not self.locator or
+                    len(self.operands) < (3 if self.relation == "partition" else 2) or
+                    (self.relation != "partition" and len(self.operands) != 2) or
+                    len(set(self.operands)) != len(self.operands)):
+                raise ValueError("A collection relation requires distinct typed operands")
+        elif self.relation or self.operands:
+            raise ValueError("Relation operands belong to assert_relation")
         if self.reveal_panel is not None and (self.action != "tap" or self.purpose != "navigation"
                                               or not self.locator or self.locator.strategy != "css"):
             raise ValueError("A disclosure binding belongs to a reviewed browser tap only")
@@ -236,12 +250,12 @@ class Step(Model):
         if self.action not in ("context", "assert_screen", "relaunch", "permission_state", "handle_permission", "assert_permission",
                                "open", "assert_alert", "assert_toast", *DEVICE_ACTIONS) and self.locator is None:
             raise ValueError("This step needs a locator")
-        if self.action in ("context", "assert_screen", "assert_text", "select", "assert_toast") and self.value is None:
+        if self.action in ("context", "assert_screen", "assert_text", "select", "assert_toast") and self.value is None and not self.reference:
             raise ValueError("This step needs an expected value")
         if self.action == "context" and self.value not in ("native", "webview"):
             raise ValueError("Context must be native or webview")
         if self.action == "fill":
-            if (self.value is None) == (self.secret_ref is None):
+            if sum(x is not None for x in (self.value, self.secret_ref, self.reference)) != 1:
                 raise ValueError("Fill needs exactly one value or secret_ref")
             password = self.sensitive or bool(re.search(r"password|passwd|token|secret", self.locator.value, re.I))
             if password and not self.secret_ref:
@@ -540,6 +554,8 @@ class Contract(Model):
                         if rule not in expected[0] or actions not in expected[1]:
                             raise ValueError("Action or assertion differs from the reviewed table relationship")
                         allowed.add("assert_rows")
+                    if self.advanced_web:
+                        allowed.update({"snapshot_collection", "assert_relation"})
                     if flow.basis == "Declared document destination":
                         if (not self.advanced_web or len(steps) != 3
                                 or steps[0].action != "assert_visible" or steps[0].value != "true"
@@ -610,7 +626,7 @@ class Contract(Model):
                                        self.advanced_web and s.action == "tap" and s.purpose == "test_form"))
                                    or s.secret_ref
                                    or s.sensitive or not s.locator or s.locator.strategy != "css"
-                                   or (s.action.startswith("assert_") and s.value is None) for s in steps)):
+                                   or (s.action.startswith("assert_") and s.value is None and s.action != "assert_relation") for s in steps)):
                         raise ValueError("Review the permitted steps and specify a final assertion")
                     continue
                 if (not flow.approved or flow.authentication or flow.setup_flow or flow.backend_checks
@@ -662,6 +678,31 @@ class Contract(Model):
                 if len(visited) > 5 or budget > 600:
                     raise ValueError('Setup chains are limited to five flows and 600 seconds')
                 cursor = by_id.get(cursor.setup_flow)
+            bindings = {}
+            chain = []
+            cursor = flow
+            while cursor:
+                chain.insert(0, cursor)
+                cursor = by_id.get(cursor.setup_flow)
+            for part in chain:
+                for step in part.steps:
+                    if (step.reference or step.relation or step.action == "snapshot_collection") and (
+                            not self.advanced_web or not self.approved_web_ids):
+                        raise ValueError("Typed workflow steps require approved advanced web execution")
+                    if step.reference and bindings.get(step.reference) != "text":
+                        raise ValueError("Unknown or incompatible text reference")
+                    if any(bindings.get(ref) != "collection" for ref in step.operands):
+                        raise ValueError("Unknown or incompatible collection reference")
+                    types = {"capture_text": "text", "capture_title": "text",
+                             "capture_number": "number", "snapshot_collection": "collection"}
+                    if step.action == "snapshot_collection" and (
+                            not re.fullmatch(r"[a-z][a-z0-9_]{0,30}", step.value or "") or
+                            not re.fullmatch(r"table(?:#[A-Za-z][\w-]{0,60})?:visible", step.locator.value)):
+                        raise ValueError("Invalid collection capture")
+                    if step.action in types:
+                        if step.value in bindings and self.advanced_web:
+                            raise ValueError("Duplicate case variable")
+                        bindings[step.value] = types[step.action]
             permissions = {s.permission for s in flow.steps if s.permission} | {p for s in flow.steps for p in s.permissions or []}
             if permissions and flow.approved and self.test_environment and (self.android_permissions is None or not self.android_permissions.approved
                                 or not permissions <= set(self.android_permissions.allowed)):
