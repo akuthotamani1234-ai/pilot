@@ -908,8 +908,10 @@ def valid_table_sample(sample):
                 or not isinstance(control.get("label"), str)
                 or not isinstance(control.get("initial"), str)):
             return False
-        identifier = control.get("id", "")
         selector = control.get("selector")
+        identifier = control.get("id", "")
+        if not identifier and isinstance(selector, str) and re.fullmatch(r"#[A-Za-z][\w-]{0,60}", selector):
+            identifier = selector[1:]
         if (not isinstance(identifier, str) or (identifier and not re.fullmatch(r"[A-Za-z][\w-]{0,60}", identifier))
                 or (not identifier and not selector)
                 or (selector is not None and selector not in (

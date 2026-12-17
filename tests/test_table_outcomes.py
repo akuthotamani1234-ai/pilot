@@ -120,3 +120,9 @@ def test_missing_and_malformed_tables_leave_only_independent_proposals():
         assert compose_table(missing, local_bindings(missing, atomic), model) == []
     assert table_cases(observed[0], URL)
     assert "workflow_candidates" not in model
+
+
+def test_linked_local_search_can_use_its_observed_id_selector():
+    sample = dict(SAMPLE, tableId="records", controls=[
+        dict(kind="local_search", selector="#search-records", label="Search", initial="")])
+    assert any(flow["basis"] == "Reviewed table search" for flow in table_cases(sample, URL))
