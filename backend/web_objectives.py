@@ -817,7 +817,7 @@ TABLE_SAMPLE = r"""tableId => {
  });
  const localPage=[...document.querySelectorAll('button[aria-controls],a[aria-controls]')].filter(e=>
    linked(e)&&visible(e)&&!e.form&&!e.onclick&&!e.closest('form,[contenteditable]')&&
-   !e.disabled&&e.getAttribute('aria-disabled')!=='true'&&text(e)==='2'&&
+   !e.disabled&&e.getAttribute('aria-disabled')!=='true'&&/^[234]$/.test(text(e))&&
    (!e.hasAttribute('href')||e.getAttribute('href')==='#'));
  for(const e of document.querySelectorAll('input,select')){
    if((!e.id||tables.length>1) && !linked(e))continue;
@@ -848,7 +848,8 @@ TABLE_SAMPLE = r"""tableId => {
    !a.closest('form,[contenteditable],[role=dialog]')&&!a.hasAttribute('download')&&a.origin===location.origin&&
    a.pathname===location.pathname&&!a.hash&&/^\?(page|page_num|p)=2$/.test(a.search)&&text(a)==='2');
  return {columns,rows,controls,orders,tableId,
-   localPage:localPage.length===1&&/^[a-z][\w-]{0,60}$/i.test(t.id)?t.id:null,next:tables.length===1&&pages.length===1?pages[0].getAttribute('href'):null};
+   localPage:localPage.filter(e=>text(e)==='2').length===1&&/^[a-z][\w-]{0,60}$/i.test(t.id)?t.id:null,
+   pageLabels:localPage.map(text),next:tables.length===1&&pages.length===1?pages[0].getAttribute('href'):null};
 }"""
 
 def observed_tables(page):
@@ -1136,8 +1137,13 @@ def autonomous_plan(url, *, exploration_budget=0, exploration_depth=4, page_budg
                 flows.extend(relationship_flows(candidates, model.data, expand_options=True)
                              if verified_scope is not None else relationship_flows(candidates, model.data))
             if prior is None and not target:
+                model.data["composition_entry"] = model.previous
                 for sample in observed_tables(page):
-                    flows.extend(table_cases(sample, page.url, planner=planner, data=model.data))
+                    atomic = table_cases(sample, page.url, planner=planner, data=model.data)
+                    flows.extend(atomic)
+                    from .web_operations import local_bindings
+                    from .web_workflows import compose_table
+                    flows.extend(compose_table(sample, local_bindings(sample, atomic), atomic, model.data))
             initial_state = model.previous
             entry_document = page.url
             root_records = record_edges(page, url, candidates)
@@ -1216,7 +1222,7 @@ def autonomous_plan(url, *, exploration_budget=0, exploration_depth=4, page_budg
     data = model.data
     if cleanup:
         data["browser_cleanup"] = cleanup
-    review = [dict(id=f["id"], steps=[f["title"], "Expected from " + f["basis"]] + [
+    review = [dict(id=f["id"], steps=[f["title"], "Expected from " + (f.get("basis") or "captured collection relations")] + [
         describe_step(s)
         for s in f["steps"]]) for f in flows]
     for detail in details:
@@ -1448,6 +1454,10 @@ def describe_step(step):
     if "tbody" in selector:
         label = "nonmatching rows" if ":not(:has-text" in selector else "result rows"
     value = step.get("value")
+    if step.get("reference"):
+        value = "captured " + step["reference"]
+    if step.get("relation"):
+        value = step["relation"] + " (" + ", ".join(step["operands"]) + ")"
     return " ".join([step["action"].replace("_", " "), label, '""' if value == "" else value or ""]).strip()
 
 
@@ -1459,7 +1469,7 @@ def scenario_info(flow):
     for step in steps:
         if step["action"] in ("fill", "select", "check", "tap"):
             inputs.append(dict(control=step["locator"]["value"], value=step["value"]
-                               if step.get("value") is not None else step["action"]))
+                               if step.get("value") is not None else step.get("reference") or step["action"]))
         if step["action"] == "assert_valid" and inputs:
             decision_rows.append(dict(inputs[-1], valid=step["value"] == "true",
                                       partition="valid" if step["value"] == "true" else "invalid"))
@@ -1471,16 +1481,19 @@ def scenario_info(flow):
     outcomes = []
     for i, step in enumerate(steps, 1):
         action, value = step["action"], step.get("value") or ""
-        if action.startswith("capture_"):
+        if action.startswith("capture_") or action == "snapshot_collection":
             captures[value] = i
         if action in ("cart_update", "cart_add", "uncheck"):
             inputs.append(dict(control=step["locator"]["value"], value=value or action))
         if action.startswith("assert_") and i > first and action not in ("assert_visible", "assert_url"):
             dependencies = ([captures[k] for k in re.findall(r"[A-Za-z_]\w*", value) if k in captures]
                             if action in ("assert_same", "assert_number") else [])
+            if action == "assert_relation":
+                value = step["relation"]
+                dependencies = [captures[k] for k in step["operands"]]
             outcomes.append(dict(assertion_id=f"{flow['id']}:{i}", operation=action,
                                  expected=value, capture_steps=dependencies))
-    return dict(id=flow["id"], property=flow["title"], source="inferred", basis=flow["basis"],
+    return dict(id=flow["id"], property=flow["title"], source="inferred", basis=flow.get("basis"),
                 outcome_checks=outcomes,
                 proof_scope=proof_scope(flow),
                 decision_rows=decision_rows,

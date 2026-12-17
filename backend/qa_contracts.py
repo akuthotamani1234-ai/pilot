@@ -375,6 +375,7 @@ def membership_control(steps):
 
 
 class Flow(Model):
+    workflow: bool = False
     basis: Literal["Reviewed table search", "Reviewed table pagination", "Reviewed table size",
                    "Reviewed table difference", "Reviewed table filter", "Reviewed table order",
                    "Declared document destination", "Reviewed GET retrieval", "Approved disposable basket", "Reviewed item membership", "Reviewed exact name search", "Reviewed page transition", "Reviewed line arithmetic", "Reviewed price sort direction", "Declared field constraints", "Native radio group exclusion",
@@ -678,6 +679,12 @@ class Contract(Model):
                 if len(visited) > 5 or budget > 600:
                     raise ValueError('Setup chains are limited to five flows and 600 seconds')
                 cursor = by_id.get(cursor.setup_flow)
+            if flow.workflow and (not self.advanced_web or not self.approved_web_ids or flow.isolated
+                                  or flow.frame or not any(s.relation for s in flow.steps)
+                                  or any(s.action not in {"tap", "fill", "select", "capture_text", "snapshot_collection",
+                                                         "assert_relation", "assert_same"} for s in flow.steps)
+                                  or sum(s.action in ("tap", "fill", "select") for s in flow.steps)>4):
+                raise ValueError("Invalid bounded collection workflow")
             bindings = {}
             chain = []
             cursor = flow

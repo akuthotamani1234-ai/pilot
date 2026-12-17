@@ -1,4 +1,5 @@
 """Case-local typed values and deterministic collection relations."""
+
 from dataclasses import dataclass
 from decimal import Decimal
 import hashlib

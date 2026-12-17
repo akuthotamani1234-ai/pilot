@@ -507,6 +507,46 @@ class BrowserContractAdapter:
                 raise ConnectionError("Comparable collection unavailable before ordering")
             self.page.wait_for_timeout(150)
 
+    def bind_collection_workflow(self, flow):
+        from .qa_contracts import Flow
+        from .web_objectives import observed_tables, table_cases
+        from .web_operations import local_bindings
+        from .web_workflows import compose_table
+
+        self.guard()
+        self.page.wait_for_load_state("domcontentloaded", timeout=8000)
+        for sample in observed_tables(self.page):
+            atomic = table_cases(sample, self.page.url)
+            candidates = compose_table(sample, local_bindings(sample, atomic), atomic, {})
+            if any(Flow.model_validate(raw) == flow for raw in candidates):
+                self.workflow_table = sample.get("tableId")
+                self.local_table_only = True
+                return
+        raise ValueError("Workflow no longer matches reviewed collection bindings")
+
+    def validate_workflow_control(self, step):
+        from .qa_contracts import protected
+        from .web_objectives import TABLE_SAMPLE
+        self.guard()
+        sample = self.surface.evaluate(TABLE_SAMPLE, self.workflow_table)
+        if not sample or self.page.url != self.start_url:
+            raise ValueError("Workflow collection changed")
+        selector = step.locator.value
+        if step.action == "tap" and self.workflow_table:
+            for label in ("2", "3", "4"):
+                if (sample.get("pageLabels", []).count(label) == 1
+                        and selector == f':is(button,a)[aria-controls="{self.workflow_table}"]:text-is("{label}")'):
+                    return
+        if step.action == "select" and str(step.value).isdigit() and int(step.value) <= 100:
+            if any(c.get("linked") and c["kind"] == "select" and c["selector"] == selector
+                   and [step.value, step.value] in c["options"] for c in sample["controls"]):
+                return
+        if step.action == "fill" and isinstance(step.value, str) and 1 <= len(step.value) <= 80 and not protected(step.value):
+            if any(c["kind"] == "local_search" and c["selector"] == selector and not c["initial"]
+                   for c in sample["controls"]):
+                return
+        raise ValueError("Workflow control is unavailable or out of scope")
+
     def snapshot_collection(self, locator):
         from .qa_values import fingerprint
         from .web_objectives import TABLE_SAMPLE
@@ -515,7 +555,19 @@ class BrowserContractAdapter:
         sample = self.surface.evaluate(TABLE_SAMPLE, table_id)
         if not sample or len(sample["rows"]) > 100:
             raise ValueError("Collection missing or outside snapshot budget")
-        return tuple(fingerprint([sample["columns"], row]) for row in sample["rows"])
+        import time
+        deadline = time.monotonic() + 3
+        while sample and len(sample["rows"]) <= 100:
+            rows = tuple(fingerprint([sample["columns"], row]) for row in sample["rows"])
+            self.page.wait_for_timeout(120)
+            self.guard()
+            again = self.surface.evaluate(TABLE_SAMPLE, table_id)
+            if again and (again["columns"], again["rows"]) == (sample["columns"], sample["rows"]):
+                return rows
+            if time.monotonic() >= deadline:
+                break
+            sample = again
+        raise ValueError("Collection changed during snapshot")
 
     def observe_property(self, step):
         from .qa_contracts import displayed_number

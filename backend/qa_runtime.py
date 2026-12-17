@@ -103,6 +103,8 @@ class ContractRuntime:
         table = self.contract.advanced_web and (flow.basis or "").startswith("Reviewed table ")
         if table:
             self.adapter.bind_table(flow)
+        if flow.workflow:
+            self.adapter.bind_collection_workflow(flow)
         from .qa_values import Captured, collection_relation
         texts = self.case_texts
         for index, step in enumerate(flow.steps, 1):
@@ -174,6 +176,8 @@ class ContractRuntime:
                     # from being reported as app defects, while making missing UI real test evidence.
                     if (self.contract.generated_web or self.contract.advanced_web) and step.action in ("fill", "check", "uncheck", "select", "tap"):
                         action = "search" if step.purpose == "test_form" else step.action
+                        if flow.workflow:
+                            self.adapter.validate_workflow_control(step)
                         if table:
                             self.adapter.bind_table(flow, filled=step.purpose=="test_form")
                             if step.purpose!="test_form":
