@@ -181,3 +181,7 @@ See ISSUE_GATE_LEDGER.md and runs/trace/{original-40.json,final/summary.json,pre
 ### Gate B · 6a7df9f
 
 See ISSUE_GATE_LEDGER.md and runs/table/{measured/exec/results.json,preflight.sha256,post.sha256,blind/exec/results.json,reg.log}. All measured execution checks passed. Independent completeness target missed.
+
+### Composed workflow diagnostics
+
+See runs/composition/evidence/exec/results.json and runs/composition/hockey/exec/results.json. These are known-target diagnostics. No independent Gate B credit.

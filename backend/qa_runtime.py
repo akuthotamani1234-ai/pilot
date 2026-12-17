@@ -107,10 +107,14 @@ class ContractRuntime:
             self.adapter.bind_collection_workflow(flow)
         from .qa_values import Captured, collection_relation
         texts = self.case_texts
+        inputs = []
         for index, step in enumerate(flow.steps, 1):
             with self.timeline.action(step.model_dump(), index, flow.id):
                 if step.reference:
-                    step = step.model_copy(update={"value": self.case_values[step.reference].value})
+                    captured_input = self.case_values[step.reference]
+                    inputs.append(dict(step=f"{flow.id}:{index}", variable=step.reference,
+                                       source=captured_input.source, locator=captured_input.locator))
+                    step = step.model_copy(update={"value": captured_input.value})
                 self._budget()
                 if isinstance(self.adapter, AndroidContractAdapter):
                     self.adapter.permissions.before_step(step.action)
@@ -213,6 +217,7 @@ class ContractRuntime:
                     if step.action == "snapshot_collection":
                         value = self.adapter.snapshot_collection(step.locator)
                         self.case_values[step.value] = Captured(value, f"{flow.id}:{index}", step.locator.value)
+                        self.adapter.observe_state(f"{flow.id}:{index}")
                         continue
                     if self.contract.approved_web_ids and step.action.startswith("assert_"):
                         self.assertion = {
@@ -222,6 +227,8 @@ class ContractRuntime:
                             "state": assertion_phase(flow.steps, index, destination_aware=self.contract.advanced_web),
                             "timestamp_ns": time.time_ns(), "comparison": "unobserved",
                         }
+                        if inputs:
+                            self.assertion["runtime_inputs"] = list(inputs)
                         if step.action == "assert_number":
                             number = evaluate(step.value, self.adapter.numbers)
                             self.assertion.update(expected=format(number.normalize(), "f"), expression=step.value)

@@ -81,3 +81,7 @@ FAILED. Diagnostic identity and pagination checks passed. Independent public for
 ### Gate B · 6a7df9f
 
 FAILED. Four live Hockey workflows passed. Three fresh table workflows passed narrower assertions, with zero complete independent critical outcomes. No subsequent phase started. See ISSUE_GATE_LEDGER.md.
+
+### Workflow composition after 21707a4
+
+M1 and M2 increments are in development. Two composed workflows passed on Practice Automation. Broader validation and implementation review remain open. Gate B remains failed. See ISSUE_GATE_LEDGER.md.
