@@ -238,9 +238,11 @@ class BrowserContractAdapter:
             here = urlsplit(self.page.url)
             if (here.query or here.fragment or not public_route_path(here.path)
                     or expected_path != here.path + "?page=2"
-                    or not element.evaluate("""a=>a.matches('li > a[href]') && a.innerText.trim()==='2'
-                       && a.parentElement.parentElement.matches('ul,ol,nav,[role=navigation]')
-                       && a.parentElement.parentElement.querySelector(':scope > li[aria-current=page]')?.innerText.trim()==='1'""")):
+                    or not element.evaluate("""a=>a.innerText.trim()==='2' && a.matches('a[href]') && (
+                       (a.matches('li > a[href]') && a.parentElement.parentElement.matches('ul,ol,nav,[role=navigation]')
+                       && a.parentElement.parentElement.querySelector(':scope > li[aria-current=page]')?.innerText.trim()==='1')
+                       || (a.parentElement.matches('nav,[role=navigation],.pagination,.paging')
+                       && a.parentElement.querySelector(':scope > a:not([href])')?.innerText.trim()==='1'))""")):
                 raise ValueError("Numbered destination no longer matches the approved collection")
         elif not public_destination(expected_path):
             raise ValueError("Concurrent navigation needs an exact approved destination")

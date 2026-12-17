@@ -86,7 +86,11 @@ SNAPSHOT = r"""(pick) => {
        if(tag==='button' && kind==='pagination' && /^(next|›|»|next page)$/i.test((e.getAttribute('aria-label')||e.innerText).trim())) probe='paginate';
      }
      if(pick && pick.index===id) return probe===pick.action && key===pick.key ? e : null;
-     out.push({kind,tag,key,probe,risky,unbound:tag==="button"&&!!panel&&!target,open:tag==='details'||tag==='dialog'?e.open:null,
+     const anchor=tag==='a'&&e.hasAttribute('href');
+     const audit=anchor ? {url:e.href,raw:e.getAttribute('href'),label:(e.innerText||'').trim(),
+       unsafe:!!(e.closest('form,[contenteditable],[role=dialog]')||e.hasAttribute('download')||e.onclick||
+                   (e.target&&e.target!=='_self')), number:/^\d+$/.test(e.innerText.trim())} : null;
+     out.push({audit,kind,tag,key,probe,risky,unbound:tag==="button"&&!!panel&&!target,open:tag==='details'||tag==='dialog'?e.open:null,
        content:e.matches('a[href]:has(h5),a[href]:has(h4),table,[role=tabpanel],[role=list],[aria-live],[role=dialog]')?
          (e.innerText||'').slice(0,1500).replace(/\b\d{1,2}:\d{2}(:\d{2})?\b/g,''):null,
        shadow:root!==document,visible:!!e.getClientRects().length&&getComputedStyle(e).visibility==='visible',
@@ -108,6 +112,54 @@ SNAPSHOT = r"""(pick) => {
 
 def digest(value):
     return sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()[:20]
+
+
+def candidate_evidence(node, audit, url, entry_path, frame):
+    """Persist predicates and hashes only. Never store link text or query values."""
+    from .web_objectives import route_value, safe_detail
+    from .qa_contracts import protected
+    row = dict(document=digest(urlsplit(url).path), key=node["key"], visible=node["visible"], enabled=node["enabled"], risky=node["risky"])
+    if audit:
+        try:
+            target = urlsplit(audit["url"])
+            same_origin = target.scheme in ("https", "http") and origin(audit["url"]) == origin(url)
+        except ValueError:
+            return dict(row, condition="invalid_destination")
+        path = target.path + ("?" + target.query if target.query else "")
+        row.update(address=digest(audit["url"]), route=digest(path), numbered=audit["number"])
+    if not node["visible"]:
+        reason = "hidden"
+    elif not node["enabled"]:
+        reason = "disabled"
+    elif node.get("unbound"):
+        reason = "no_unique_disclosure_target"
+    elif node["risky"]:
+        reason = "risk_guard"
+    elif frame or node["shadow"]:
+        reason = "no_root_document_binding"
+    elif not audit:
+        reason = ("observation_only" if node["tag"] in ("ul", "ol", "table") else
+                  "probe_without_contract" if node["probe"] else "no_authorized_typed_binding")
+    elif audit["unsafe"]:
+        reason = "unsafe_anchor"
+    elif not same_origin:
+        reason = "outside_origin"
+    elif audit["url"] == url:
+        reason = "current_document"
+    elif target.fragment or not re.fullmatch(r"[a-zA-Z0-9_./:?&=-]{1,240}", audit["raw"]) or ".." in audit["raw"]:
+        reason = "unsupported_reference"
+    elif target.query:
+        reason = "requires_typed_query_binding"
+    elif not route_value(audit["url"]):
+        reason = "query_or_path_not_allowlisted"
+    elif protected(audit["label"]) or not safe_detail(url, audit["url"]):
+        reason = "protected_destination"
+    elif entry_path != "/" and not (target.path == entry_path or target.path.startswith(entry_path+"/")):
+        reason = "outside_navigation_subtree"
+    else:
+        reason = "not_bound_by_record_or_link_extractor"
+    row["condition"] = reason
+    return row
 
 
 class ApplicationModel:
@@ -145,6 +197,7 @@ class ApplicationModel:
                 continue
             occurrences = {}
             for index, node in enumerate(snapshot["components"]):
+                audit = node.pop("audit", None)
                 raw_key = node["key"]
                 if node["content"] is not None:
                     node["content"] = digest(node["content"])
@@ -173,6 +226,9 @@ class ApplicationModel:
                     action=node["probe"] or actions.get(tag) or role_action.get(kind, "inspect"),
                     source="observed", preconditions=["visible", "enabled"],
                     status="Requirements needed" if tag in ("form", "button", "input", "select") else "Not tested"))
+                if self.data.get("trace_candidates"):
+                    trace = self.data.setdefault("candidate_trace", {})
+                    trace[name] = candidate_evidence(node, audit, self.page.url, self.data["entry_path"], ordinal)
                 if node.get("unbound"):
                     feature.update(exploration="blocked", status="Blocked", reason="no_unique_disclosure_target")
                 elif not node["visible"] or not node["enabled"]:

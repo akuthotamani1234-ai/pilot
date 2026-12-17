@@ -311,3 +311,29 @@ def test_empty_frontier_with_unresolved_features_fails_even_with_empty_scope():
     assert data["verification"] == "unresolved_coverage"
     assert data["closure"]["historical_receipts"] == 1
     assert not data["closure"]["complete_site_claim"]
+
+
+def test_trace_separates_duplicate_pager_links_and_never_exports_query():
+    from backend.web_state import candidate_evidence, digest
+    def row(ref, number):
+        audit = dict(url=URL + ref, raw=ref, label="2", unsafe=False, number=number)
+        return candidate_evidence(dict(key="", tag="a", visible=True, enabled=True, risky=False, shadow=False),
+                                  audit, URL, "/store", 0)
+    trace = {"next": row("?page=2", True), "arrow": row("?page=2", False),
+             "private": row("?token=shouldneverleave", False)}
+    data = dict(entry_path="/store", candidate_trace=trace, features={k: {} for k in trace})
+    flow = dict(id="nextpage", steps=[step("assert_url", "html", "/store?page=2")])
+    web.account_candidates(data, [flow], [flow])
+    assert trace["next"]["scheduled"] == ["nextpage"]
+    assert trace["arrow"]["decision"] == "not_numbered_pager_target"
+    assert trace["private"]["scheduled"] == []
+    assert "shouldneverleave" not in json.dumps(trace)
+    assert trace["private"]["document"] == digest("/store")
+
+
+def test_identity_and_price_prefixes_do_not_transfer_captures():
+    for captures in [1, 2]:
+        steps = [step("assert_text", "a", "Name")] + [step("capture_text", "a", "name")]*captures
+        steps.extend([step("tap", "a"), step("assert_url", "html", "/item")])
+        steps.extend([step("assert_same", "h1", "name")]*captures)
+        assert [s["action"] for s in web.record_prefix(steps)] == ["assert_text", "tap", "assert_url"]

@@ -191,7 +191,7 @@ def parse_clause(clause):
 
 # Match a named record to its nearest unambiguous read-only link and displayed amount.
 # Resolve selectors structurally, never select an amount by its expected value.
-RECORD = r"""([name, action]) => {
+RECORD = r"""([name, action, allowUnitless]) => {
  const visible=e=>!!e.getClientRects().length && getComputedStyle(e).visibility==='visible';
  const text=e=>e.innerText?.trim().replace(/\s+/g,' ');
  function path(el,root) {
@@ -210,8 +210,11 @@ RECORD = r"""([name, action]) => {
    for(let box=label.parentElement;box && box!==document.body;box=box.parentElement) {
      const links=action?(box.matches('a[href]')?[box]:[...box.querySelectorAll('a[href]')]).filter(e=>visible(e)&&(text(e)===action||(action===name&&matches(e)))):[];
      if(action && links.length!==1) continue;
-     const amounts=[...box.querySelectorAll('h1,h2,h3,h4,h5,p,strong,span,td,b')].filter(e=>
+     const amounts=[...box.querySelectorAll('h1,h2,h3,h4,h5,p,strong,span,td,b,div.price,div[itemprop=price]')].filter(e=>
        visible(e)&&(!e.children.length||e.children.length===1&&/^\p{Sc}$/u.test(e.firstChild?.textContent?.trim()))&&/^(?:\p{Sc}|[A-Za-z]{1,3}\.?)\s*\d[\d,.]*$/u.test(text(e)));
+     if(!amounts.length && allowUnitless && action && label.closest('h1,h2,h3,h4,h5,h6') && box.querySelectorAll('a[href]').length===1)
+       amounts.push(...[...box.querySelectorAll('.price,[itemprop=price]')].filter(e=>visible(e)&&
+         !e.children.length&&/^\d{1,9}\.\d{2}$/.test(text(e))));
      if(!amounts.length) continue;
      const nearby=amounts.filter(e=>e.parentElement===label.parentElement);
      const amount=nearby.length===1?nearby[0]:(amounts.length===1?amounts[0]:null);
@@ -227,7 +230,8 @@ RECORD = r"""([name, action]) => {
        if(document.querySelectorAll(root).length!==1) continue;
      }
      if(link && hits.some(hit=>hit.url===link.href && hit.display===text(amount))) break;
-     hits.push({primary:label.matches('h1,[role=heading][aria-level="1"]'),truncated:text(label)!==name,display:text(amount),name:root+' > '+path(label,box), amount:root+' > '+path(amount,box),
+     hits.push({heading:label.matches('h1,h2,h3,h4,h5,h6')&&!label.closest('a'),
+                primary:label.matches('h1,[role=heading][aria-level="1"]'),truncated:text(label)!==name,display:text(amount),name:root+' > '+path(label,box), amount:root+' > '+path(amount,box),
                 link:link===box?root+' > '+path(label,box):link?root+' > '+path(link,box):null, url:link?.href});
      break;
    }
@@ -317,6 +321,24 @@ def record_plan(page, model, url, text, action, name, source=None, deadline=None
                     raise
                 page.mouse.wheel(0, 800)
                 model.sample("scroll")
+        if source and source.get("unit_unknown"):
+            heading = page.evaluate("""name => {
+              const matches = [...document.querySelectorAll('h1,h2,h3,h4,h5,h6')].filter(e =>
+                e.getClientRects().length && !e.closest('a,form,[role=dialog]') && !e.querySelector('a')
+                && e.innerText.trim()===name);
+              if (matches.length!==1) return null;
+              const parts=[];
+              for(let e=matches[0]; e; e=e.parentElement) {
+                const group=e.parentElement?[...e.parentElement.children].filter(x=>x.localName===e.localName):[e];
+                parts.unshift(e.localName+(group.length>1?':nth-of-type('+(group.indexOf(e)+1)+')':''));
+              }
+              return parts.join(' > ');
+            }""", name)
+            if not heading:
+                raise ValueError("Missing unique detail heading")
+            records.append(dict(heading=True, name=heading, amount=None))
+            model.sample("detail heading")
+            break
         hits = page.evaluate(RECORD, [name, label])
         if len(hits) != 1:
             raise ValueError("Unable to resolve a unique record and displayed price")
@@ -325,22 +347,35 @@ def record_plan(page, model, url, text, action, name, source=None, deadline=None
         if label:
             address = hits[0]["url"]
     source, target = records
-    model.data.setdefault("relationships", []).append(dict(source="inferred", relation="record to detail",
-                                          action=action, fields=["name", "price"]))
+    compare_price = not source.get("unit_unknown")
+    relation = dict(source="inferred", relation="record to detail", action=action, fields=["name"])
+    operations = [
+        ("assert_title" if source["truncated"] else "assert_text", source["name"], name),
+        ("capture_title" if source["truncated"] else "capture_text", source["name"], "name")]
+    if compare_price:
+        relation["fields"].append("price")
+        operations.append(("capture_number", source["amount"], "price"))
+    else:
+        # A bare amount cannot establish the currency or default variant.
+        if not target.get("heading"):
+            raise ValueError("Missing unique detail heading")
+        relation["price"] = "requirements_needed"
+        model.data["unknown"].append("Listing price unit or variant unspecified")
+        text = f'Compare selected name "{name}" with its detail heading'
+    operations.extend([("tap", source["link"], None), ("assert_url", "html", urlsplit(address).path),
+                       ("assert_same", target["name"], "name")])
+    if compare_price:
+        operations.append(("assert_number", target["amount"], "price"))
+    model.data.setdefault("relationships", []).append(relation)
     steps = [dict(action=op, locator=dict(strategy="css", value=selector), value=value)
-             for op, selector, value in [
-                 ("assert_title" if source["truncated"] else "assert_text", source["name"], name),
-                 ("capture_title" if source["truncated"] else "capture_text", source["name"], "name"),
-                 ("capture_number", source["amount"], "price"), ("tap", source["link"], None),
-                 ("assert_url", "html", urlsplit(address).path), ("assert_same", target["name"], "name"),
-                 ("assert_number", target["amount"], "price")]]
+             for op, selector, value in operations]
     flow = dict(id="compare_record", title=text.strip(), approved=True, steps=steps)
     contract = parse_contract(dict(test_environment=True, advanced_web=True, flows=[flow],
                                    approved_web_ids=[flow["id"]]))
     return dict(contract=contract.model_dump(exclude_none=True), model=model.data,
-                review=[dict(id=flow["id"], steps=[f'Confirm "{name}" and capture its name and price',
+                review=[dict(id=flow["id"], steps=[f'Confirm "{name}" and capture its name' + ("" if source.get("unit_unknown") else " and price"),
                         f'Follow "{action}" to {urlsplit(address).path}',
-                        'Verify the destination, then compare the displayed name and price to the original.'])])
+                        'Compare the detail heading to the captured name' if source.get('unit_unknown') else 'Verify the destination, then compare the displayed name and price to the original.'])])
 
 
 AUTO = "Discover public functional properties"
@@ -493,6 +528,11 @@ CANDIDATES = r"""() => {
      if(b.querySelectorAll('a[href]').length>10) break;
      const labels=[...b.querySelectorAll('p,h1,h2,h3,h4,h5,strong,span,b')].filter(visible);
      const money=labels.filter(e=>!e.children.length && /^(?:\p{Sc}|[A-Za-z]{1,3}\.?)\s*\d[\d,.]*$/u.test(e.innerText.trim()));
+     if(!money.length && a.closest('h1,h2,h3,h4,h5,h6') && b.querySelectorAll('a[href]').length===1) {
+       const priced=[...b.querySelectorAll('.price,[itemprop=price]')].filter(e=>visible(e)&&
+         !e.children.length&&/^\d{1,9}\.\d{2}$/.test(e.innerText.trim()));
+       if(priced.length===1 && action.length<=75){records.push([action,action]);break;}
+     }
      if(!money.length) continue;
      const names=/^(view|show|details|open|read)\b/i.test(action)?
        labels.filter(e=>!e.children.length&&!money.includes(e)&&!e.closest('a,button')).map(e=>e.innerText.trim()):
@@ -677,6 +717,11 @@ def prioritize_link(page, queue, seen, model, planner, goal, deadline, depth, mo
         candidate_url = item[2]["url"] if kind == "record" else item["url"]
         if route_value(candidate_url) in prior_paths and not (kind == "link" and data.get("seek_new_property")):
             continue
+        if kind == "record" and item[2].get("unit_unknown") and not model_target:
+            if candidate_url not in seen and len(options) < 6:
+                labels.append(f"Public heading link {len(options)+1}: {item[1][:42]} (unit unknown)")
+                options.append(edge)
+            continue
         if (kind == "record" and item[2]["url"] not in seen
                 and (model_target == item[1] or not model_target and
                      not data.get("seek_new_property"))):
@@ -691,14 +736,16 @@ def prioritize_link(page, queue, seen, model, planner, goal, deadline, depth, mo
     if data["calls"] >= data["max_calls"]:
         data["status"] = "model_budget"
         return None
-    if len(options) < 2:
+    if len(options) < 2 and not any(e[0] == "record" for e in options):
         return None
     from .web_state import digest
     receipt = dict(before=model.previous, candidates=len(options), operation="public_link",
-                   options=[digest(e[1]["url"]) for e in options])
+                   options=[digest((e[1][2] if e[0] == "record" else e[1])["url"]) for e in options])
     source_url = page.url
     data["steps"].append(receipt)
     try:
+        if any(e[0] == "record" for e in options):
+            goal = "Choose an entity to check its heading after opening details. No price inference."
         index = choose_navigation(planner, goal, labels,
             [e.get("result", "unknown") for e in data["steps"][:-1]], data, deadline)
     except Exception as exc:
@@ -710,7 +757,12 @@ def prioritize_link(page, queue, seen, model, planner, goal, deadline, depth, mo
         data["status"] = "abstained"
         return None
     edge = options[index]
-    item = edge[1]
+    if edge[0] == "record":
+        action, name, hit = edge[1]
+        item = dict(url=hit["url"], selector=hit["link"], label=action+" ")
+        receipt["operation"] = "compare_selected_identity"
+    else:
+        item = edge[1]
     receipt.update(index=index, result="stale_target", target=digest(item["url"]))
     from playwright.sync_api import Error as BrowserError
     adapter = BrowserContractAdapter(page, model.origin, parse_contract())
@@ -752,6 +804,7 @@ def autonomous_plan(url, *, exploration_budget=0, exploration_depth=4, page_budg
         try:
             page = public_context(browser, url).new_page()
             model = ApplicationModel(page, url)
+            model.data.update(trace_candidates=True, entry_path=urlsplit(url).path or "/")
             ready(page, url)
             model.sample("entry")
             page.locator("a[href],input,[aria-controls],button,select").first.wait_for(state="attached", timeout=10000)
@@ -781,6 +834,7 @@ def autonomous_plan(url, *, exploration_budget=0, exploration_depth=4, page_budg
             if not target and prior is None and (cart := private_cart_flow(page, candidates)):
                 flows.append(cart)
             if target:
+                root_records = [edge for edge in root_records if not edge[2].get("unit_unknown")]
                 flows = []
             if exploration_budget and not target:
                 from .web_state import explore_states
@@ -808,7 +862,8 @@ def autonomous_plan(url, *, exploration_budget=0, exploration_depth=4, page_budg
                     root_records = record_edges(page, url, page.evaluate(CANDIDATES))
                 except BrowserTimeout:
                     model.data["unknown"].append("Requested record did not become visible")
-            seek = planner if not flows or (verified_scope and not target and all(
+            ambiguous = not target and any(hit.get("unit_unknown") for _, _, hit in root_records)
+            seek = planner if ambiguous or not flows or (verified_scope and not target and all(
                 proof_scope(f) == "control_property" for f in flows)) else None
             if seek and prior is None and model.previous != initial_state:
                 # DOM hydration and scroll can replace or reorder the original links.
@@ -856,7 +911,9 @@ def autonomous_plan(url, *, exploration_budget=0, exploration_depth=4, page_budg
                 flow["basis"] = "Approved cross-page consistency"
         flows.extend(detail["contract"]["flows"])
         review.extend(detail["review"])
+    proposals = flows
     flows, review = schedule_autonomous_cases(flows, review, data, verified_scope)
+    account_candidates(data, proposals, flows)
     data["unknown"] = list(dict.fromkeys(data["unknown"]))
     data["scenarios"] = [scenario_info(f) for f in flows]
     if not flows:
@@ -875,6 +932,60 @@ CONTROL_PROPERTY_BASES = frozenset({"Declared document destination", "Approved o
 
 def proof_scope(flow):
     return "control_property" if flow.get("basis") in CONTROL_PROPERTY_BASES else "candidate_functional_property"
+
+
+def account_candidates(data, proposals, selected):
+    """Join observed identities to real planner receipts and typed contract IDs."""
+    from .web_state import digest
+    scheduled = {f["id"] for f in selected}
+    by_route, by_key = {}, {}
+    for flow in proposals:
+        document = digest(data.get("entry_path", "/"))
+        for step in flow["steps"]:
+            if step["action"] == "assert_url":
+                route = step["value"]
+                by_route.setdefault((document, digest(route)), set()).add(flow["id"])
+                document = digest(urlsplit(route).path)
+            locator = step.get("locator") or {}
+            if step["action"] in ("select", "fill", "check", "tap", "uncheck"):
+                for key in re.findall(r"#([A-Za-z][\w-]*)", locator.get("value", "")):
+                    by_key.setdefault((document, digest(key)), set()).add(flow["id"])
+    reasoning = data.get("reasoning") or {}
+    entries = data.get("candidate_trace", {})
+    for name in data.get("features", {}):
+        row = entries.setdefault(name, dict(condition="no_observation_metadata"))
+        ids = set()
+        document = row.get("document")
+        if row["condition"] not in {"hidden", "disabled", "unsafe_anchor", "outside_origin", "risk_guard"}:
+            matches = by_route.get((document, row.get("route")), set())
+            if matches and row["condition"] == "requires_typed_query_binding" and not row.get("numbered"):
+                row["condition"] = "not_numbered_pager_target"
+            else:
+                ids.update(matches)
+            ids.update(by_key.get((document, row.get("key")), ()))
+        row["proposals"] = sorted(ids)
+        row["scheduled"] = sorted(ids & scheduled)
+        row["stage"] = ("scheduled" if row["scheduled"] else "proposed" if ids else "not_generated")
+        row["reasoning"] = "not_offered"
+        for receipt in reasoning.get("steps", []):
+            if receipt.get("before") in data["features"][name].get("states", []) and row.get("address") in receipt.get("options", []):
+                row["reasoning"] = "offered"
+                if receipt.get("target") == row["address"]:
+                    row["reasoning"] = receipt.get("result", "selected")
+                    break
+        if ids:
+            row["decision"] = "review_required" if row["scheduled"] else "prior_or_batch_limit"
+        elif row["condition"] == "not_bound_by_record_or_link_extractor" and row.get("address") in data.get("frontier_decisions", {}):
+            row["decision"] = data["frontier_decisions"][row["address"]]
+        else:
+            row["decision"] = row["condition"]
+        if ids and row["condition"] == "outside_navigation_subtree":
+            row["eligibility"] = "validated_record_edge"
+        elif ids:
+            row["eligibility"] = "typed_binding"
+        else:
+            row["eligibility"] = "unresolved"
+    data["candidate_trace"] = entries
 
 
 def schedule_autonomous_cases(flows, review, data, verified_scope=None):
@@ -1427,18 +1538,27 @@ def linked_page_flow(page, records):
     active = root + ' > li[aria-current=page]'
     destination = parts.path + "?page=2"
     link = root + f' > li > a[href="{destination}"]:text-is("2")'
+    if page.locator(active).count() == 0:
+        root = ':is(nav,[role=navigation],.pagination,.paging):has(> a:not([href]))'
+        active = root + ' > a:not([href])'
+        link = root + f' > :is(a[href="{destination}"],a[href="{parts.scheme}://{parts.netloc}{destination}"]):text-is("2")'
     if page.locator(active).count() != 1 or page.locator(active).inner_text().strip() != "1":
         return None
     if page.locator(link).count() != 1 or not page.locator(link).is_visible():
         return None
     # Only compare a complete, homogeneous collection of declared item names.
     items = 'a[itemprop="name"][href]'
+    if not page.locator(items).count():
+        items = ':is(h1,h2,h3,h4,h5,h6) > a[href]'
     refs = page.locator(items).evaluate_all("nodes=>nodes.map(a=>a.getAttribute('href'))")
     if (len(refs) != len(records) or len(set(refs)) != len(refs)
-            or not all(public_route_path(ref) and re.fullmatch(r"/[a-zA-Z0-9_./-]+", ref) for ref in refs)
-            or set(refs) != {urlsplit(hit["url"]).path for _, _, hit in records}):
+            or not all(public_route_path(urlsplit(ref).path) and re.fullmatch(r"(?:https?://[a-zA-Z0-9.:-]+)?/[a-zA-Z0-9_./-]+", ref) for ref in refs)
+            or {urlsplit(ref).path for ref in refs} != {urlsplit(hit["url"]).path for _, _, hit in records}):
         return None
-    novel = items + ":not(" + ",".join(f'[href="{ref}"]' for ref in sorted(refs)) + "):visible"
+    if len({ref.rsplit("/", 1)[0] for ref in refs}) != 1:
+        return None
+    prefix = refs[0].rsplit("/", 1)[0] + "/"
+    novel = items + f'[href^="{prefix}"]:not(' + ",".join(f'[href="{ref}"]' for ref in sorted(refs)) + "):visible"
     if len(novel) > 480:
         return None
     def step(action, selector, value=None):
@@ -1457,13 +1577,21 @@ def record_edges(page, url, candidates):
     for action, name in candidates["records"]:
         if protected(action) or protected(name) or any(c in action+name for c in '\"\r\n'):
             continue
-        hits = page.evaluate(RECORD, [name, action])
+        hits = page.evaluate(RECORD, [name, action, True])
         if len(hits) == 1 and safe_detail(url, hits[0]["url"]):
             from .qa_contracts import public_route_path
             if not public_route_path(urlsplit(hits[0]["url"]).path):
                 continue
+            if re.fullmatch(r"\d+\.\d{2}", hits[0]["display"]):
+                hits[0]["unit_unknown"] = True
             edges.setdefault(hits[0]["url"], (action, name, hits[0]))
     return list(edges.values())
+
+
+def record_prefix(steps):
+    # The two record templates differ by the price capture before navigation.
+    tap = 3 if len(steps) == 7 else 2
+    return [steps[0], steps[tap], steps[tap + 1]]
 
 
 def walk_records(page, model, url, initial_state, edges, pages, depth, capacity):
@@ -1518,7 +1646,7 @@ def walk_records(page, model, url, initial_state, edges, pages, depth, capacity)
         if pages <= 2:
             continue
         # Prefix has only the source check, navigation and URL check. Captures belong to the last edge.
-        route = prefix + [steps[0], steps[3], steps[4]]
+        route = prefix + record_prefix(steps)
         more = record_edges(page, destination, page.evaluate(CANDIDATES))
         for edge in more:
             frontier.append((model.previous, edge, route, path + [f'Follow "{name}" to {urlsplit(destination).path}']))
@@ -1641,6 +1769,8 @@ def walk_public_graph(page, model, entry, initial_state, records, links, pages, 
     results = []
     gaps = model.data.setdefault("record_gaps", [])
     attempts = records_resolved = routes_resolved = route_cases = 0
+    from .web_state import digest
+    decisions = model.data.setdefault("frontier_decisions", {})
     while queue:
         receipt = None
         if target and results:
@@ -1669,10 +1799,12 @@ def walk_public_graph(page, model, entry, initial_state, records, links, pages, 
         if destination in seen:
             continue
         seen.add(destination)
+        decisions[digest(destination)] = "time_budget"
         if planner and time.monotonic() >= deadline:
             model.data["reasoning"]["status"] = "time_budget"
             gaps.append(dict(path=urlsplit(destination).path, reason="time_budget", status="Not tested"))
             continue
+        decisions[digest(destination)] = "page_or_path_budget"
         if attempts >= pages - 1 or len(path) >= depth or len(results) >= capacity or len(prefix) + 3 > 40:
             gaps.append(dict(path=urlsplit(destination).path, reason="page_or_path_budget", status="Not tested"))
             continue
@@ -1680,6 +1812,7 @@ def walk_public_graph(page, model, entry, initial_state, records, links, pages, 
         model.previous = before
         if planner:
             model.data["reasoning"]["actions"] = attempts
+        decisions[digest(destination)] = "no_eligible_independent_property"
         stage = "record_binding" if kind == "record" else "navigation"
         try:
             if kind == "record":
@@ -1687,19 +1820,25 @@ def walk_public_graph(page, model, entry, initial_state, records, links, pages, 
                 if len(prefix) + 7 > 40:
                     gaps.append(dict(path=urlsplit(destination).path, reason="contract_step_budget", status="Not tested"))
                     continue
+                if target and hit.get("unit_unknown"):
+                    raise ValueError("Focused price comparison requires a declared unit")
                 title = f'Open "{action}" for "{name}" then verify the same name and price'
                 result = record_plan(page, model, entry, title, action, name, source=hit,
                                      **({"deadline": deadline} if planner else {}))
+                if receipt:
+                    receipt.update(after=model.previous, result="observed")
                 flow = result["contract"]["flows"][0]
                 steps = flow["steps"]
                 flow["id"] = "record_" + hashlib.sha256(destination.encode()).hexdigest()[:14]
                 result["contract"]["approved_web_ids"] = [flow["id"]]
+                if receipt:
+                    receipt.update(contract_id=flow["id"])
                 result["review"][0]["id"] = flow["id"]
                 result["review"][0]["steps"] = path + result["review"][0]["steps"]
                 flow["steps"] = prefix + steps
                 results.append(result)
                 records_resolved += 1
-                route = prefix + [steps[0], steps[3], steps[4]]
+                route = prefix + record_prefix(steps)
             else:
                 selector = item["selector"]
                 route = prefix + [
@@ -1805,6 +1944,7 @@ def walk_public_graph(page, model, entry, initial_state, records, links, pages, 
             gaps.append(dict(path=urlsplit(destination).path, reason="access_restricted", status="Blocked"))
             break
         except (ValueError, BrowserError, ConnectionError, TimeoutError) as exc:
+            decisions[digest(destination)] = stage + ":" + type(exc).__name__
             if receipt:
                 receipt.update(result="inconclusive", error_type=type(exc).__name__)
             gaps.append(dict(path=urlsplit(destination).path, reason="route_or_property_unresolved",
