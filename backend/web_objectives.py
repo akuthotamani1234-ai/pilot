@@ -810,6 +810,27 @@ TABLE_SAMPLE = r"""tableId => {
  if(!rows.length||rows.some(r=>r.length!==columns.length||r.some(s=>s.length>180)))return null;
  const controls=[];
  const linked=e=>!!t.id&&e.getAttribute('aria-controls')===t.id;
+ const accessible=e=>visible(e)&&!e.form&&!e.onclick&&!e.closest('form,[contenteditable],[role=dialog]')&&
+    !e.hasAttribute('download')&&(!e.hasAttribute('href')||e.getAttribute('href')==='#');
+ const buttons=[...document.querySelectorAll('button[aria-controls],a[aria-controls]')].filter(e=>linked(e)&&accessible(e));
+ const controlsFor=label=>buttons.filter(e=>(e.getAttribute('aria-label')||'').trim().toLowerCase()===label);
+ const nextControls=controlsFor('next'), previousControls=controlsFor('previous');
+ const active=buttons.filter(e=>e.getAttribute('aria-current')==='page'&&/^\d{1,4}$/.test(text(e)));
+ const disabled=e=>!!e&&(e.disabled||e.getAttribute('aria-disabled')==='true');
+ const described=(t.getAttribute('aria-describedby')||'').split(/\s+/).map(id=>document.getElementById(id))
+   .filter(e=>e&&visible(e)&&e.matches('[role=status],[aria-live]'));
+ // Only use an explicitly associated, unfiltered range. A filtered or unrecognised summary is unresolved.
+ const reported=described.length===1?/^Showing ([\d,]+) to ([\d,]+) of ([\d,]+) (?:entries|rows|results|items)$/i.exec(text(described[0])):null;
+ const digits=s=>/^\d+$|^\d{1,3}(?:,\d{3})+$/.test(s)?Number(s.replace(/,/g,'')):null;
+ const range=reported?reported.slice(1).map(digits):null;
+ const page=active.length===1?Number(text(active[0])):null;
+ const pager=nextControls.length===1&&previousControls.length===1&&page?
+   {page,next:!disabled(nextControls[0]),previous:!disabled(previousControls[0])}:null;
+ const rowElements=[...t.rows].filter(r=>visible(r)&&r.querySelector('td'));
+ const attrs=['data-row-key','data-id','id'];
+ const keyAttr=attrs.find(a=>rowElements.every(r=>r.hasAttribute(a)&&r.getAttribute(a).trim()));
+ const keys=keyAttr?rowElements.map(r=>r.getAttribute(keyAttr)):null;
+ const keysSource=keyAttr||null;
  const orders=headers.map((h,i)=>({i,dir:h.getAttribute('aria-sort')})).filter(({i,dir})=>{
    const h=headers[i];
    return ['ascending','descending'].includes(dir) && h.tabIndex>=0 && !h.onclick &&
@@ -847,7 +868,7 @@ TABLE_SAMPLE = r"""tableId => {
  const pages=[...document.querySelectorAll('a[href]')].filter(a=>visible(a)&&!a.onclick&&!a.target&&
    !a.closest('form,[contenteditable],[role=dialog]')&&!a.hasAttribute('download')&&a.origin===location.origin&&
    a.pathname===location.pathname&&!a.hash&&/^\?(page|page_num|p)=2$/.test(a.search)&&text(a)==='2');
- return {columns,rows,controls,orders,tableId,
+ return {columns,rows,controls,orders,tableId,pager,range,keys,keysSource,
    localPage:localPage.filter(e=>text(e)==='2').length===1&&/^[a-z][\w-]{0,60}$/i.test(t.id)?t.id:null,
    pageLabels:localPage.map(text),next:tables.length===1&&pages.length===1?pages[0].getAttribute('href'):null};
 }"""

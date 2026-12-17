@@ -215,7 +215,7 @@ class ContractRuntime:
                         self.steps.append({"text": f"{flow.id}: step {index} {step.action}", "ok": True})
                         continue
                     if step.action == "snapshot_collection":
-                        value = self.adapter.snapshot_collection(step.locator)
+                        value = self.adapter.snapshot_collection(step.locator, witness=step.witness)
                         self.case_values[step.value] = Captured(value, f"{flow.id}:{index}", step.locator.value)
                         self.adapter.observe_state(f"{flow.id}:{index}")
                         continue

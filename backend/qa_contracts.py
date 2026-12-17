@@ -179,7 +179,8 @@ class Step(Model):
     secret_ref: str | None = Field(default=None, pattern=SECRET_REF)
     purpose: Literal["navigation", "test_form"] = "navigation"
     reference: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9_]{0,30}$")
-    relation: Literal["partition", "permutation", "restored", "subset", "contains", "disjoint"] | None = None
+    witness: Literal["paged", "ordered"] | None = None
+    relation: Literal["complete", "ordered", "partition", "permutation", "restored", "subset", "contains", "disjoint"] | None = None
     operands: list[str] = Field(default_factory=list, max_length=10)
     reveal_panel: str | None = Field(default=None, pattern=r"^#[a-zA-Z][\w-]{0,60}$")
     sensitive: bool = False
@@ -191,10 +192,12 @@ class Step(Model):
         if self.reference and (self.action not in ("fill", "select") or self.value is not None or
                                self.secret_ref or self.sensitive):
             raise ValueError("Typed references are restricted to public form values")
+        if self.witness and self.action != "snapshot_collection":
+            raise ValueError("Witness types belong to collection snapshots")
         if self.action == "assert_relation":
             if (not self.relation or self.value is not None or self.reference or not self.locator or
-                    len(self.operands) < (3 if self.relation == "partition" else 2) or
-                    (self.relation != "partition" and len(self.operands) != 2) or
+                    len(self.operands) < (3 if self.relation in ("partition", "complete") else 2) or
+                    (self.relation not in ("partition", "complete") and len(self.operands) != 2) or
                     len(set(self.operands)) != len(self.operands)):
                 raise ValueError("A collection relation requires distinct typed operands")
         elif self.relation or self.operands:
@@ -698,7 +701,9 @@ class Contract(Model):
                         raise ValueError("Typed workflow steps require approved advanced web execution")
                     if step.reference and bindings.get(step.reference) != "text":
                         raise ValueError("Unknown or incompatible text reference")
-                    if any(bindings.get(ref) != "collection" for ref in step.operands):
+                    operand_type = ("paged" if step.relation == "complete" else
+                                    "ordered" if step.relation == "ordered" else "collection")
+                    if any(bindings.get(ref) != operand_type for ref in step.operands):
                         raise ValueError("Unknown or incompatible collection reference")
                     types = {"capture_text": "text", "capture_title": "text",
                              "capture_number": "number", "snapshot_collection": "collection"}
@@ -709,7 +714,7 @@ class Contract(Model):
                     if step.action in types:
                         if step.value in bindings and self.advanced_web:
                             raise ValueError("Duplicate case variable")
-                        bindings[step.value] = types[step.action]
+                        bindings[step.value] = step.witness or types[step.action]
             permissions = {s.permission for s in flow.steps if s.permission} | {p for s in flow.steps for p in s.permissions or []}
             if permissions and flow.approved and self.test_environment and (self.android_permissions is None or not self.android_permissions.approved
                                 or not permissions <= set(self.android_permissions.allowed)):

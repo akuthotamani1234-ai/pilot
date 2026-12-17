@@ -68,3 +68,36 @@ def test_composer_builds_only_reachable_paths_and_keeps_all_assertions():
     )
     assert {f.steps[-1].action for f in result.flows} == {"assert_relation", "assert_same"}
     assert sorted(len(row["required_assertions"]) for row in model["workflow_candidates"]) == [1, 4]
+
+
+def _page(number, first, rows, total, *, next_page, previous):
+    keys = [f"entity-{row}" for row in rows]
+    return {
+        "rows": rows,
+        "keys": keys,
+        "source": "data-row-key",
+        "schema": "schema",
+        "range": [first, first + len(rows) - 1, total],
+        "pager": {"page": number, "next": next_page, "previous": previous},
+    }
+
+
+def test_complete_witness_checks_terminal_total_and_independent_view():
+    whole = _page(1, 1, ["a", "b", "c"], 3, next_page=False, previous=False)
+    first = _page(1, 1, ["a", "b"], 3, next_page=True, previous=False)
+    last = _page(2, 3, ["c"], 3, next_page=False, previous=True)
+    assert collection_relation("complete", [whole, first, last]) is True
+    assert collection_relation("complete", [whole, first, dict(last, pager=None)]) is None
+    assert collection_relation("complete", [whole, first, dict(last, range=[3, 3, 4])]) is None
+    assert collection_relation("complete", [whole, first, dict(last, pager=dict(last["pager"], next=True))]) is False
+    assert collection_relation("complete", [whole, first, dict(last, keys=first["keys"][:1])]) is False
+    assert collection_relation("complete", [whole, first, dict(last, rows=["changed"])]) is False
+
+
+def test_order_requires_permutation_and_numeric_order():
+    before = dict(rows=["c", "a", "b"], schema="same", ordering=None)
+    after = dict(rows=["a", "b", "c"], schema="same", ordering=[0, "ascending"], values=["2", "20", "100"])
+    assert collection_relation("ordered", [before, after]) is True
+    assert collection_relation("ordered", [before, dict(after, values=["2", "100", "20"])]) is False
+    assert collection_relation("ordered", [before, dict(after, rows=["a", "b", "d"])]) is False
+    assert collection_relation("ordered", [before, dict(after, values=None)]) is None

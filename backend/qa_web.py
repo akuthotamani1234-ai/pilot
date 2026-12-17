@@ -547,8 +547,8 @@ class BrowserContractAdapter:
                 return
         raise ValueError("Workflow control is unavailable or out of scope")
 
-    def snapshot_collection(self, locator):
-        from .qa_values import fingerprint
+    def snapshot_collection(self, locator, *, witness=None):
+        from .qa_values import snapshot_witness
         from .web_objectives import TABLE_SAMPLE
         self.guard()
         table_id = locator.value.split(":")[0].partition("#")[2] or None
@@ -558,11 +558,11 @@ class BrowserContractAdapter:
         import time
         deadline = time.monotonic() + 3
         while sample and len(sample["rows"]) <= 100:
-            rows = tuple(fingerprint([sample["columns"], row]) for row in sample["rows"])
+            rows = snapshot_witness(sample, witness)
             self.page.wait_for_timeout(120)
             self.guard()
             again = self.surface.evaluate(TABLE_SAMPLE, table_id)
-            if again and (again["columns"], again["rows"]) == (sample["columns"], sample["rows"]):
+            if again and rows == snapshot_witness(again, witness):
                 return rows
             if time.monotonic() >= deadline:
                 break
