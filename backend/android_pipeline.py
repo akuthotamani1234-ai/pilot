@@ -947,7 +947,7 @@ def _bounded_discovery(state, limit):
         try:
             from .android import interaction_blocker
 
-            if config.get("app_mode") == "installed" and not interaction_blocker(config):
+            if config.get("app_mode") == "installed" and not config.get("offline_record") and not interaction_blocker(config):
                 # Test-build mode starts every user-like test from cleared data: explore that same fresh app.
                 from .android_accounts import reset_for_check
                 reset_for_check(driver, config, config["package_name"])
@@ -983,13 +983,28 @@ def _bounded_discovery(state, limit):
                 except (OSError, subprocess.TimeoutExpired):
                     pass
             initial = settled(timeout=30)
-            record_screen(initial, [], 0)
+            if config.get("offline_record"):
+                from .android_dynamic import propose_local_record
+                if _discovery_stopped() or config.get("contract_only"):
+                    raise AndroidEnvironmentError("An existing offline proposal cannot be automatically repeated")
+                config["contract_only"] = True
+                record_screen(initial, [], 0)
+                editor, generated = propose_local_record(driver, config, initial, settled)
+                record_screen(editor, [], 1)
+                pending.clear()
+                config.update(qa_contract=generated, dynamic_retries=0)
+                actions.append(dict(label="Open blank editor", before_fingerprint=initial["fingerprint"],
+                                    after_fingerprint=editor["fingerprint"], outcome="observed"))
+                _save_json(run_dir / "record_proposal.json", generated)
+            else:
+                record_screen(initial, [], 0)
             if web_test_mode and not interaction_blocker(config):
                 pending.clear()  # the website explorer opens every menu and page itself (menus first in its budget)
             while pending:
                 screen, path, depth = pending.popleft()
                 visit(screen, path, depth)
-            restore(screens[0])
+            if not config.get("offline_record"):
+                restore(screens[0])
         except DiscoveryLimitReached as e:
             reason = str(e)
             issues.append({"error": reason})
@@ -1005,7 +1020,7 @@ def _bounded_discovery(state, limit):
 
             issues.append({"error": redact(str(e))[:300]})
             lost = device_unavailable(e)
-        if screens and not lost and time.monotonic() < deadline and not _discovery_stopped():
+        if not config.get("offline_record") and screens and not lost and time.monotonic() < deadline and not _discovery_stopped():
             try:
                 interaction = user_like_testing()
             except Exception as e:  # the safe exploration's evidence stands even if user-like testing breaks
@@ -1053,6 +1068,19 @@ def _bounded_discovery(state, limit):
              "cheap_return_action_count": budget.get("cheap", 0),
              'scroll_action_count': budget.get('scroll', 0), 'scroll_recovery_count': budget.get('scroll_recovery', 0)},
         )
+    if config.get("offline_record"):
+        if issues or lost or cleanup or _discovery_stopped() or not config.get("qa_contract", {}).get("flows"):
+            raise AndroidEnvironmentError("Offline record proposal incomplete. No save attempted. " +
+                                          str(issues[:1])[:180])
+        path = run_dir / ".private" / "android_config.json"
+        if _execution_is_linked(run_dir) or not path.is_file():
+            raise AndroidEnvironmentError("Private run configuration unavailable")
+        stored = json.loads(path.read_text(encoding="utf-8"))
+        if not stored.get("offline_record") or any(stored.get(k) != config.get(k)
+                for k in ("device_id", "package_name", "appium_url")):
+            raise AndroidEnvironmentError("Offline approval scope changed")
+        stored.update(contract_only=True, dynamic_retries=0, qa_contract=config["qa_contract"])
+        path.write_text(json.dumps(stored), encoding="utf-8")
     app_map = [
         {
             "url": s.get("web_url") or f"android://{s['package_name']}/{s['id']}",

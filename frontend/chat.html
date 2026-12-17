@@ -235,6 +235,10 @@
         <span><b>This is a test build or a test / demo website I may test: test it like a real user.</b> Explores until no new screens/controls remain. Uses forms, sign-up, login, search, sort, cart, and other in-app actions. Never pressed: checkout, payment, placing an order, and paid plans. Each check starts fresh when possible (emulator/APK preferred). An app installed on a physical phone is not reset.</span>
       </label>
       <label class="tick mobile-authorize">
+        <input id="androidOfflineRecord" type="checkbox">
+        <span>Verify one new local record and its persistence after relaunch. Only for a disposable offline emulator with an installed app, test mode and no account. This saves one generated record. Discard the disposable session afterward.</span>
+      </label>
+      <label class="tick mobile-authorize">
         <input id="androidAuthorized" type="checkbox" required>
         <span>I own this app or have permission to test it, and trust the APK. Discovery uses safe navigation. Only explicitly approved test flows, or test-build mode above, may fill or submit test forms.</span>
       </label>

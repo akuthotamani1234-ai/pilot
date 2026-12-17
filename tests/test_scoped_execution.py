@@ -113,3 +113,32 @@ def test_native_probe_rejects_physical_device_before_inspection():
     with pytest.raises(ValueError):
         run_local_record_probe(None, dict(interaction_testing=True, app_mode="installed",
                                          device_id="physical"), approved_offline_create=True)
+
+
+@pytest.mark.parametrize("override", [
+    {"device_id": "physical123"}, {"account_mode": "existing"},
+    {"interaction_testing": False}, {"thorough": True}, {"fresh_start": True},
+    {"test_all_discovered": True}, {"requirements": "unrelated scope"},
+])
+def test_offline_record_requires_disposable_exclusive_scope(override):
+    from backend.android import validate_mobile_config, AndroidEnvironmentError
+    config = dict(app_mode="installed", package_name="example.notes", device_id="emulator-5554",
+                  interaction_testing=True, offline_record=True, account_mode="none",
+                  appium_url="http://127.0.0.1:4723")
+    assert validate_mobile_config(config)["offline_record"]
+    with pytest.raises(AndroidEnvironmentError):
+        validate_mobile_config({**config, **override})
+
+
+def test_uncertain_record_creation_never_replays(tmp_path, monkeypatch):
+    from backend.android_runtime import MobileRuntime
+    from backend import android_dynamic
+    monkeypatch.setattr(android_dynamic, "require_offline_editor", lambda *args: None)
+    marker = tmp_path / ".private" / "record_started"
+    marker.parent.mkdir()
+    marker.write_text("uncertain")
+    runtime = SimpleNamespace(config={"offline_record": True, "contract_only": True},
+                              driver=None, run_dir=tmp_path)
+    with pytest.raises(FileExistsError):
+        MobileRuntime.assert_contract(runtime, "record_persistence")
+    assert marker.read_text() == "uncertain"

@@ -218,6 +218,20 @@
     $("androidMaxCases").disabled = all;
     $("androidMaxInteractions").disabled = all;
   };
+  $("androidOfflineRecord").addEventListener("change", () => {
+    const selected = $("androidOfflineRecord").checked;
+    for (const id of ["androidAllDiscovered", "androidThorough"]) {
+      const option = $(id);
+      if (selected) {
+        option.dataset.previous = String(option.checked);
+        option.checked = false;
+      } else {
+        option.checked = option.dataset.previous === "true";
+      }
+      option.disabled = selected;
+    }
+    syncAndroidCoverage();
+  });
   $("androidTestBuild").addEventListener("change", syncAndroidCoverage);
   $("androidAllDiscovered").addEventListener("change", syncAndroidCoverage);
   syncAndroidCoverage();
@@ -622,6 +636,7 @@
     data.append("contract_only", $("androidContractOnly").checked ? "true" : "false");
     // Websites too: the ticked box is the person's confirmation that it is a test / demo site they may test
     data.append("interaction_testing", $("androidTestBuild").checked ? "true" : "false");
+    data.append("offline_record", $("androidOfflineRecord").checked ? "true" : "false");
     const accountMode = $("androidAccountMode").value;
     data.append("account_mode", accountMode);
     if (accountMode === "existing" && (!$("androidTestUsername").value.trim() || !$("androidTestPassword").value)) {

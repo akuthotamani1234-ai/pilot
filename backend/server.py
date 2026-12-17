@@ -4035,6 +4035,7 @@ async def start_mobile_run(
     qa_contract: str = Form(""),
     contract_only: bool = Form(False),
     interaction_testing: bool = Form(False),
+    offline_record: bool = Form(False),
     test_all_discovered: bool = Form(False),
     thorough: bool = Form(False),  # raise soft budgets when set; 0 still means until exhausted
     max_interactions: int = Form(0),
@@ -4095,7 +4096,7 @@ async def start_mobile_run(
             "appium_url": appium_url, "max_depth": max_depth, "discovery_timeout_s": discovery_timeout_s,
             "expected_destinations": expected_destinations, "expected_values": expected_values, "requirements": requirements, "requirements_only": bool(requirements_only and requirements.strip()), "qa_contract": qa_contract, "contract_only": contract_only,
             "max_test_cases": max_test_cases, "allow_rules_fallback": allow_rules_fallback,
-            "interaction_testing": interaction_testing, "thorough": thorough,
+            "interaction_testing": interaction_testing, "thorough": thorough, "offline_record": offline_record,
             "account_mode": account_mode,
             "max_interactions": max_interactions,
             "test_all_discovered": test_all_discovered,
@@ -4111,6 +4112,8 @@ async def start_mobile_run(
         validate_credentials(account_mode, test_username, test_password)
     except AndroidEnvironmentError as e:
         raise HTTPException(400, str(e)) from e
+    if offline_record and (qa_contract.strip() or contract_only):
+        raise HTTPException(400, "Use offline record discovery separately from supplied flows.")
     scope_keys = ('max_depth', 'max_screens', 'max_actions', 'max_scroll_actions',
                   'max_scrolls_per_screen', 'discovery_timeout_s', 'max_test_cases')
     accepted_scope = {key: config[key] for key in scope_keys}

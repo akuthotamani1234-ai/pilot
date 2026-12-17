@@ -20,7 +20,7 @@ def preserves_account(config: dict) -> bool:
 def reset_for_check(driver, config: dict, package: str) -> None:
     from .android import reset_app_data
 
-    if preserves_account(config):
+    if preserves_account(config) or config.get("offline_record"):
         # Clearing data deletes locally registered users and supplied local accounts.
         driver.terminate_app(package)
         driver.activate_app(package)

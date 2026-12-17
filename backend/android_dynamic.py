@@ -464,7 +464,7 @@ def local_record_contract(screen, config, *, approved_offline_create=False):
     elements = [e for e in screen["elements"] if e.get("visible") and e.get("enabled")]
     fields = [e for e in elements if e["type"] == "input" and
               e["resource_id"].startswith(package + ":id/") and
-              re.search(r"(?:^|[_/])title$", e["resource_id"], re.I)]
+              re.search(r"(?:^|[_/])(?:title|name)$", e["resource_id"], re.I)]
     saves = [e for e in elements if (e["accessibility_id"] or e["text"]).lower() == "save"]
     if (len(fields) != 1 or len(saves) != 1 or security_reason(screen)
             or fields[0].get("password") or fields[0].get("text", "").strip()
@@ -482,12 +482,8 @@ def local_record_contract(screen, config, *, approved_offline_create=False):
                                            steps=steps, approved=True, timeout_s=240)]))
 
 
-def run_local_record_probe(driver, config, *, approved_offline_create=False):
-    """Discover one create affordance on an offline test emulator and verify persistence."""
-    from .android import _adb_path, _run_cli, find_unique, inspect_driver
-    from .android_runtime import settled_screen
-    from .qa_runtime import AndroidContractAdapter, ContractRuntime
-
+def require_offline_editor(driver, config, approved_offline_create):
+    from .android import _adb_path, _run_cli
     device = config.get("device_id", "")
     package = config.get("package_name")
     if (not approved_offline_create or not config.get("interaction_testing")
@@ -496,33 +492,56 @@ def run_local_record_probe(driver, config, *, approved_offline_create=False):
             or driver.current_context != "NATIVE_APP"):
         raise ValueError("Approved native test emulator required")
 
-    def offline():
-        for setting, expected in (("airplane_mode_on", "1"), ("wifi_on", "0")):
-            result = _run_cli(_adb_path(), ["-s", device, "shell", "settings", "get", "global", setting], timeout=5)
-            if result.returncode or result.stdout.strip() != expected:
-                raise ValueError("Offline test session required")
+    for setting, expected in (("airplane_mode_on", "1"), ("wifi_on", "0")):
+        result = _run_cli(_adb_path(), ["-s", device, "shell", "settings", "get", "global", setting], timeout=5)
+        if result.returncode or result.stdout.strip() != expected:
+            raise ValueError("Offline test session required")
 
-    def observe():
-        return settled_screen(lambda: inspect_driver(driver, config), timeout=15)
 
-    offline()
-    start = time.monotonic()
-    initial = observe()
+def discover_editor(driver, config, initial, observe, approved_offline_create=False):
+    from .android import find_unique
+    require_offline_editor(driver, config, approved_offline_create)
+    package = config["package_name"]
     candidates = []
     for e in initial["elements"]:
         label = e.get("accessibility_id") or e.get("text") or ""
         if (e["clickable"] and e["enabled"] and e["visible"]
-                and re.fullmatch(r"(?:create|add)(?: new)? (?:task|note|item|record)", label, re.I)):
+                and re.fullmatch(r"(?:create|add)(?: (?:a |an )?new)? (?:task|note|item|record|entry|list|reminder)", label, re.I)):
             candidates.append(dict(strategy="accessibility_id" if e.get("accessibility_id") else "text", value=label))
     if len(candidates) != 1 or security_reason(initial) or driver.current_package != package:
         raise ValueError("No unique approved create action")
     find_unique(driver, candidates[0]).click()
     editor = observe()
     contract = local_record_contract(editor, config, approved_offline_create=True)
+    return candidates[0], editor, contract
+
+
+def propose_local_record(driver, config, initial, observe):
+    """Open an empty editor during discovery. Only the approved execution worker may save."""
+    from .qa_contracts import parse_contract
+    create, editor, contract = discover_editor(driver, config, initial, observe, config.get("offline_record"))
+    raw = contract.model_dump(exclude_none=True)
+    raw["flows"][0]["steps"].insert(0, dict(action="tap", locator=create, purpose="test_form"))
+    return editor, parse_contract(raw).model_dump(exclude_none=True)
+
+
+def run_local_record_probe(driver, config, *, approved_offline_create=False):
+    """Discover one create affordance on an offline test emulator and verify persistence."""
+    from .android import inspect_driver
+    from .android_runtime import settled_screen
+    from .qa_runtime import AndroidContractAdapter, ContractRuntime
+
+    def observe():
+        return settled_screen(lambda: inspect_driver(driver, config), timeout=15)
+
+    require_offline_editor(driver, config, approved_offline_create)
+    start = time.monotonic()
+    initial = observe()
+    create, editor, contract = discover_editor(driver, config, initial, observe, approved_offline_create)
     flow = contract.flows[0]
     adapter = AndroidContractAdapter(driver, {**config, "dynamic_retries": 0}, contract)
     runtime = ContractRuntime(adapter, contract.model_dump())
-    offline()
+    require_offline_editor(driver, config, approved_offline_create)
     adapter.guard()
     title = adapter.find(flow.steps[0].locator)
     if title.text and str(title.get_attribute("showing-hint")).lower() != "true":
@@ -536,7 +555,7 @@ def run_local_record_probe(driver, config, *, approved_offline_create=False):
     actual = adapter.text(adapter.find(flow.steps[-1].locator))
     if actual != flow.steps[0].value:
         raise AssertionError("Relaunched record identity changed")
-    return dict(create=candidates[0], contract=contract.model_dump(exclude_none=True), checks=runtime.checks,
+    return dict(create=create, contract=contract.model_dump(exclude_none=True), checks=runtime.checks,
                 steps=runtime.steps, assertion_evidence=receipts, expected=flow.steps[0].value, actual=actual,
                 states=[hashlib.sha256(frame_key(s).encode()).hexdigest() for s in (initial, editor, observe())],
                 duration_s=round(time.monotonic()-start, 3))

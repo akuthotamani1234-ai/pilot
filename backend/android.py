@@ -563,6 +563,13 @@ def validate_mobile_config(config: dict) -> dict:
     if contract.get("test_mode") and not config.get("interaction_testing"):
         # Flows recorded in test mode may press undoable shop actions; they run only when this run is confirmed too.
         raise AndroidEnvironmentError("These flows were recorded in test mode. Tick the test-mode box to run them.")
+    offline_record = config.get("offline_record", False)
+    if not isinstance(offline_record, bool) or offline_record and (
+            mode != "installed" or not config.get("interaction_testing") or account_mode != "none"
+            or not re.fullmatch(r"emulator-\d+", device_id) or not package or config.get("fresh_start")
+            or config.get("requirements") or config.get("expected_values") or expectations
+            or config.get("test_all_discovered") or config.get("thorough")):
+        raise AndroidEnvironmentError("Offline record testing requires an isolated installed emulator app, test mode and no other scope.")
     if config.get("contract_only") and not any(contract[k] for k in ("flows", "rules", "checks")):
         raise AndroidEnvironmentError("Contract-only mode needs at least one configured check.")
     thorough = bool(config.get("thorough", False))

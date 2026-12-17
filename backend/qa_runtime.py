@@ -768,6 +768,9 @@ class AndroidContractAdapter:
             self.recovery = ActionRecovery(retries=int(self.config.get("dynamic_retries", 1) or 0))
 
         def click(found):
+            if self.config.get("offline_record"):
+                from .android_dynamic import require_offline_editor
+                require_offline_editor(self.driver, self.config, True)
             if self.active == "webview":
                 # Bring the control into view. Never click through a popup with a script.
                 self.driver.execute_script(
@@ -826,6 +829,11 @@ class AndroidContractAdapter:
         return take_alert(self.driver, wait_s)
 
     def fill(self, element, value):
+        if self.config.get("offline_record"):
+            from .android_dynamic import require_offline_editor
+            require_offline_editor(self.driver, self.config, True)
+            if element.text and str(element.get_attribute("showing-hint")).lower() != "true":
+                raise ValueError("Editor no longer blank")
         element.clear()
         # W3C sendKeys rejects an empty value on real UiAutomator2. Clearing is
         # the intended operation for a required-field/empty-input scenario.

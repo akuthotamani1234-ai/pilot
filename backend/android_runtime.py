@@ -464,6 +464,13 @@ class MobileRuntime:
         from .qa_runtime import AndroidContractAdapter, ContractRuntime, private_inputs
 
         contract = parse_contract(self.config.get("qa_contract"))
+        if self.config.get("offline_record"):
+            from .android_dynamic import require_offline_editor
+            require_offline_editor(self.driver, self.config, True)
+            if contract_id != "record_persistence" or not self.config.get("contract_only"):
+                raise ValueError("Unexpected offline operation")
+            # Never replay an interrupted or uncertain creation, including on resume.
+            (self.run_dir / ".private" / "record_started").touch(exist_ok=False)
         runtime = ContractRuntime(AndroidContractAdapter(self.driver, self.config, contract, stop_path=self.run_dir / "STOP"), contract.model_dump(), private_inputs(self.run_dir))
         runtime.timeline.case = self.case
         try:
