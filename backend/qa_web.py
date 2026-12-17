@@ -98,6 +98,7 @@ class BrowserContractAdapter:
         self.local_table_only = False
         self.search_destination = None
         self.search_status = None
+        self.search_response_url = None
         self.document_error = None
         self.document_statuses = []
         self.range_observation = None
@@ -118,6 +119,7 @@ class BrowserContractAdapter:
                     and request.url == self.search_destination and request.method == "GET"
                     and not request.redirected_from and 200 <= response.status < 300):
                 self.search_status = response.status
+                self.search_response_url = request.url
             if len(self.document_statuses) < 100:
                 self.document_statuses.append(response.status)
             if response.status >= 400 and self.document_error is None:
@@ -1153,6 +1155,11 @@ def run_contracts(run_dir, url, contract_value, headless=True, completed=None, s
                             record["document_statuses"] = runtime.adapter.document_statuses
                             if runtime.adapter.search_destination:
                                 record["retrieval_response"] = dict(method="GET", status=runtime.adapter.search_status)
+                                if (runtime.adapter.search_response_url
+                                        and any(s.action == "assert_identity" for s in flows[case["contract_id"]].steps)):
+                                    from .qa_values import fingerprint
+                                    record["retrieval_response"]["destination_digest"] = fingerprint(
+                                        runtime.adapter.search_response_url)
                         if runtime.adapter.document_error:
                             record["document_response_error"] = runtime.adapter.document_error
                         if cleanup:

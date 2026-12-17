@@ -1,14 +1,15 @@
 """Bind workflow receipts to the reviewed steps without exporting captured text."""
 
 import re
+from urllib.parse import urlsplit
 
 from .qa_values import fingerprint
 
 DIGEST = re.compile(r"[a-f0-9]{64}")
 
 
-def requirements(flow):
-    from .qa_contracts import facet_order_control
+def requirements(flow, url=None):
+    from .qa_contracts import facet_order_control, navigation_assertion
 
     steps = getattr(flow, "steps", ())
     facet = facet_order_control(steps) if getattr(flow, "basis", None) == "Reviewed item membership" else None
@@ -28,12 +29,15 @@ def requirements(flow):
         )
         if match:
             filter_key = [match[1], fingerprint(match[2])]
-    captures, checks = {}, {}
+    captures, checks, identities = {}, {}, {}
     inputs = []
     for index, step in enumerate(flow.steps, 1):
         identifier = f"{flow.id}:{index}"
         if step.action.startswith("capture_") or step.action == "snapshot_collection":
             captures[step.value] = {"source": identifier, "locator": step.locator.value, "variable": step.value}
+        if step.action == "capture_identity":
+            path = navigation_assertion(steps, index) if index < len(steps) else None
+            identities[step.value] = identity_digest(url, path)
         if step.reference:
             inputs.append({"step": identifier, **captures[step.reference]})
         if step.action.startswith("assert_"):
@@ -44,12 +48,35 @@ def requirements(flow):
                 "sort_column": step.sort_column,
                 "text": captures.get(step.value) if step.action in ("assert_same", "assert_identity") else None,
             }
+            if step.action == "assert_identity":
+                checks[identifier]["identity"] = identities.get(step.value)
             if facet and step.action in ("assert_membership", "assert_order"):
                 checks[identifier]["facet"] = [step.action, step.value, filter_key]
     return checks
 
 
-def matches_requirements(evidence, checks):
+def identity_digest(url, path):
+    """Use the reviewed origin and the exact guarded, query-free document path."""
+    from .qa_contracts import public_route_path
+
+    if not url or not path or not public_route_path(path):
+        return None
+    try:
+        entry = urlsplit(url)
+        if entry.scheme not in ("https", "http") or not entry.hostname or entry.username or entry.password:
+            return None
+        host = entry.hostname.encode("idna").decode("ascii")
+        if ":" in host:
+            host = f"[{host}]"
+        port = entry.port
+    except (ValueError, UnicodeError):
+        return None
+    if port is not None and port != (443 if entry.scheme == "https" else 80):
+        host += f":{port}"
+    return fingerprint(f"{entry.scheme}://{host}{path}")
+
+
+def matches_requirements(evidence, checks, retrieval=None):
     """Reject missing, substituted or inconsistent operand and input witnesses."""
     seen = {}
     sorted_rows = None
@@ -155,6 +182,19 @@ def matches_requirements(evidence, checks):
                 if len(set(numbers)) < 2 or numbers != sorted(numbers, reverse=expected == "descending"):
                     return False
                 sorted_rows = rows
+        if "identity" in spec:
+            expected = spec["identity"]
+            if (
+                not expected
+                or not isinstance(retrieval, dict)
+                or retrieval.get("destination_digest") != expected
+                or retrieval.get("method") != "GET"
+                or type(retrieval.get("status")) is not int
+                or not 200 <= retrieval["status"] < 300
+                or receipt.get("expected") != expected
+                or receipt.get("actual") != expected
+            ):
+                return False
         if spec["text"] is not None:
             value = receipt.get("text_capture")
             if not binding(value, spec["text"]):

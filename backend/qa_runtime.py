@@ -394,6 +394,7 @@ class ContractRuntime:
                                             raise ValueError("Record link changed after identity capture")
                                         self.adapter.search_destination = self.adapter.approved_destination
                                         self.adapter.search_status = None
+                                        self.adapter.search_response_url = None
                             self.adapter.tap(element)
                     elif step.action in ("check", "uncheck"):
                         element.set_checked(step.action == "check", timeout=5000)

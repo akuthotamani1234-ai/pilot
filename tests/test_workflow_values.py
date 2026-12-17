@@ -217,3 +217,77 @@ def test_facet_composition_reuses_existing_membership_and_sort_guards():
         parse_contract(
             dict(advanced_web=True, test_environment=True, flows=[composed], approved_web_ids=[composed["id"]])
         )
+
+
+@pytest.mark.parametrize("substitute", [False, True])
+def test_identity_receipt_cannot_substitute_product_11_for_approved_product_10(tmp_path, substitute):
+    import json
+
+    from backend.approved_web import classify, consistent_pass, flow_signature, freeze, reviewed_catalog_scope
+    from backend.qa_values import fingerprint
+    from backend.web_workflows import compose_record_identity
+
+    entry = "https://example.test/catalog"
+    base = "https://example.test"
+    destination = "/product/10"
+    legacy = dict(
+        id="record10",
+        title="Read product 10",
+        approved=True,
+        steps=[
+            dict(action="tap", locator=dict(strategy="css", value='a[href="/product/10"]')),
+            dict(action="assert_url", locator=dict(strategy="css", value="html"), value=destination),
+        ],
+    )
+    flow_raw = compose_record_identity(legacy)["contract"]["flows"][0]
+    contract = parse_contract(
+        dict(advanced_web=True, test_environment=True, flows=[flow_raw], approved_web_ids=[flow_raw["id"]])
+    )
+    flow = contract.flows[0]
+    case_id = "contract_" + flow.id
+    cases = [dict(id=case_id, contract_id=flow.id, tests=["test_" + case_id])]
+    freeze(contract, entry, tmp_path, cases)
+    asserted_identity = fingerprint(base + ("/product/11" if substitute else destination))
+    witness = fingerprint(asserted_identity)
+    common = dict(case_id=case_id, timestamp_ns=1, comparison="passed", state="postcondition")
+    row = dict(
+        id=case_id,
+        contract_id=flow.id,
+        outcome="passed",
+        checks=2,
+        document_statuses=[200, 200],
+        retrieval_response=dict(method="GET", status=200, destination_digest=fingerprint(base + destination)),
+        contract_evidence=[
+            dict(common, assertion_id=flow.id + ":3", type="assert_url", actual=destination, expected=destination),
+            dict(
+                common,
+                assertion_id=flow.id + ":4",
+                type="assert_identity",
+                actual=asserted_identity,
+                expected=asserted_identity,
+                expression="record_identity",
+                text_actual_digest=witness,
+                text_capture=dict(
+                    source=flow.id + ":1", variable="record_identity", digest=witness, locator='a[href="/product/10"]'
+                ),
+            ),
+        ],
+    )
+    (tmp_path / "qa_contracts.json").write_text(contract.model_dump_json())
+    (tmp_path / "test_cases.json").write_text(json.dumps(cases))
+
+    def credit():
+        (tmp_path / "results.json").write_text(json.dumps([row]))
+        return flow_signature(flow) in reviewed_catalog_scope([tmp_path], entry)
+
+    assert classify(row, flow, url=entry) == ("inconclusive" if substitute else "passed")
+    assert consistent_pass(row, cases[0]) is not substitute
+    assert credit() is not substitute
+
+    # A wrong or missing GET witness cannot authorize an otherwise coherent record.
+    row["retrieval_response"]["destination_digest"] = fingerprint(base + "/product/11")
+    assert classify(row, flow, url=entry) == "inconclusive"
+    assert not credit()
+    del row["retrieval_response"]["destination_digest"]
+    assert not consistent_pass(row, cases[0])
+    assert not credit()

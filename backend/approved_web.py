@@ -68,7 +68,7 @@ def freeze(contract, url, root, cases):
     scopes = coverage_scope(contract)
     from .workflow_evidence import requirements
     for case, plan, flow in zip(cases, json.loads(data), contract.flows):
-        checks = requirements(flow)
+        checks = requirements(flow, url)
         if checks:
             case["workflow_checks"] = checks
         if case["contract_id"] in scopes:
@@ -94,7 +94,7 @@ def validate(contract, state):
             or any(c.get("manifest_digest") != digest or c.get("contract_id") != plan["instruction_id"]
                    or c.get("required_assertions") != plan["assertion_ids"]
                    or c.get("tests") != ["test_" + plan["case_id"]]
-                   or ("workflow_checks" in c and c["workflow_checks"] != requirements(flow))
+                   or ("workflow_checks" in c and c["workflow_checks"] != requirements(flow, state["url"]))
                    for c, plan, flow in zip(cases, json.loads(data), contract.flows))
             or read_json(Path(state["run_dir"]) / "approved_cases.json", None) != json.loads(data)):
         raise ValueError("Execution scope differs from the approved case manifest")
@@ -115,7 +115,7 @@ def approved_get_witness(row):
     return response.get("method") == "GET" and type(status) is int and 200 <= status < 300
 
 
-def classify(record, flow):
+def classify(record, flow, *, url=None):
     failure = record.get("document_response_error") or {}
     if failure.get("context") == "approved_navigation" and 500 <= failure["status"] < 600:
         return "failed"
@@ -123,8 +123,8 @@ def classify(record, flow):
         return "inconclusive"
     evidence = record.get("contract_evidence", [])
     from .workflow_evidence import matches_requirements, requirements
-    checks = requirements(flow)
-    if checks and not matches_requirements(evidence, checks):
+    checks = requirements(flow, url)
+    if checks and not matches_requirements(evidence, checks, record.get("retrieval_response")):
         return "inconclusive"
     if (flow.basis == "Declared document destination"
             or any(step.action == "assert_identity" for step in getattr(flow, "steps", ()))) and (
@@ -161,7 +161,7 @@ def classify(record, flow):
 
 
 def finish(record, runtime, flow, secrets):
-    record["outcome"] = classify(record, flow)
+    record["outcome"] = classify(record, flow, url=getattr(getattr(runtime, "adapter", None), "start_url", None))
     if record["outcome"] == "inconclusive":
         record["error"] = "Required assertion evidence was incomplete or automation failed."
     elif record["outcome"] != "passed":
@@ -239,10 +239,12 @@ def consistent_pass(row, case=None):
         return False
     if case and (ids != case.get("required_assertions") or case["id"] != row.get("id")):
         return False
+    if any(item.get("type") == "assert_identity" for item in evidence) and not case:
+        return False
     if case:
         from .workflow_evidence import matches_requirements
         checks = case.get("workflow_checks")
-        if checks and not matches_requirements(evidence, checks):
+        if checks and not matches_requirements(evidence, checks, row.get("retrieval_response")):
             return False
         if not checks and any(item.get("type") in ("assert_relation", "assert_identity") for item in evidence):
             return False
@@ -307,7 +309,7 @@ def verified_options(root, url):
     for flow, row in zip(contract.flows, rows):
         if flow.basis != "Approved option retention":
             continue
-        if row["outcome"] != "passed" or classify(row, flow) != "passed" or not document_witness(row):
+        if row["outcome"] != "passed" or classify(row, flow, url=url) != "passed" or not document_witness(row):
             raise ValueError("Resolve failed, uncertain or pre-document-gate cases before extending the sample")
         selected = [(s.locator.value, s.value) for s in flow.steps if s.action == "select"]
         asserted = [(s.locator.value, s.value) for s in flow.steps if s.action == "assert_value"]
@@ -426,11 +428,11 @@ def reviewed_catalog_scope(roots, url):
             raise ValueError("Incomplete prior run")
         pure_root_option_batch &= all(
             flow.basis == "Approved option retention" and property_start(flow.steps) == 0
-            and row["outcome"] == "passed" and classify(row, flow) == "passed" and document_witness(row)
+            and row["outcome"] == "passed" and classify(row, flow, url=url) == "passed" and document_witness(row)
             for flow, row in zip(contract.flows, rows))
         for flow, row in zip(contract.flows, rows):
             signature = flow_signature(flow)
-            if row["outcome"] == "passed" and classify(row, flow) == "passed":
+            if row["outcome"] == "passed" and classify(row, flow, url=url) == "passed":
                 if document_witness(row):
                     verified.add(signature)
                 # Pre-gate passes are historical, not verified or contradictory outcomes.
