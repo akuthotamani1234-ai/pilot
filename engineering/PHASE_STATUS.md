@@ -65,3 +65,7 @@ B remains open, holdout failed at 8f789aa (0/34 minimum scenarios generated). 01
 
 ### Local model verified · 17 December 2026
 Ollama availability resolved. B remains failed on a fresh independent sample. Subsequent route diagnostics cannot replace blind acceptance. Independent progress includes validated-history scheduling, offline parallel and requirement regressions and mandatory Android functional scope. No later gate accepted. No deployment recommendation.
+
+### Continuation from 91343807
+
+See engineering/ISSUE_GATE_LEDGER.md for Android persistence, private Oscar parity and the four-round Web Scraper receipt audit. Independent Gate B remains failed. Gate C remains partial. No release or phase promotion.

@@ -165,3 +165,7 @@ See ISSUE_GATE_LEDGER.md and runs/gate-b/correction-evidence.zip. Recovered two 
 
 ### Live inference and blind evaluation · 17 December 2026
 See ISSUE_GATE_LEDGER.md for exact commits, validation commands, exclusions and receipt hashes. Actual llama3.1:8b model selection led to a verified Magento comparison. Cumulative historical receipts increased from two to six including an independent known-item search. TestMu's frozen blind sample failed 0/8. Three exact document routes were verified only after the blind run. 155 focused checks passed, one skipped. Evidence remains in runs/gate-b/live-inference.zip.
+
+### Continuation from 91343807
+
+The continuation entry in engineering/ISSUE_GATE_LEDGER.md indexes runs/next/measure.log, runs/next/parity/summary.json and runs/android_local_probe_02/android_results.jsonl. Web Scraper grew from 6 to 28 reviewed signatures within one property family. Oscar grew from 3 to 13 across two bases. Android persistence passed two assertions with insufficient overall evidence. No independent acceptance credit.
