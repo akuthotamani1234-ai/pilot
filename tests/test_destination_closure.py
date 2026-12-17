@@ -189,6 +189,17 @@ def test_verified_cases_do_not_consume_new_batch_slots():
     assert data["closure"]["discovery_gaps"] == 1
     assert data["closure"]["complete_site_claim"] is False
     assert data["batch"]["deferred"] == 0
+    web.schedule_autonomous_cases(follow, follow_review, data, covered)
+    assert data["closure"]["total"] == 125
+    assert data["closure"]["verified"] == 100
+    covered.update(flow_signature(Flow.model_validate(f)) for f in follow)
+    assert web.schedule_autonomous_cases(follow, follow_review, data, covered) == ([], [])
+    web.schedule_autonomous_cases([], [], data, covered)
+    assert data["closure"]["verified"] == 25
+    assert data["closure"]["historical_receipts"] == 125
+    changed = dict(follow[0], steps=[step("assert_text", "h1", "changed")])
+    assert web.schedule_autonomous_cases([changed], follow_review, data, covered)[0] == [changed]
+    assert data["closure"]["verified"] == 0
 
 
 def test_destination_initial_conditions_are_not_reported_as_defects():

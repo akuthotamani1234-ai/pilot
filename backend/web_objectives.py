@@ -875,7 +875,21 @@ def proof_scope(flow):
 
 def schedule_autonomous_cases(flows, review, data, verified_scope=None):
     """Separate the observed proposal inventory from an individually approved batch."""
-    from .approved_web import catalog_gap
+    from .approved_web import catalog_gap, flow_signature
+    from .qa_contracts import Flow
+
+    # A caller may re-submit the already selected batch. Preserve the original
+    # denominator only for identical execution semantics and evidence.
+    def batch_key(items):
+        digest = hashlib.sha256()
+        for item in items:
+            digest.update(item["id"].encode() + b"\0")
+            digest.update(flow_signature(Flow.model_validate(item)).encode() + b"\0")
+        digest.update(b"scope" if verified_scope is not None else b"initial")
+        for signature in sorted(verified_scope or ()):
+            digest.update(signature.encode() + b"\0")
+        return digest.hexdigest()
+
 
     coverage = catalog_gap(flows, verified_scope if verified_scope is not None else set())
     remaining = set(coverage["missing"])
@@ -884,7 +898,11 @@ def schedule_autonomous_cases(flows, review, data, verified_scope=None):
     # option selection/readback, while retaining the latter for explicit review.
     pending.sort(key=lambda flow: proof_scope(flow) == "control_property")
     selected = pending[:MAX_APPROVED_BATCH]
-    data["batch"] = dict(proposed=len(flows), previously_verified=coverage["verified"],
+    key = batch_key(selected)
+    if len(selected) == len(flows) and data.get("batch", {}).get("selection_digest") == key:
+        by_id = {item["id"]: item for item in review}
+        return selected, [by_id[f["id"]] for f in selected]
+    data["batch"] = dict(selection_digest=key, proposed=len(flows), previously_verified=coverage["verified"],
                          scheduled=len(selected), deferred=len(pending)-len(selected),
                          deferred_ids=[f["id"] for f in pending[MAX_APPROVED_BATCH:]])
     # Proposal coverage is not discovered-functionality coverage. Until there is an
@@ -1684,6 +1702,10 @@ def walk_public_graph(page, model, entry, initial_state, records, links, pages, 
                     scheduled.add(address(child))
             scheduled.update(map(address, children))
             queue.extend(children)
+            if prior_paths and children:
+                # Stable partition at every expansion. Keep old paths as
+                # fallback dependencies, never treat them as proof.
+                queue = deque(sorted(queue, key=lambda e: route_value(address(e)) in prior_paths))
         except AccessRestricted:
             model.data.update(incomplete=True, discovery_error=dict(status="blocked", reason="destination_restricted"))
             gaps.append(dict(path=urlsplit(destination).path, reason="access_restricted", status="Blocked"))
