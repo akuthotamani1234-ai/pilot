@@ -1168,6 +1168,8 @@ def autonomous_plan(url, *, exploration_budget=0, exploration_depth=4, page_budg
                 flows.extend(relationship_flows(candidates, model.data, expand_options=True)
                              if verified_scope is not None else relationship_flows(candidates, model.data))
             if prior is None and not target:
+                from .web_workflows import compose_facet_order
+                flows.extend(compose_facet_order(flows))
                 model.data["composition_entry"] = model.previous
                 for sample in observed_tables(page):
                     atomic = table_cases(sample, page.url, planner=planner, data=model.data)

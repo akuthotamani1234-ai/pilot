@@ -109,6 +109,12 @@ def document_witness(row):
             and not row.get("document_response_error"))
 
 
+def approved_get_witness(row):
+    response = row.get("retrieval_response") or {}
+    status = response.get("status")
+    return response.get("method") == "GET" and type(status) is int and 200 <= status < 300
+
+
 def classify(record, flow):
     failure = record.get("document_response_error") or {}
     if failure.get("context") == "approved_navigation" and 500 <= failure["status"] < 600:
@@ -120,11 +126,10 @@ def classify(record, flow):
     checks = requirements(flow)
     if checks and not matches_requirements(evidence, checks):
         return "inconclusive"
-    if flow.basis == "Declared document destination" and record.get("outcome") == "passed":
-        response = record.get("retrieval_response") or {}
-        status = response.get("status")
-        if response.get("method") != "GET" or type(status) is not int or not 200 <= status < 300:
-            return "inconclusive"
+    if (flow.basis == "Declared document destination"
+            or any(step.action == "assert_identity" for step in getattr(flow, "steps", ()))) and (
+                record.get("outcome") == "passed" and not approved_get_witness(record)):
+        return "inconclusive"
     assertions = [(i, s) for i, s in enumerate(flow.steps, 1) if s.action.startswith("assert_")]
     for (index, step), item in zip(assertions, evidence):
         actual = item.get("actual")
@@ -225,6 +230,8 @@ def consistent_pass(row, case=None):
             or ("document_statuses" in row and not document_witness(row))):
         return False
     evidence = row.get("contract_evidence") or []
+    if any(item.get("type") == "assert_identity" for item in evidence) and not approved_get_witness(row):
+        return False
     if not evidence or len(evidence) != row.get("checks"):
         return False
     ids = [e.get("assertion_id") for e in evidence]

@@ -415,13 +415,16 @@ class BrowserContractAdapter:
         self.filter_locator = membership_control(flow.steps)
         if self.filter_locator is None:
             raise ValueError("Membership filter is not independently specified")
-        from .qa_contracts import property_start
+        from .qa_contracts import facet_order_control, property_start
+        self.facet_order_active = facet_order_control(flow.steps) is not None
         start = property_start(flow.steps)
         self.membership_path = next((step.value for step in reversed(flow.steps[:start])
                                      if step.action == "assert_url"), urlsplit(self.start_url).path or "/")
         self.item_metadata = {}
         self.initial_items = None
         self.membership_trace = []
+        self.membership_observation = None
+        self.order_observation = None
         pending = {}
 
         def remember(request):
@@ -466,6 +469,8 @@ class BrowserContractAdapter:
         self.page.on("response", collect)
 
     def observe_membership(self, locator, phase):
+        from .qa_values import fingerprint
+        self.membership_observation = None
         if urlsplit(self.page.url).path != self.membership_path:
             return None
         field = self.find(self.filter_locator, optional=True)
@@ -483,6 +488,8 @@ class BrowserContractAdapter:
         if any(len(values) != 1 for values in facts):
             return None
         matches = sum(value in values for values in facts)
+        self.membership_observation = dict(kind=kind, value=fingerprint(value), checked=field.is_checked(),
+            rows=[fingerprint(key) for key in ids], matches=[value in values for values in facts])
         if phase == "mixed":
             if not 0 < matches < len(ids):
                 return None
@@ -620,12 +627,25 @@ class BrowserContractAdapter:
             return self.observe_membership(locator, step.value)
         if step.action == "assert_order":
             import re
-            labels = [v.strip() for v in locator.all_inner_texts()]
+            from .qa_values import fingerprint
+            self.order_observation = None
+            pairs = []
+            if getattr(self, "facet_order_active", False):
+                pairs = locator.evaluate_all("""es=>es.map(e=>{
+                    const a=e.closest('a[href]');
+                    return [e.innerText.trim(),a&&a.origin===location.origin?a.pathname.split('/').pop():null];
+                })""")
+                labels = [pair[0] for pair in pairs]
+            else:
+                labels = [v.strip() for v in locator.all_inner_texts()]
             if not labels or any(not re.fullmatch(r"[^\d\s]\s*\d+(?:\.\d{1,2})?", v) for v in labels):
                 return None
             numbers = [displayed_number(v) for v in labels]
             if len({v[0] for v in labels}) != 1 or len(set(numbers)) < 2:
                 return None
+            if pairs and all(pair[1] for pair in pairs):
+                self.order_observation = dict(rows=[fingerprint(pair[1]) for pair in pairs],
+                                              values=[str(v) for v in numbers])
             if numbers == sorted(numbers):
                 return "ascending"
             if numbers == sorted(numbers, reverse=True):

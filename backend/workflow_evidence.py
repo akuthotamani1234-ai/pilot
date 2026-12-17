@@ -8,14 +8,26 @@ DIGEST = re.compile(r"[a-f0-9]{64}")
 
 
 def requirements(flow):
+    from .qa_contracts import facet_order_control
+
+    steps = getattr(flow, "steps", ())
+    facet = facet_order_control(steps) if getattr(flow, "basis", None) == "Reviewed item membership" else None
     if not (
-        getattr(flow, "workflow", False)
+        facet
+        or getattr(flow, "workflow", False)
         or any(
             getattr(s, "reference", None) or getattr(s, "relation", None) or s.action == "assert_identity"
             for s in getattr(flow, "steps", ())
         )
     ):
         return {}
+    filter_key = None
+    if facet:
+        match = re.fullmatch(
+            r'input\[type=checkbox\]\[name="(category|brand)_id"\]\[value="([\w-]+)"\]', facet[0].locator.value
+        )
+        if match:
+            filter_key = [match[1], fingerprint(match[2])]
     captures, checks = {}, {}
     inputs = []
     for index, step in enumerate(flow.steps, 1):
@@ -32,12 +44,16 @@ def requirements(flow):
                 "sort_column": step.sort_column,
                 "text": captures.get(step.value) if step.action in ("assert_same", "assert_identity") else None,
             }
+            if facet and step.action in ("assert_membership", "assert_order"):
+                checks[identifier]["facet"] = [step.action, step.value, filter_key]
     return checks
 
 
 def matches_requirements(evidence, checks):
     """Reject missing, substituted or inconsistent operand and input witnesses."""
     seen = {}
+    sorted_rows = None
+    filtered_rows = None
 
     def binding(receipt, required):
         if not isinstance(receipt, dict):
@@ -84,10 +100,71 @@ def matches_requirements(evidence, checks):
             for value in (collections if spec["relation"] == "monotonic" else collections[-1:])
         ):
             return False
+        if "facet" in spec and receipt.get("comparison") == "passed":
+            action, expected, key = spec["facet"]
+            witness = receipt.get("facet_observation")
+            if key is None or not isinstance(witness, dict) or receipt.get("expected") != expected:
+                return False
+            rows = witness.get("rows")
+            if (
+                not isinstance(rows, list)
+                or not rows
+                or any(not isinstance(item, str) or not DIGEST.fullmatch(item) for item in rows)
+                or len(set(rows)) != len(rows)
+            ):
+                return False
+            if action == "assert_membership":
+                hits = witness.get("matches")
+                if (
+                    [witness.get("kind"), witness.get("value")] != key
+                    or not isinstance(hits, list)
+                    or len(rows) != len(hits)
+                    or any(type(hit) is not bool for hit in hits)
+                ):
+                    return False
+                if expected == "mixed":
+                    if witness.get("checked") is not False or not (any(hits) and not all(hits)):
+                        return False
+                elif (
+                    witness.get("checked") is not True
+                    or not all(hits)
+                    or (sorted_rows is not None and rows != sorted_rows)
+                ):
+                    return False
+                if expected == "matching" and sorted_rows is None:
+                    filtered_rows = rows
+            else:
+                from .qa_contracts import finite_decimal
+
+                original = receipt.get("facet_before_order")
+                if (
+                    not isinstance(original, dict)
+                    or not filtered_rows
+                    or original.get("rows") != filtered_rows
+                    or original["rows"] == rows
+                ):
+                    return False
+
+                raw = witness.get("values")
+                if not isinstance(raw, list) or len(raw) != len(rows):
+                    return False
+                try:
+                    numbers = [finite_decimal(value) for value in raw]
+                except ValueError:
+                    return False
+                if len(set(numbers)) < 2 or numbers != sorted(numbers, reverse=expected == "descending"):
+                    return False
+                sorted_rows = rows
         if spec["text"] is not None:
             value = receipt.get("text_capture")
             if not binding(value, spec["text"]):
                 return False
-            if receipt.get("comparison") == "passed" and receipt.get("text_actual_digest") != value["digest"]:
-                return False
+            if receipt.get("comparison") == "passed":
+                if receipt.get("text_actual_digest") != value["digest"]:
+                    return False
+                if receipt.get("type") == "assert_identity" and any(
+                    not isinstance(receipt.get(field), str) or fingerprint(receipt[field]) != value["digest"]
+                    for field in ("expected", "actual")
+                ):
+                    return False
     return True

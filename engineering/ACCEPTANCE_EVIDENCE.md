@@ -189,3 +189,7 @@ See runs/composition/evidence/exec/results.json and runs/composition/hockey/exec
 ### Bounded composition evidence
 
 See runs/bounded/evidence.sha256 and ISSUE_GATE_LEDGER.md. Practice Automation passed 11 composed assertions, Hockey Teams passed ten compatibility assertions, and six negative receipt variants earned no pass credit. Diagnostic scope only.
+
+### Review corrections
+
+See ISSUE_GATE_LEDGER.md and runs/review-fixes/evidence.sha256. The three diagnostics passed 28 assertions across seven workflows. Modified receipts earned zero coverage.

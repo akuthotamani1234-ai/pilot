@@ -89,3 +89,7 @@ M1 and M2 increments are in development. Two composed workflows passed on Practi
 ### Gate B after d0fd92c
 
 Reported-view completeness and combined sort, pagination and search passed on a known diagnostic application. Internal closure verified four bound combinations. Implementation review and independent acceptance remain open. See ISSUE_GATE_LEDGER.md.
+
+### Gate B corrections after bebc620
+
+Receipt integrity, canonical record identity and dedicated facet plus sort have targeted live evidence. Awaiting independent verification of the corrections. No new holdout or phase promotion.

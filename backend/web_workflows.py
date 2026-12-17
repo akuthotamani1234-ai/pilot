@@ -196,3 +196,30 @@ def compose_record_identity(flow):
     title = "Verify the selected record retains its identity on the detail page"
     return dict(contract=dict(flows=[dict(flow, id=key, steps=composed, title=title)]),
                 review=[dict(id=key, steps=[title, "Compare the captured record link with the detail declaration"])])
+
+
+def compose_facet_order(proposals):
+    """Compose the existing membership and numeric-order operations in one browser case."""
+    from .qa_contracts import Flow, facet_order_control
+
+    results = []
+    sorter = next((flow for flow in proposals if flow.get("basis") == "Declared numeric ordering"), None)
+    if not sorter:
+        return results
+    steps = sorter["steps"]
+    binding = next(((step, steps[i+2]) for i,step in enumerate(steps[:-2])
+                    if step["action"]=="select" and step["value"]=="price,desc"
+                    and steps[i+2]["action"]=="assert_order"), None)
+    if not binding:
+        return results
+    for proposal in proposals:
+        if proposal.get("basis") != "Reviewed item membership":
+            continue
+        stem = proposal["steps"][:5]
+        steps = [*stem, *binding, stem[-1]]
+        identifier = "facet_order_" + digest(steps)
+        title = "Filter an attributed facet, sort the results, and recheck membership"
+        flow = dict(proposal,id=identifier,title=title,steps=steps)
+        if facet_order_control(Flow.model_validate(flow).steps):
+            results.append(flow)
+    return results

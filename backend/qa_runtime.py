@@ -106,8 +106,11 @@ class ContractRuntime:
         if flow.workflow:
             self.adapter.bind_collection_workflow(flow)
         from .qa_values import Captured, collection_relation, fingerprint
+        from .qa_contracts import facet_order_control
+        facet = facet_order_control(flow.steps) if flow.basis == "Reviewed item membership" else None
         texts = self.case_texts
         inputs = []
+        facet_before_order = None
         for index, step in enumerate(flow.steps, 1):
             with self.timeline.action(step.model_dump(), index, flow.id):
                 reviewed_sort = False
@@ -189,14 +192,17 @@ class ContractRuntime:
                             if step.purpose!="test_form":
                                 self.adapter.validate_control(self._find(step.locator), action)
                         elif (step.action == "select" and self.contract.advanced_web and
-                                flow.basis in ("Reviewed price sort direction", "Declared numeric ordering")):
+                                (flow.basis in ("Reviewed price sort direction", "Declared numeric ordering")
+                                 or facet and facet[1] == step)):
                             self.adapter.validate_price_sort(self._find(step.locator), step.value)
-                            if flow.basis == "Declared numeric ordering":
+                            if flow.basis == "Declared numeric ordering" or facet:
                                 witness = next((future for future in flow.steps[index:]
                                                 if future.action == "assert_order"), None)
                                 if witness is not None:
                                     self.adapter.wait_for_order_witness(
                                         witness, timeout_s=min(14, max(0, self.deadline - time.monotonic())))
+                                    if facet:
+                                        facet_before_order = self.adapter.order_observation
                         elif not reviewed_sort:
                             self.adapter.validate_control(self._find(step.locator), action)
                         if step.action != "tap":
@@ -279,6 +285,12 @@ class ContractRuntime:
                             self.assertion.update(actual=actual, timestamp_ns=time.time_ns())
                             if "text_capture" in self.assertion and actual is not None:
                                 self.assertion["text_actual_digest"] = fingerprint(actual)
+                            if facet and step.action in ("assert_membership","assert_order"):
+                                self.assertion["facet_observation"] = (
+                                    self.adapter.membership_observation if step.action == "assert_membership"
+                                    else self.adapter.order_observation)
+                                if step.action == "assert_order":
+                                    self.assertion["facet_before_order"] = facet_before_order
                             if step.action == "assert_range_rejected":
                                 self.assertion["range_observation"] = self.adapter.range_observation
                             if step.action == "assert_rows" and actual is not None:

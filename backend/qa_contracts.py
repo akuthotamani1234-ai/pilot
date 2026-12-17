@@ -362,8 +362,27 @@ def property_start(steps):
     return index
 
 
+def facet_order_control(steps):
+    """Return the approved numeric order binding for a composed facet workflow."""
+    local = steps[property_start(steps):]
+    if [s.action for s in local] != ["assert_checked", "assert_membership", "check", "assert_checked",
+                                     "assert_membership", "select", "assert_order", "assert_membership"]:
+        return None
+    if ([local[i].value for i in (0,1,3,4,7)] != ["false","mixed","true","matching","matching"]
+            or not local[0].locator or not local[1].locator or not local[5].locator or not local[6].locator
+            or any(local[i].locator != local[0].locator for i in (2,3))
+            or any(local[i].locator != local[1].locator for i in (4,7))
+            or local[5].value not in ("price,asc","price,desc")
+            or local[6].value != ("ascending" if local[5].value.endswith("asc") else "descending")):
+        return None
+    return local[0], local[5], local[6]
+
+
 def membership_control(steps):
     """Require the complete filter/membership/restore oracle on one destination."""
+    composed = facet_order_control(steps)
+    if composed:
+        return composed[0].locator
     start = property_start(steps)
     local = steps[start:]
     actions = ["assert_checked", "assert_membership", "check", "assert_checked",

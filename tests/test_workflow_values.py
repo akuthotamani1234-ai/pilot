@@ -162,3 +162,58 @@ def test_record_identity_composition_binds_capture_to_the_same_link():
     with pytest.raises(ValueError, match="same approved public record link"):
         parse()
     assert flow["steps"][0]["action"] == "tap"
+
+
+def test_facet_composition_reuses_existing_membership_and_sort_guards():
+    from backend.qa_contracts import facet_order_control, membership_control
+    from backend.web_workflows import compose_facet_order
+
+    def step(action, locator, value=None):
+        return dict(action=action, locator=dict(strategy="css", value=locator), value=value)
+
+    field = 'input[type=checkbox][name="category_id"][value="allowed"]'
+    rows = "a[href] h5"
+    facet = dict(
+        id="facet",
+        title="Filter",
+        basis="Reviewed item membership",
+        approved=True,
+        steps=[
+            step("assert_checked", field, "false"),
+            step("assert_membership", rows, "mixed"),
+            step("check", field),
+            step("assert_checked", field, "true"),
+            step("assert_membership", rows, "matching"),
+            step("uncheck", field),
+            step("assert_checked", field, "false"),
+            step("assert_membership", rows, "restored"),
+        ],
+    )
+    sort = dict(
+        id="sorter",
+        title="Sort",
+        basis="Declared numeric ordering",
+        approved=True,
+        steps=[
+            step("select", "select", "price,desc"),
+            step("assert_value", "select", "price,desc"),
+            step("assert_order", ".price", "descending"),
+        ],
+    )
+    (composed,) = compose_facet_order([facet, sort])
+    contract = parse_contract(
+        dict(
+            advanced_web=True,
+            test_environment=True,
+            flows=[facet, composed],
+            approved_web_ids=[facet["id"], composed["id"]],
+        )
+    )
+    assert membership_control(contract.flows[0].steps)
+    assert facet_order_control(contract.flows[1].steps)
+    assert compose_facet_order([facet]) == []
+    composed["steps"][-1]["locator"]["value"] = ".different"
+    with pytest.raises(ValueError, match="Membership requires"):
+        parse_contract(
+            dict(advanced_web=True, test_environment=True, flows=[composed], approved_web_ids=[composed["id"]])
+        )
