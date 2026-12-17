@@ -27,6 +27,7 @@ def business_objective(case):
 def case_verdict(case, rows, *, preflight=None):
     from .assert_strength import verification_credit
     from .approved_web import consistent_pass
+    from .web_objectives import CONTROL_PROPERTY_BASES
 
     preflight = preflight or case.get("preflight_issue")
     if preflight:
@@ -44,9 +45,12 @@ def case_verdict(case, rows, *, preflight=None):
         if (row.get("file") != "qa_contracts.json" or row.get("contract_id") != case.get("contract_id")
                 or not case.get("expected_checks") or not consistent_pass(row, case)):
             return Verdict("Inconclusive", "inconclusive", "Missing or invalid mandatory approved assertion evidence.")
-        if not any(item.get("state") == "postcondition" and item.get("type") not in ("assert_visible", "assert_enabled")
-                   for item in row["contract_evidence"]):
-            return Verdict("Passed", "interaction_passed", "Approved control observation verified.")
+        control_only = case.get("expected_source") in CONTROL_PROPERTY_BASES
+        if control_only or not any(
+            item.get("state") == "postcondition" and item.get("type") not in ("assert_visible", "assert_enabled")
+            for item in row["contract_evidence"]
+        ):
+            return Verdict("Passed", "control_verified", "Approved control property verified.")
         return Verdict("Passed", "business_verified", "All mandatory approved assertions have runtime evidence.")
     failed = next((r for r in rows if r.get("outcome") in ("failed", "error")), None)
     if failed is not None:

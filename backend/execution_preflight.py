@@ -53,7 +53,7 @@ def ai_status(requested: str = "", model: str = "", api_key: str = "") -> dict:
                    recovery="" if ok else "start_ollama")
         if ok and not model:
             out["model"] = entry["installed"][0]
-        if ok and model and model not in entry.get("installed", []):
+        if ok and model and model.removesuffix(":latest") not in entry.get("installed", []):
             out.update(ready=False, reason=f"The local model '{model}' is not installed in Ollama.",
                        recovery="choose_model")
         return out
@@ -95,22 +95,34 @@ def probe_provider(ai: dict, key: str) -> dict:
         if _READY_UNTIL.get(identity, 0) > time.monotonic():
             return ai
     try:
-        llm._ask_once("Reply with OK.", "", 0, timeout_s=12, config=replace(settings, **options))
+        args = {"max_output": 8, "keep_alive": "2m"} if provider == "ollama" else {}
+        started = time.monotonic()
+        answer, tokens_in, tokens_out = llm._ask_once(
+            "Reply with OK.", "", 0, timeout_s=30 if args else 12,
+            config=replace(settings, **options), **args)
+        if not isinstance(answer, str) or not answer.strip():
+            raise llm.LLMError("The provider returned no text.", diagnostics={"classification": "empty_completion"})
     except llm.LLMError as error:
         diagnostics = error.diagnostics or {}
         category = diagnostics.get("classification", "provider")
         code = diagnostics.get("error_code")
-        reason = (f"{provider} credits are exhausted ({code or 'insufficient_quota'}). "
-                  "Restore project credits or enter a funded API key, then retry."
-                  if category == "quota" else
-                  f"{provider} readiness check failed ({code or category}). Check the selected model, key and provider availability.")
+        if provider == "ollama":
+            reason = (f"Ollama inference check failed ({code or category}). "
+                      "Try a smaller installed model or confirm the selected model responds locally.")
+        elif category == "quota":
+            reason = (f"{provider} credits are exhausted ({code or 'insufficient_quota'}). "
+                      "Restore project credits or enter a funded API key, then retry.")
+        else:
+            reason = (f"{provider} readiness check failed ({code or category}). "
+                      "Check the selected model, key and provider availability.")
         return dict(ai, ready=False, reason=reason, diagnostics=diagnostics,
                     recovery="api_key" if category in ("quota", "credentials") else "choose_ai")
     with _READY_LOCK:
         if len(_READY_UNTIL) >= 128:
             _READY_UNTIL.clear()
         _READY_UNTIL[identity] = time.monotonic() + 15
-    return ai
+    return dict(ai, probe_usage={"input_tokens": tokens_in, "output_tokens": tokens_out,
+                                 "elapsed_s": round(time.monotonic() - started, 3)})
 
 
 _BROWSER_CACHE: dict = {}

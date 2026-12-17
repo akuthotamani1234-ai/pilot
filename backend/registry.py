@@ -453,7 +453,7 @@ def record_outcomes(reg: dict, cases: list[dict], crawl: dict | None = None, res
         elif ("Passed" in st or "Flaky" in st) and not any(x["strong"] for x in checked
                                                            if x["status"] in ("Passed", "Flaky")):
             # Distinguish weak smoke from interaction-only (strong fill asserts, no business outcome).
-            interaction = any(x.get("verification") == "interaction_passed" for x in checked
+            interaction = any(x.get("verification") in ("interaction_passed", "control_verified") for x in checked
                               if x["status"] in ("Passed", "Flaky"))
             f["status"], f["why"] = ("interaction" if interaction else "smoke"), (
                 "Interaction or input check completed. Business outcome remains unverified."

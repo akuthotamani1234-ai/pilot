@@ -1628,18 +1628,19 @@ def ai_feature_labels(reg: dict) -> int:
 
 
 def ai_flows(pages: list[dict]) -> list[dict]:
-    """LARGE (20) large end-to-end test cases designed by the AI for the whole site (raises LLMError if it fails).
+    """Design site-wide journeys up to the configured run budget.
     The answer is validated (AICase) - a malformed one gets one corrective retry, then the rules are used."""
     by_slug = {p["slug"]: p for p in pages}
     wanted = settings.requirements.strip() or "(none given - design from what the website offers)"
     observed = (_site_summary(pages) + "\n" + settings.requirements).casefold()
+    limit = min(LARGE, max(1, settings.max_test_cases))
     answer = [c.model_dump() for c in ask_structured(
-        load_prompt("test_design").format(n=LARGE, site=_site_summary(pages), requirements=wanted[:4000]),
+        load_prompt("test_design").format(n=limit, site=_site_summary(pages), requirements=wanted[:4000]),
         list[AICase], system=SYSTEM, agent="test_design", page="site")]
     from ..features import page_features
     kinds = [{f["kind"] for f in page_features(p)} for p in pages]
     real = []
-    for c in answer[:LARGE]:
+    for c in answer[:limit]:
         missing = _invented(c, pages, kinds)
         if missing:
             print(f"  [test-design] AI test case unsupported - {missing}: {str(c['title'])[:80]}")
@@ -2421,16 +2422,19 @@ def test_design_agent(state: QAState) -> QAState:
     feats = site_feature_cases(full)
     learned = learned_cases(full)  # every control whose effect exploring learned: it must do it again
     checks = builtin_checks(full) if full else []
+    from ..my_tests import load as load_my_tests
+    instructions = load_my_tests(state.get("site_key") or "")
+    focused_instructions = bool(settings.objective_focus and instructions)
     ai, mode = [], "built-in rules"
-    if full and llm_enabled():
+    if full and not focused_instructions and llm_enabled():
         try:
             ai, mode = ai_flows(full), "built-in rules + AI"
         except (LLMError, json.JSONDecodeError, ValueError) as e:
             print(f"  [test-design] AI failed: {e} — using built-in rules")
             mode = "built-in rules (the AI failed)"
-    from ..my_tests import load as load_my_tests  # your own tests in plain English (kept per website)
-    mine = my_test_cases(opened_pages, load_my_tests(state.get("site_key") or ""), start=len(ai) + 1,
-                         run_dir=state.get("run_dir"))
+    mine = my_test_cases(opened_pages, instructions, start=len(ai) + 1, run_dir=state.get("run_dir"))
+    if focused_instructions and llm_enabled():
+        mode = "built-in rules + AI for supplied instructions"
     if req_tests:  # (hybrid testing: the approved requirement scenarios first, then everything exploring found)
         mine = requirement_tests.label(
             my_test_cases(opened_pages, req_tests, start=len(ai) + len(mine) + 1, run_dir=state.get("run_dir")),

@@ -1333,7 +1333,7 @@
     $("aiFallbackField").hidden = !p || p.id === "none";
     $("aiReadiness").textContent = !p ? "Choose a ready AI engine, configure one, or explicitly select Rules only."
       : p.id === "none" ? "Rules only is selected. DOM exploration and template tests run locally; no AI interprets business behavior. Coverage gaps are reported."
-      : p.id === "ollama" ? (p.running && models.length ? "Ready locally. Installed model: " + ($("aiModel").value || "") + "."
+      : p.id === "ollama" ? (p.running && models.length ? "Local model selected. Studio checks inference before starting."
         : "Local AI is unavailable. Start Ollama and install a model, then Refresh. Choose Rules only if you want to continue without AI.")
       : p.has_key ? "Provider is configured. Its response is validated when called; page data is shared only under your approved cloud settings."
       : "This cloud provider needs an API key and approved cloud processing before it can be used.";
@@ -1466,7 +1466,7 @@
       if (reviewedObjective?.key !== key || review.hidden) {
         review.hidden = true;
         $("aiStart").disabled = true;
-        note.textContent = "Reading the approved page…";
+        note.textContent = body.llm_provider === "ollama" ? "Checking local inference and reading the approved page…" : "Reading the approved page…";
         try {
           const response = await fetch("/api/web-objectives", {method:"POST",
             headers:{"Content-Type":"application/json","X-Agentic-QA":"1"}, body:JSON.stringify(body)});
@@ -1477,6 +1477,8 @@
               " · transitions: " + plan.model.transitions.length +
               " · candidate controls: " + Object.keys(plan.model.features || {}).length +
               "\n" + (plan.model.exploration || []).map(e => e.action + " · " + e.result).join("\n");
+            if (plan.provider_preflight?.ready === false)
+              review.append("\nRules-only fallback: " + plan.provider_preflight.reason);
             const unresolvedTables = plan.model.unresolved_table_observations || [];
             if (unresolvedTables.length)
               review.textContent += "\nUnresolved table observations: " + unresolvedTables.length +
@@ -1567,6 +1569,10 @@
       if (window.Notification && Notification.permission === "default") Notification.requestPermission();
     } catch (e) {}
     $("aiStart").disabled = true;
+    if (body.llm_provider === "ollama") {
+      $("aiNote").hidden = false;
+      $("aiNote").textContent = "Checking local inference…";
+    }
     const res = await fetch("/api/runs", { method: "POST", headers: { "Content-Type": "application/json", "X-Agentic-QA": "1" },
                                            body: JSON.stringify(body) });
     const data = await res.json().catch(() => ({}));
@@ -1577,9 +1583,11 @@
       return false;
     }
     rememberAuthorized(pendingSource);
+    $("aiNote").hidden = true;
     $("aiPass").value = ""; $("aiKey").value = "";  // (not kept in the page once the run has them)
     $("m-ai").querySelectorAll("button, input, select, textarea").forEach((x) => (x.disabled = true));
-    const aiName = p ? `${p.name}${body.llm_model ? " · " + body.llm_model : ""}` : "the AI set in .env";
+    const aiName = data.provider_preflight?.ready === false ? "Rules only (local inference unavailable)"
+      : p ? `${p.name}${body.llm_model ? " · " + body.llm_model : ""}` : "the AI set in .env";
     say(`<p>Starting now with <b>${esc(aiName)}</b>. Here's my plan; you can follow it in the <b>to-do list</b> on the right,
       every step gets a ✓ when it's done.${body.show_browser ? " A <b>Chrome window</b> will open so you can watch the website being tested." : ""}</p>`);
     beginJob(data, body.show_browser);
@@ -2129,6 +2137,7 @@
                    Inconclusive: "?", Blocked: "⛔" };
     const label = { Pending: "waiting", Automated: "waiting", Running: "running…", "Not automated": "no script" };
     const verdictLabel = {business_verified: "Business verified", interaction_passed: "Interaction passed",
+      control_verified: "Control property verified",
       smoke_passed: "Smoke passed", application_defect: "Application defect", script_defect: "Script defect",
       infrastructure_error: "Infrastructure error"};
     const L = p.links || {};

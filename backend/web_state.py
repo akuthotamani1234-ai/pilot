@@ -323,19 +323,22 @@ def property_ledger(results, cases=()):
         cid = result.get("contract_id")
         if not cid:
             continue
-        scope = result.get("coverage_scope") or dict(property_id=cid, members=[cid])
+        case = approved.get(result.get("id"))
+        scope = (case or {}).get("coverage_scope") or dict(property_id=cid, members=[cid])
         key = "Property " + scope["property_id"]
         group = groups.setdefault(key, dict(basis=scope.get("basis"), planned=scope["members"], cases={}))
         evidence = result.get("contract_evidence", [])
-        case = approved.get(result.get("id"))
         verdict = case_verdict(case, [result]) if case is not None else None
         passed = verdict is not None and verdict.verified
-        status = {"passed": "Fully verified" if passed else "Inconclusive", "failed": "Failed",
+        control = verdict is not None and verdict.kind == "control_verified"
+        failed = verdict is not None and verdict.kind == "application_defect"
+        status = {"passed": "Fully verified" if passed else "Control verified" if control else "Inconclusive",
+                  "failed": "Failed" if failed else "Inconclusive",
                   "blocked": "Blocked", "not_run": "Not tested", "stopped": "Stopped"}.get(result["outcome"], "Inconclusive")
         if cid in group["cases"] or cid not in group["planned"] or scope["members"] != group["planned"]:
             status = "Inconclusive"
         group["cases"][cid] = dict(status=status, reason=result.get("failure_kind") or
-            ("complete_evidence" if status == "Fully verified" else "incomplete_evidence"),
+            ("complete_evidence" if status in ("Fully verified", "Control verified") else "incomplete_evidence"),
             assertions=[e.get("assertion_id") for e in evidence if e.get("comparison") == "passed"])
     for group in groups.values():
         group["missing"] = sorted(set(group["planned"]) - group["cases"].keys())
@@ -344,7 +347,8 @@ def property_ledger(results, cases=()):
             states.add("Not tested")
         group["status"] = ("Failed" if "Failed" in states else
             "Partially verified" if len(states) > 1 and "Fully verified" in states else
-            next(status for status in ("Inconclusive", "Blocked", "Stopped", "Not tested", "Fully verified") if status in states))
+            next(status for status in ("Inconclusive", "Blocked", "Stopped", "Not tested", "Fully verified",
+                                       "Control verified") if status in states))
     return groups
 
 

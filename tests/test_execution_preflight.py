@@ -14,6 +14,55 @@ from backend.atlassian import bridge
 from tests.test_requirements_execution import _accept
 
 real_provider_probe = pre.probe_provider
+
+
+def test_ollama_inference_probe_reports_tokens_and_reuses_fresh_success(monkeypatch):
+    from backend import llm
+
+    monkeypatch.setattr(pre, "_READY_UNTIL", {})
+    calls = []
+
+    def complete(prompt, system, temperature, **kwargs):
+        calls.append(kwargs)
+        assert kwargs["max_output"] == 8
+        assert kwargs["keep_alive"] == "2m"
+        assert kwargs["config"].llm_model == "small:local"
+        return "OK", 10, 2
+
+    monkeypatch.setattr(llm, "_ask_once", complete)
+    ai = {"provider": "ollama", "model": "small:local", "ready": True}
+    assert real_provider_probe(ai, "")["probe_usage"]["output_tokens"] == 2
+    assert real_provider_probe(ai, "") == ai
+    assert len(calls) == 1
+
+
+def test_ollama_inference_probe_does_not_accept_empty_success(monkeypatch):
+    from backend import llm
+
+    monkeypatch.setattr(pre, "_READY_UNTIL", {})
+    monkeypatch.setattr(llm, "_ask_once", lambda *args, **kwargs: (" ", 10, 0))
+    ai = {"provider": "ollama", "model": "small:local", "ready": True}
+    result = real_provider_probe(ai, "")
+    assert not result["ready"]
+    assert "empty_completion" in result["reason"]
+    assert not pre._READY_UNTIL
+
+
+def test_ai_design_prompt_respects_small_run_budget(monkeypatch):
+    from backend.agents import test_design
+
+    monkeypatch.setattr(test_design.settings, "max_test_cases", 3)
+    monkeypatch.setattr(test_design, "_site_summary", lambda pages: "Public observed page")
+    monkeypatch.setattr(test_design, "load_prompt", lambda name: "{n} {site} {requirements}")
+
+    def no_cases(prompt, *args, **kwargs):
+        assert prompt.startswith("3 Public observed page")
+        return []
+
+    monkeypatch.setattr(test_design, "ask_structured", no_cases)
+    assert test_design.ai_flows([]) == []
+
+
 pytestmark = pytest.mark.real_preflight
 
 

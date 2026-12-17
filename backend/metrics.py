@@ -89,7 +89,7 @@ def build(results: list[dict], cases: list[dict], registry: dict | None = None, 
     functional = [c for c in cases if case_group(c) == "functional" and not c.get("blocked")]
     # A green interaction row is useful telemetry, but earns no functional pass.
     fs = _statuses([dict(c, execution_status="Inconclusive")
-                    if c.get("adjudication") in ("interaction_passed", "smoke_passed", "script_defect")
+                    if c.get("adjudication") in ("interaction_passed", "control_verified", "smoke_passed", "script_defect")
                     else c for c in functional])
 
     workflows = [c for c in cases if case_group(c) != "input_checks"

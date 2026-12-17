@@ -63,6 +63,10 @@ def test_approved_receipts_require_all_assertions_and_scope_for_coverage():
                                     state="postcondition", comparison="passed", timestamp_ns=i)
                                 for i, value in enumerate(("alpha", "beta"), 1)]
     assert case_verdict(case, [row]).verified
+    control = dict(case, expected_source="Approved option retention")
+    assert case_verdict(control, [row]).kind == "control_verified"
+    assert not case_verdict(control, [row]).verified
+    assert property_ledger([row], [control])["Property x"]["status"] == "Control verified"
     assert not case_verdict(case, [dict(row, contract_id="other")]).verified
     assert not case_verdict(case, [dict(row, file="test_flows_ai.py")]).verified
     assert property_ledger([row], [case])["Property x"]["status"] == "Fully verified"

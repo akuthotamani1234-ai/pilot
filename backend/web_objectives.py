@@ -1212,7 +1212,8 @@ def table_cases(sample, url, *, planner=None, data=None):
     return flows
 
 
-def autonomous_plan(url, *, exploration_budget=0, exploration_depth=4, page_budget=2, prior=None, verified_scope=None, planner=None, target=None, section=None):
+def autonomous_plan(url, *, exploration_budget=0, exploration_depth=4, page_budget=2, prior=None,
+                    verified_scope=None, planner=None, target=None, section=None, current_page_only=False):
     from playwright.sync_api import sync_playwright, Error as BrowserError, TimeoutError as BrowserTimeout
     from .web_state import AccessRestricted, ApplicationModel, ready
 
@@ -1254,13 +1255,14 @@ def autonomous_plan(url, *, exploration_budget=0, exploration_depth=4, page_budg
                     flows.extend(compose_table(sample, local_bindings(sample, atomic), model.data))
             initial_state = model.previous
             entry_document = page.url
-            root_records = record_edges(page, url, candidates)
-            root_links = public_navigation_edges(page, url, root_records) if (exploration_budget or planner or target) and prior is None else []
-            if not target and prior is None and (pager := linked_page_flow(page, root_records)):
+            root_records = [] if current_page_only else record_edges(page, url, candidates)
+            root_links = public_navigation_edges(page, url, root_records) if (
+                not current_page_only and (exploration_budget or planner or target) and prior is None) else []
+            if not current_page_only and not target and prior is None and (pager := linked_page_flow(page, root_records)):
                 flows.append(pager)
-            if not target and prior is None and (retrieval := search_submission(page, root_records)):
+            if not current_page_only and not target and prior is None and (retrieval := search_submission(page, root_records)):
                 flows.append(retrieval)
-            if not target and prior is None and (cart := private_cart_flow(page, candidates)):
+            if not current_page_only and not target and prior is None and (cart := private_cart_flow(page, candidates)):
                 flows.append(cart)
             if target:
                 root_records = [edge for edge in root_records if not edge[2].get("unit_unknown")]
@@ -1294,7 +1296,7 @@ def autonomous_plan(url, *, exploration_budget=0, exploration_depth=4, page_budg
             ambiguous = not target and any(hit.get("unit_unknown") for _, _, hit in root_records)
             seek = planner if ambiguous or not flows or (not target and all(
                 proof_scope(f) == "control_property" for f in flows)) else None
-            if seek and prior is None and model.previous != initial_state:
+            if not current_page_only and seek and prior is None and model.previous != initial_state:
                 # DOM hydration and scroll can replace or reorder the original links.
                 if page.url != entry_document:
                     raise AccessRestricted("Cannot rebind changed entry document")
@@ -1302,7 +1304,9 @@ def autonomous_plan(url, *, exploration_budget=0, exploration_depth=4, page_budg
                 initial_state = model.previous
                 root_records = record_edges(page, url, page.evaluate(CANDIDATES))
                 root_links = public_navigation_edges(page, url, root_records)
-            if (exploration_budget or planner or target) and prior is None:
+            if current_page_only:
+                model.data["navigation_walk"] = {"termination": "single_page_scope", "attempts": 0}
+            elif (exploration_budget or planner or target) and prior is None:
                 details = walk_public_graph(page, model, url, initial_state, root_records, root_links,
                                             page_budget, exploration_depth, max(0, MAX_AUTONOMOUS_PROPOSALS - len(flows)),
                                             expand_options=verified_scope is not None,

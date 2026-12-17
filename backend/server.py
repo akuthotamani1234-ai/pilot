@@ -738,6 +738,7 @@ def _public(job: dict, since: int = 0, psince: int = 0) -> dict:
         "discovery_only": bool(job.get("discovery_only")),
         "thorough": bool(job.get("thorough")),
         "llm": job.get("llm"),
+        "provider_preflight": job.get("provider_preflight"),
         "cost": _live_cost(d),
         "pages": _count(d / "app_map.json") if d else None,
         "cases": _count(d / "test_cases.json") if d else None,
@@ -3474,7 +3475,8 @@ def providers():
             "No local model is installed" if p["id"] == "ollama" and not ollama_models else
             "API key required" if p["key_env"] and not q["has_key"] else
             "Rules only; no AI interpretation" if p["id"] == "none" else
-            "Ready" if p["id"] == "ollama" else "Configured; validated when the provider is called")
+            "Installed; inference checked before starting" if p["id"] == "ollama" else
+            "Configured; validated when the provider is called")
         out.append(q)
     return {"exploration": {"hard_page_cap": settings.hard_page_cap,
                             "time_limit_min": settings.crawl_time_limit_min,
@@ -3574,6 +3576,14 @@ def _approval(source, text, contract):
     return hmac.digest(_objective_key, payload, "sha256").hex()
 
 
+def _probe_studio_ollama(req: RunRequest):
+    from backend import execution_preflight
+    from backend.config import settings
+
+    ai = execution_preflight.ai_status("ollama", req.llm_model or settings.llm_model)
+    return execution_preflight.probe_provider(ai, "") if ai["ready"] else ai
+
+
 @app.post("/api/web-objectives")
 def preview_objectives(req: RunRequest, authorization: str | None = Header(default=None),
                        x_qa_token: str | None = Header(default=None, alias="X-QA-Token")):
@@ -3588,9 +3598,15 @@ def preview_objectives(req: RunRequest, authorization: str | None = Header(defau
         raise HTTPException(400, "Choose public access and an authorized test or staging page.")
     if req.objective_text == AUTO and (req.exclude_paths or req.max_pages == 1 or not req.authorized):
         raise HTTPException(400, "Automatic discovery requires an authorized public target with a two-page budget and no path exclusions.")
-    model = req.llm_model if req.llm_provider == "ollama" else ""
-    if model:
+    model = ""
+    provider_preflight = None
+    if req.llm_provider == "ollama":
         _privacy_provider("ollama", req.privacy_mode)
+        provider_preflight = _probe_studio_ollama(req)
+        if provider_preflight["ready"]:
+            model = provider_preflight["model"]
+        elif not req.allow_rules_fallback:
+            raise HTTPException(409, provider_preflight["reason"])
 
     def suggest(target, candidates):
         from backend.safety import redact
@@ -3627,19 +3643,20 @@ def preview_objectives(req: RunRequest, authorization: str | None = Header(defau
                 plan = autonomous_plan(req.source, prior=merge_verified_options(roots, req.source))
             else:
                 plan = autonomous_plan(req.source, verified_scope=scope, planner=model or None,
+                                       current_page_only=req.crawl_scope == "page",
                                        page_budget=req.max_pages or 2,
                                        exploration_depth=req.max_depth or 4,
                                        exploration_budget=(req.max_interactions_per_page or 5) if req.explore_local_states else 0)
         elif (focused := re.fullmatch(r'compare name and price for "([^"\n]{1,75})"(?: via "([^"\n]{1,80})")?\.?', req.objective_text.strip(), re.I)):
             from backend.web_objectives import autonomous_plan
-            if not req.authorized or req.exclude_paths or req.max_pages == 1:
+            if not req.authorized or req.exclude_paths or req.max_pages == 1 or req.crawl_scope == "page":
                 raise ValueError("Choose authorized public navigation with a sufficient page budget")
             plan = autonomous_plan(req.source, target=focused[1], section=focused[2],
                                    page_budget=req.max_pages or 3, exploration_depth=req.max_depth or 2,
                                    planner=model or None)
-        elif (req.explore_local_states or model) and req.objective_text == AUTO:
+        elif (req.explore_local_states or model or req.crawl_scope == "page") and req.objective_text == AUTO:
             from backend.web_objectives import autonomous_plan
-            plan = autonomous_plan(req.source, planner=model or None,
+            plan = autonomous_plan(req.source, planner=model or None, current_page_only=req.crawl_scope == "page",
                                    exploration_budget=(req.max_interactions_per_page or 5) if req.explore_local_states else 0,
                                    exploration_depth=req.max_depth or 4, page_budget=req.max_pages or 2)
         else:
@@ -3678,6 +3695,8 @@ def preview_objectives(req: RunRequest, authorization: str | None = Header(defau
     if plan["contract"]:
         from .approved_web import review_export
         plan["review_export"] = review_export(plan["contract"], req.source)
+    if provider_preflight is not None:
+        plan["provider_preflight"] = provider_preflight
     plan["approval"] = _approval(req.source, req.objective_text, plan["contract"])
     return plan
 
@@ -3765,17 +3784,15 @@ def _launch_run(req: RunRequest, caller: str | None):
                                      f"{ai['reason']} Choose an AI provider for this run (or allow cloud AI in "
                                      "Privacy) - nothing was started.")
         req.allow_rules_fallback = False
-    if req.llm_provider == "ollama" and not req.allow_rules_fallback:
-        from backend.config import settings as cfg
-        try:
-            models = local_ai_request("GET", cfg.ollama_url.rstrip("/") + "/api/tags", timeout=3).json().get("models", [])
-            installed = {m.get("name", "") for m in models}
-        except Exception as error:
-            raise HTTPException(409, "Selected local AI is unavailable. Start Ollama, select another provider, "
-                                     "or explicitly allow rules fallback.") from error
-        selected = req.llm_model or cfg.llm_model
-        if selected not in installed and selected + ":latest" not in installed:
-            raise HTTPException(409, "The selected AI model is not installed. Refresh AI choices or select an installed model.")
+    provider_preflight = None
+    if req.llm_provider == "ollama":
+        provider_preflight = _probe_studio_ollama(req)
+        if provider_preflight["ready"]:
+            req.llm_model = provider_preflight["model"]
+        elif req.allow_rules_fallback:
+            req.llm_provider = "none"
+        else:
+            raise HTTPException(409, provider_preflight["reason"])
     contract_json = ""
     contract = None
     if req.qa_contract is not None:
@@ -3952,6 +3969,7 @@ def _launch_run(req: RunRequest, caller: str | None):
         jobs[job_id] = {"id": job_id, "source": source, "status": "running", "proc": proc, "lines": start_lines,
                         "_handoff": env.get("QA_REQUIREMENT_TESTS_FILE"),
                         "pages": [], "stages": {}, "current": None, "run": None, "started": time.time(), "llm": llm,
+                        "provider_preflight": provider_preflight,
                         "secrets": secrets, "discovery_only": req.discovery_only,
                         "thorough": apply_thorough, "principal_id": caller or "",
                         "workflow": req.workflow, "privacy_mode": privacy["mode"]}  # (kept in memory only, to hide them in the live log)

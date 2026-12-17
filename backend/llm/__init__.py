@@ -466,7 +466,7 @@ def _b64(img: bytes) -> str:
 
 
 def _ask_once(prompt: str, system: str, temperature: float, images: list[bytes] = (), response_schema: dict | None = None,
-              timeout_s: float | None = None, *, config=None, max_output=None) -> tuple[str, int, int]:
+              timeout_s: float | None = None, *, config=None, max_output=None, keep_alive=None) -> tuple[str, int, int]:
     """One request. Returns (answer, input tokens, output tokens). images: sent with the prompt, in this order."""
     config = config or settings
     p = config.llm_provider
@@ -565,12 +565,13 @@ def _ask_once(prompt: str, system: str, temperature: float, images: list[bytes] 
         if p == "ollama":
             from ..privacy import local_ai_request
             r = local_ai_request("POST",
-                f"{config.ollama_url}/api/chat",
+                f"{config.ollama_url.rstrip('/')}/api/chat",
                 json={
                     "model": model,
                     "stream": False,
                     **({"format": response_schema} if response_schema is not None else {}),
-                    **({"keep_alive": 0} if max_output is not None else {}),
+                    **({"keep_alive": keep_alive} if keep_alive is not None else
+                       {"keep_alive": 0} if max_output is not None else {}),
                     "options": {"temperature": temperature, "num_ctx": config.ollama_num_ctx,
                                 **({"num_predict": max_output} if max_output else {})},
                     "messages": [

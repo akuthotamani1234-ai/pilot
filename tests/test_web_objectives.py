@@ -38,6 +38,20 @@ def test_public_detail_discovery(tmp_path):
         assert row["outcome"] == "passed" and row["checks"] == 2
 
 
+def test_current_page_preview_never_walks_other_documents(tmp_path, monkeypatch):
+    from backend import web_objectives
+
+    def refuse_walk(*args, **kwargs):
+        pytest.fail("a one-page preview attempted cross-document discovery")
+
+    monkeypatch.setattr(web_objectives, "walk_public_graph", refuse_walk)
+    monkeypatch.setattr(web_objectives, "walk_records", refuse_walk)
+    with ContractFixture(tmp_path / "db", demo_links=True) as site:
+        plan = web_objectives.autonomous_plan(site.url + "/catalog", planner="local", current_page_only=True)
+        assert plan["model"]["pages"] == ["/catalog"]
+        assert plan["model"]["navigation_walk"]["termination"] == "single_page_scope"
+
+
 def test_url_only_range_and_reporting(tmp_path):
     import json
     from backend.web_objectives import autonomous_plan
@@ -61,8 +75,8 @@ def test_url_only_range_and_reporting(tmp_path):
         cases = output["test_cases"]
         for key, value in output.items():
             (tmp_path / (key + ".json")).write_text(json.dumps(value))
-        coverage = feature_coverage(rows)
-        assert "Fully verified" in coverage.values()
+        coverage = feature_coverage(rows, cases)
+        assert "Control verified" in coverage.values()
         assert _case_progress(tmp_path, False)["functional_coverage"] == coverage
         sheet = load_workbook(write_workbook(tmp_path, cases, rows))["Functional coverage"]
         assert dict(list(sheet.values)[1:]) == coverage
