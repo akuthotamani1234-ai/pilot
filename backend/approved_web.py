@@ -127,7 +127,7 @@ def classify(record, flow):
             if range_rejection(item.get("range_observation") or {}, step.value) != actual:
                 return "inconclusive"
         if item.get("comparison") == "mismatch":
-            return "blocked" if item["state"] == "precondition" else "failed"
+            return {"precondition": "blocked", "postcondition": "failed"}.get(item.get("state"), "inconclusive")
         if item.get("comparison") != "passed" or " ".join(actual.split()) != " ".join(item["expected"].split()):
             return "inconclusive"
     if (not assertions or len(evidence) != len(assertions) or record["outcome"] != "passed"
@@ -153,13 +153,17 @@ def finish(record, runtime, flow, secrets):
             record.update(failure_kind="environment", error="Document or target readiness unavailable")
         else:
             record["failure_kind"] = "automation"
+    elif record["outcome"] == "blocked":
+        record.update(failure_kind="precondition_mismatch",
+                      error="Approved prerequisite differs. Recheck the setup before testing the outcome.")
     elif record["outcome"] == "failed":
         if record.get("document_response_error"):
             status = record["document_response_error"]["status"]
             record.update(failure_kind="observed_server_error",
                           error=f"Approved destination returned HTTP {status}. Server cause unconfirmed.")
         else:
-            record["failure_kind"] = "assertion_mismatch"
+            record.update(failure_kind="assertion_mismatch",
+                          error="Approved outcome differs. Check the target and expectation before assigning cause.")
     for item in runtime.evidence:
         if item["type"] == "assert_same":
             item["expected"] = "[redacted]"

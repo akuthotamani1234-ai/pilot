@@ -101,3 +101,33 @@ def test_report_never_credits_nonpassing_cases(tmp_path, outcome, status):
     fill_case_results([case], [pending_row(case, outcome, "reason")], [], tmp_path)
     assert case["execution_status"] == status
     assert not case["business_verified"]
+
+
+@pytest.mark.parametrize("phase,outcome,kind", [
+    ("precondition", "blocked", "precondition_mismatch"),
+    ("postcondition", "failed", "assertion_mismatch"),
+    ("unknown", "inconclusive", "automation"),
+])
+def test_mismatch_diagnosis_preserves_receipt(phase, outcome, kind):
+    from types import SimpleNamespace
+    from backend.approved_web import finish
+
+    contract = parse_contract(approved(quote_flow()))
+    flow = contract.flows[0]
+    evidence = []
+    for i, step in enumerate(flow.steps, 1):
+        if not step.action.startswith("assert_"):
+            continue
+        mismatch = i == (4 if phase == "postcondition" else 1)
+        evidence.append(dict(assertion_id=f"{flow.id}:{i}", case_id="contract_" + flow.id,
+                             type=step.action, timestamp_ns=i, expected=step.value,
+                             actual="unexpected" if mismatch else step.value,
+                             comparison="mismatch" if mismatch else "passed",
+                             state=phase if mismatch else "precondition"))
+        if mismatch:
+            break
+    row = dict(outcome="failed", assertions_started_ns=1, contract_evidence=evidence)
+    finish(row, SimpleNamespace(evidence=evidence, contract=contract), flow, [])
+    assert (row["outcome"], row["failure_kind"]) == (outcome, kind)
+    assert evidence[-1]["comparison"] == "mismatch"
+    assert evidence[-1]["actual"] == "[redacted]"
