@@ -61,3 +61,11 @@ def test_export_is_bound_to_the_approved_typed_steps():
     assert len(packet["cases"][0]["assertion_ids"]) == 16
     assert "approval" not in packet
     assert review_export(raw, url+"?private=yes") is None
+
+
+def test_single_result_endpoint_retains_exact_query_and_route_policy():
+    assert retrieval_destination("/public/result/?q=Blue+Hat", "Blue Hat")
+    for path in ("/public/result/?q=Other", "/cancel/result/?q=Blue+Hat&next=1",
+                 "/account/delete/result/?q=Blue+Hat", "//external/result/?q=Blue+Hat",
+                 "/public/previewresult/?q=Blue+Hat"):
+        assert not retrieval_destination(path, "Blue Hat")

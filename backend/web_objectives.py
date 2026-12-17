@@ -1199,7 +1199,7 @@ GET_SEARCH = r"""(button, expected)=>{
  const f=button.form, target=f && new URL(f.action);
  if(!f || f.method!=='get'||f.target||f.onsubmit||!f.hasAttribute('action')||
     target.origin!==location.origin||target.search||target.hash||target.username||target.password||
-    !/^\/(?:[a-z0-9_-]+\/)*(search|find|results)\/?$/i.test(target.pathname)||
+    !/^\/(?:[a-z0-9_-]+\/)*(search|find|results?)\/?$/i.test(target.pathname)||
     !button.matches('button[type=submit]:enabled')||button.name||button.onclick||
     [...button.attributes].some(a=>a.name.startsWith("form"))||
     !/^search$/i.test((button.ariaLabel||button.innerText).trim())||
@@ -1237,7 +1237,15 @@ def search_submission(page, records):
             continue
         result = f':is(h1,h2,h3,h4,h5,h6) a[href="{path}"]'
         if page.locator(result).count() != 1:
-            continue
+            # Image and title links may share an href. Keep both the exact public
+            # destination and the visible identity, never a positional match.
+            if hit["truncated"] or not safe_detail(page.url, hit["url"]):
+                continue
+            if not re.fullmatch(r"https?://[\w.-]+(?::\d+)?/[\w/.-]+", hit["url"]):
+                continue
+            result = f':is(a[href="{path}"],a[href="{hit["url"]}"]):text-is("{name}")'
+            if page.locator(result).count() != 1:
+                continue
         op = "assert_title" if hit["truncated"] else "assert_text"
         expected = form["path"] + "?" + urlencode({form["name"]:name})
         def step(action, selector, value=None):

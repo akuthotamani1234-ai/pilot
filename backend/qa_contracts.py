@@ -276,10 +276,10 @@ def public_route_path(path):
 def retrieval_destination(route, term):
     """Only a single literal search term may cross the reviewed form boundary."""
     from urllib.parse import quote_plus
-    match = re.fullmatch(r"(/[a-zA-Z0-9_/-]*/?(?:search|find|results)/?)\?(q|query|search|term)=([^&]+)",
+    match = re.fullmatch(r"(/[a-zA-Z0-9_/-]*/?(?:search|find|results?)/?)\?(q|query|search|term)=([^&]+)",
                          route or "", re.I)
     return bool(match and public_route_path(match[1]) and match[1].strip("/").split("/")[-1].lower()
-                in {"search", "find", "results"} and match[3] == quote_plus(term or ""))
+                in {"search", "find", "result", "results"} and match[3] == quote_plus(term or ""))
 
 
 def navigation_assertion(steps, index):
