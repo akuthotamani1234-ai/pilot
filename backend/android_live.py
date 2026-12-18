@@ -17,7 +17,7 @@ from .android_emulator import AVD_NAME, _launches
 
 MIN_INTERVAL_S = 0.9            # at most ~1 frame per second per device, shared by every viewer
 CAPTURE_TIMEOUT_S = 6
-MAX_WIDTH = 720                 # enough to read text in the side panel, ~10x smaller than a raw PNG
+MAX_SIDE = 1000                 # longest side in pixels: readable in the panel, far smaller than a raw PNG
 SERIAL = re.compile(r"[A-Za-z0-9._:-]{1,120}\Z")
 PNG = b"\x89PNG\r\n\x1a\n"
 
@@ -61,7 +61,7 @@ def _shrink(png: bytes) -> tuple[bytes, str]:
             stream.write(png)
         try:
             done = subprocess.run([sips, "-s", "format", "jpeg", "-s", "formatOptions", "60",
-                                   "-Z", str(MAX_WIDTH), source, "--out", target],
+                                   "-Z", str(MAX_SIDE), source, "--out", target],
                                   capture_output=True, timeout=5, check=False)
         except (OSError, subprocess.TimeoutExpired):
             return png, "image/png"

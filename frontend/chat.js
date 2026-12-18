@@ -578,6 +578,7 @@
     androidWarmupTarget = target;
     const appiumUrl = $("androidAppiumUrl").value;
     $("androidRunNote").textContent = `Starting selected emulator ${avdName}…`;
+    startDeviceLive(target);
     androidWarmupPromise = (async () => {
       try {
         const response = await fetch("/api/android/prepare", {
@@ -592,8 +593,11 @@
           option.dataset.avd = result.avd_name || avdName;
         }
         $("androidRunNote").textContent = `Emulator ${result.device_id} is ready. Continue setting up your test.`;
+        if (result.memory_warning) $("androidRunNote").textContent += " " + result.memory_warning;
+        if (!mobilePreparing && !timer) startDeviceLive(result.device_id);
       } catch (error) {
         $("androidRunNote").textContent = error.message || "Could not start the selected emulator.";
+        if (!mobilePreparing && !timer) stopDeviceLive("The emulator did not start. The last screen captured is shown.");
       }
     })();
     try {
