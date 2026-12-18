@@ -261,6 +261,15 @@
       <span class="muted small" id="todoMeta">Ready when you are</span>
     </div>
     <div class="todo-bar"><i id="todoBar"></i></div>
+    <section class="device-live" id="deviceLive" hidden aria-label="Live Android screen">
+      <div class="device-live-head">
+        <span class="section-label">LIVE DEVICE</span>
+        <span class="device-live-state" id="deviceLiveState">Waiting</span>
+        <button class="secondary small" id="deviceLivePause" type="button" aria-pressed="false">Pause</button>
+      </div>
+      <div class="device-live-frame"><img id="deviceLiveImg" alt="Live screen of the Android device under test" hidden></div>
+      <p class="muted small" id="deviceLiveNote">The phone screen appears here as soon as Android is up. Frames stay on this computer.</p>
+    </section>
     <ol class="todo-list" id="todoList" aria-live="polite"></ol>
 
     <div class="todo-box" id="costBox" hidden>

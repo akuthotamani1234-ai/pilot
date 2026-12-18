@@ -3,6 +3,7 @@ import os
 import re
 import socket
 import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
@@ -103,6 +104,32 @@ def _launch(sdk, name, serial):
     return process
 
 
+LOW_MEMORY_MB = 2500   # below this, a 2 GB emulator plus Appium tends to swap and raise "app not responding"
+
+
+def available_memory_mb():
+    """Memory macOS can hand out without swapping (free + inactive + speculative + purgeable), or None."""
+    if sys.platform != "darwin":
+        return None
+    try:
+        stats = subprocess.run(["vm_stat"], capture_output=True, text=True, timeout=3, check=False).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    size = re.search(r"page size of (\d+) bytes", stats)
+    pages = {key: int(value) for key, value in re.findall(r"Pages (free|inactive|speculative|purgeable):\s+(\d+)", stats)}
+    if not size or "free" not in pages:
+        return None
+    return sum(pages.values()) * int(size[1]) // (1024 * 1024)
+
+
+def memory_warning():
+    available = available_memory_mb()
+    if available is None or available >= LOW_MEMORY_MB:
+        return ""
+    return (f"Only about {available} MB of memory is free. The emulator needs about 2 GB; close other apps or "
+            "browser tabs, or the phone may freeze and tests may time out.")
+
+
 def ensure_device_ready(device_id, avd_name="", timeout_s=240):
     """Reuse a device, or boot its known AVD; never substitute a disconnected phone."""
     if not isinstance(device_id, str) or not device_id or len(device_id) > 200 or any(c in device_id for c in "\r\n"):
@@ -163,6 +190,7 @@ def ensure_device_ready(device_id, avd_name="", timeout_s=240):
                 raise AndroidEnvironmentError("The connected emulator does not match the selected AVD. Refresh device status.")
         process = None
         started = False
+        warning = ""
         if not selected:
             if not avd_name:
                 raise AndroidEnvironmentError("This emulator is closed. Refresh device status and select an installed emulator to start automatically.")
@@ -174,6 +202,7 @@ def ensure_device_ready(device_id, avd_name="", timeout_s=240):
             else:
                 if not _port_available(int(EMULATOR_ID.fullmatch(serial)[1])):
                     raise AndroidEnvironmentError("The emulator port is in use but Android is not connected yet. Wait and refresh device status.")
+                warning = memory_warning()
                 process = _launch(sdk, avd_name, serial)
                 started = True
         deadline = time.monotonic() + timeout_s
@@ -187,7 +216,8 @@ def ensure_device_ready(device_id, avd_name="", timeout_s=240):
                 if boot and boot.returncode == 0 and boot.stdout.strip() == "1":
                     if avd_name and connected_avd_name(adb, serial) != avd_name:
                         raise AndroidEnvironmentError("Android booted on a different emulator than the selected AVD.")
-                    return {"device_id": serial, "avd_name": avd_name or connected_avd_name(adb, serial), "started": started}
+                    ready = {"device_id": serial, "avd_name": avd_name or connected_avd_name(adb, serial), "started": started}
+                    return {**ready, "memory_warning": warning} if warning else ready
             if process and process.poll() not in (None, 0):
                 raise AndroidEnvironmentError("The emulator exited before Android was ready. See logs/android/autostart-" + avd_name + ".log.")
             time.sleep(1)

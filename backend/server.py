@@ -745,6 +745,7 @@ def _public(job: dict, since: int = 0, psince: int = 0) -> dict:
         "scripts": len(list(scripts.glob("test_*.py"))) if scripts is not None and scripts.is_dir()
                        and not _run_path_is_linked(RUNS, scripts) else None,
         "id": job["id"], "source": job["source"], "status": job["status"], "run": run,
+        "live_device": job.get("live_device") or "",
         # exit_code is set when the worker process ends (None while still running)
         "exit_code": job.get("exit_code"),
         "stages": job["stages"], "current": job["current"], "human": job.get("human"),
@@ -4030,6 +4031,36 @@ async def prepare_android_device(request: AndroidPrepareRequest):
         raise HTTPException(409, str(error)) from error
 
 
+@app.get("/api/android/live")
+async def android_live_frame(device: str, authorization: str | None = Header(None),
+                             x_qa_token: str | None = Header(None)):
+    """The current screen of the selected device for the Live Studio panel. Frames stay on this machine."""
+    from starlette.concurrency import run_in_threadpool
+
+    from backend.android_live import LiveUnavailable, frame, resolve
+
+    reader = _signed_in_reader(authorization, x_qa_token)
+    if isinstance(reader, JSONResponse):
+        return reader
+    try:
+        serial = resolve(device)
+        if reader is not None:
+            # Signed-in studios show a device only to the owner of a running Android test on it.
+            with lock:
+                owned = any(job.get("target_type") == "android" and job.get("status") == "running"
+                            and job.get("live_device") in (device, serial) and _refuse_job(job, reader) is None
+                            for job in jobs.values())
+            if not owned:
+                return JSONResponse({"detail": "No running Android test of yours uses this device."}, status_code=403)
+        result = await run_in_threadpool(frame, device)
+    except LiveUnavailable as error:
+        raise HTTPException(400, str(error)) from error
+    headers = {"Cache-Control": "no-store", "X-Live-State": result["state"], "X-Content-Type-Options": "nosniff"}
+    if result["state"] != "live":
+        return Response(status_code=204, headers=headers)
+    return Response(content=result["image"], media_type=result["type"], headers=headers)
+
+
 @app.post("/api/mobile/runs")
 async def start_mobile_run(
     app_mode: str = Form(...),
@@ -4263,7 +4294,7 @@ async def start_mobile_run(
                         + [value for value in (test_username, test_password) if value]
                         + list(private_inputs['secrets'].values()), "target_type": "android",
                          "workflow": workflow, "privacy_mode": privacy["mode"],
-                         "principal_id": caller or ""}
+                         "principal_id": caller or "", "live_device": device_id}
     _audit("start_android_test", job=job_id, run=run_id, app_mode=app_mode, device=device_id,
            package=package_name if app_mode == "installed" else "", authorized=True)
     threading.Thread(target=_reader, args=(jobs[job_id],), daemon=True).start()
@@ -4338,7 +4369,7 @@ async def resume_android_run(
                         "lines": [], "pages": [], "stages": {}, "current": None, "run": run, "started": time.time(),
                         "llm": {"provider": "none", "model": ""}, "secrets": list(inputs["secrets"].values()),
                         "target_type": "android", "workflow": "standard", "privacy_mode": privacy["mode"],
-                        "principal_id": caller or ""}
+                        "principal_id": caller or "", "live_device": config["device_id"]}
     _audit("resume_android_test", job=job_id, run=run)
     threading.Thread(target=_reader, args=(jobs[job_id],), daemon=True).start()
     return _public(jobs[job_id])

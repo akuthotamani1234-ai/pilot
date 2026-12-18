@@ -345,3 +345,17 @@ details.log pre { white-space: pre-wrap; word-break: break-word; font: 11.5px/1.
 .side-link { display: block; margin: 12px 0; padding: 10px 12px; color: var(--muted); border-radius: 8px; text-decoration: none; font-size: 13px; }
 .side-link:hover { background: var(--panel); color: var(--accent); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+
+/* Live Android screen in the Live Studio column (frames are local ADB captures) */
+.device-live { margin: 10px 0 12px; padding: 10px; border: 1px solid var(--line); border-radius: 14px; background: var(--soft); }
+.device-live-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.device-live-head .section-label { margin-right: auto; }
+.device-live-state { font-size: 11px; font-weight: 600; color: var(--muted); }
+.device-live-state.live { color: #15803d; }
+.device-live-state.live::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 5px; border-radius: 50%; background: #16a34a; animation: device-live-pulse 1.4s ease-in-out infinite; }
+.device-live-frame { display: flex; justify-content: center; min-height: 120px; align-items: center; background: #0b0d13; border-radius: 18px; padding: 6px; }
+.device-live-frame img { display: block; width: 100%; max-height: 560px; object-fit: contain; border-radius: 12px; }
+.device-live .secondary.small { padding: 3px 9px; font-size: 11px; }
+.device-live p { margin: 8px 2px 0; }
+@keyframes device-live-pulse { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .device-live-state.live::before { animation: none; } }

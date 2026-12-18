@@ -35,6 +35,8 @@ def harness(monkeypatch, tmp_path):
     monkeypatch.setattr(emu, "_port_available", lambda port: True)
     monkeypatch.setattr(emu, "_run_cli", lambda *args: subprocess.CompletedProcess([], 0, state["boot"], ""))
     monkeypatch.setattr(emu, "_launch", launch)
+    # The host's real free memory must not change these launch assertions.
+    monkeypatch.setattr(emu, "memory_warning", lambda: "")
     return state
 
 

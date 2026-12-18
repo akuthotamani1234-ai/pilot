@@ -81,6 +81,9 @@ def studio(browser, scenario="discovery", viewport=None):
             return route.fulfill(content_type="text/html", body=(ROOT / "frontend/chat.html").read_text(encoding="utf-8"))
         if path.startswith("/static/"):
             name = Path(path).name
+            if name.endswith(".woff2"):
+                return route.fulfill(path=ROOT / "frontend" / path.removeprefix("/static/"),
+                                     content_type="font/woff2")
             return route.fulfill(content_type="text/css" if name.endswith(".css") else "text/javascript",
                                  body=(ROOT / "frontend" / name).read_text(encoding="utf-8"))
         data = {}

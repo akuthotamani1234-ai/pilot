@@ -426,6 +426,7 @@
     if (window.QpilotLive) window.QpilotLive.reset();
     ['androidApiKey','androidTestUsername','androidTestPassword'].forEach(id => $(id).value = '');
     document.body.dataset.setupState = "idle";
+    hideDeviceLive();
     job = null; posted = {}; logLines = []; llmWarnings = 0; lastCheck = {}; casesKey = ""; chainGen++;
     mobileRun = false;
     lockWorkspaceMode(false);
@@ -704,6 +705,7 @@
     };
     showPreparation();
     const preparationTimer = setInterval(showPreparation, 1000);
+    startDeviceLive(selectedDevice);
     try {
       await window.QpilotAndroidAccount.ensureCompatible();
       const prepareStep = async stage => {
@@ -728,6 +730,7 @@
       }
       option.dataset.avd = prepared.avd_name || selectedAvd;
       $("androidDevice").value = prepared.device_id;
+      startDeviceLive(prepared.device_id);
       preparationMessage = mode === "apk" ? "Step 3 of 3 · Android is ready. Uploading the private APK" : "Step 3 of 3 · Android is ready. Starting Appium tests";
       showPreparation();
       const response = await fetch("/api/mobile/runs", {
@@ -741,9 +744,11 @@
       userSays(`Test ${mode === "web" ? "Android Chrome" : "Android app"}: ${app}`);
       say("<p>Starting a local Appium + PyTest run. Discovery follows safe navigation. Only explicitly approved QA-contract flows may fill fields or submit test forms.</p>");
       beginMobileJob(result);
+      if (prepared.memory_warning) say(`<p class="warn">${esc(prepared.memory_warning)}</p>`);
     } catch (error) {
       $("androidRunNote").textContent = error.message || "Could not start the Android test.";
       $("androidStart").disabled = false;
+      stopDeviceLive("Preparation stopped. The last screen captured is shown.");
     } finally {
       clearInterval(preparationTimer);
       form.removeAttribute("aria-busy");
@@ -778,12 +783,91 @@
     $("costBox").hidden = false;
     $("todoActions").hidden = true;
     renderMobileTodo({});
+    if (data.live_device) startDeviceLive(data.live_device);
     clearInterval(timer);
     timer = setInterval(poll, 900);
     poll();
   }
 
   document.addEventListener('qpilot:android-resume', event => beginMobileJob(event.detail));
+
+  // ------------------------------------------------------------ live Android screen (local ADB frames)
+  const deviceLive = { device: "", timer: null, busy: false, paused: false, url: "" };
+
+  function setLiveState(text, live) {
+    $("deviceLiveState").textContent = text;
+    $("deviceLiveState").classList.toggle("live", Boolean(live));
+  }
+
+  function startDeviceLive(device) {
+    if (!device) return;
+    deviceLive.device = device;
+    $("deviceLive").hidden = false;
+    if (!deviceLive.timer && !deviceLive.busy) liveTick();
+  }
+
+  function stopDeviceLive(note) {
+    clearTimeout(deviceLive.timer);
+    deviceLive.timer = null;
+    deviceLive.device = "";
+    setLiveState(deviceLive.url ? "Last screen" : "Stopped", false);
+    if (note) $("deviceLiveNote").textContent = note;
+  }
+
+  function hideDeviceLive() {
+    stopDeviceLive("");
+    if (deviceLive.url) URL.revokeObjectURL(deviceLive.url);
+    deviceLive.url = "";
+    $("deviceLiveImg").hidden = true;
+    $("deviceLiveImg").removeAttribute("src");
+    $("deviceLive").hidden = true;
+  }
+
+  async function liveTick() {
+    deviceLive.timer = null;
+    const device = deviceLive.device;
+    if (!device) return;
+    let delay = 1000;
+    if (deviceLive.paused || document.hidden) {
+      delay = 1500;
+    } else {
+      deviceLive.busy = true;
+      try {
+        const response = await fetch(`/api/android/live?device=${encodeURIComponent(device)}`, { cache: "no-store" });
+        const state = response.headers.get("X-Live-State") || "";
+        if (response.status === 200 && device === deviceLive.device) {
+          const url = URL.createObjectURL(await response.blob());
+          $("deviceLiveImg").src = url;
+          $("deviceLiveImg").hidden = false;
+          if (deviceLive.url) URL.revokeObjectURL(deviceLive.url);
+          deviceLive.url = url;
+          setLiveState("Live", true);
+          $("deviceLiveNote").textContent = `Updated ${new Date().toLocaleTimeString()} · frames stay on this computer`;
+        } else if (response.status === 204) {
+          setLiveState(state === "starting" ? "Launching emulator" : state === "busy" ? "Device busy" : "Android booting", false);
+          delay = 1500;
+        } else if (response.status !== 200) {
+          const body = await response.json().catch(() => ({}));
+          setLiveState("Unavailable", false);
+          $("deviceLiveNote").textContent = body.detail || "The live screen is not available for this device.";
+          delay = 4000;
+        }
+      } catch {
+        setLiveState("Reconnecting", false);
+        delay = 3000;
+      } finally {
+        deviceLive.busy = false;
+      }
+    }
+    if (deviceLive.device && !deviceLive.timer) deviceLive.timer = setTimeout(liveTick, delay);
+  }
+
+  $("deviceLivePause").addEventListener("click", () => {
+    deviceLive.paused = !deviceLive.paused;
+    $("deviceLivePause").textContent = deviceLive.paused ? "Resume" : "Pause";
+    $("deviceLivePause").setAttribute("aria-pressed", String(deviceLive.paused));
+    if (deviceLive.paused) setLiveState("Paused", false);
+  });
 
   function renderMobileTodo(stages) {
     const labels = {setup:"Connect to Android device",discovery:"Explore screens and extract controls",
@@ -865,6 +949,7 @@
       clearInterval(timer);
       timer = null; lockWorkspaceMode(false);
       mobileRun = false;
+      stopDeviceLive(`Run ${result.status}. The last screen captured is shown.`);
       $("stopBtn").hidden = true;
       $("mobileForm").hidden = false;
       $("androidStart").disabled = false;
