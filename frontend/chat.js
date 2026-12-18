@@ -796,7 +796,7 @@
   document.addEventListener('qpilot:android-resume', event => beginMobileJob(event.detail));
 
   // ------------------------------------------------------------ live Android screen (local ADB frames)
-  const deviceLive = { device: "", timer: null, busy: false, paused: false, url: "" };
+  const deviceLive = { device: "", timer: null, busy: false, paused: false, url: "", reading: false, readBusy: false };
 
   function setLiveState(text, live) {
     $("deviceLiveState").textContent = text;
@@ -818,8 +818,54 @@
     if (note) $("deviceLiveNote").textContent = note;
   }
 
+  function clearLiveMarks() {
+    $("deviceLiveMarks").replaceChildren();
+    $("deviceLiveChanges").hidden = true;
+  }
+
+  // Read the frame's text on this computer (Apple Vision) and outline it; newly appeared text is green.
+  async function liveRead(device) {
+    if (!deviceLive.reading || deviceLive.readBusy) return;
+    deviceLive.readBusy = true;
+    try {
+      const response = await fetch(`/api/android/live/read?device=${encodeURIComponent(device)}`, { cache: "no-store" });
+      const data = await response.json().catch(() => ({}));
+      if (!deviceLive.reading || device !== deviceLive.device) return;
+      if (!response.ok || data.state === "unavailable") {
+        $("deviceLiveChanges").textContent = data.detail || "On-device reading is not available here.";
+        $("deviceLiveChanges").hidden = false;
+        return;
+      }
+      if (data.state !== "live") return;
+      const fresh = new Set(data.appeared || []);
+      $("deviceLiveMarks").replaceChildren(...(data.lines || []).map(line => {
+        const box = document.createElement("span");
+        const [x, y, w, h] = line.box;
+        Object.assign(box.style, { left: `${100 * x}%`, top: `${100 * y}%`, width: `${100 * w}%`, height: `${100 * h}%` });
+        box.title = line.text;
+        if (fresh.has(line.text)) box.className = "new";
+        return box;
+      }));
+      const parts = [];
+      if (data.appeared?.length) parts.push(`<b>Appeared:</b> ${data.appeared.slice(0, 6).map(esc).join(" · ")}`);
+      if (data.disappeared?.length) parts.push(`<b>Gone:</b> ${data.disappeared.slice(0, 6).map(esc).join(" · ")}`);
+      if (parts.length) {
+        deviceLive.change = { html: parts.join("<br>"), at: Date.now() };
+      }
+      const recent = deviceLive.change && Date.now() - deviceLive.change.at < 12000;
+      $("deviceLiveChanges").innerHTML = recent ? deviceLive.change.html
+        : `Reading ${(data.lines || []).length} lines on this computer · no change`;
+      $("deviceLiveChanges").hidden = false;
+    } catch {
+      /* the next tick tries again */
+    } finally {
+      deviceLive.readBusy = false;
+    }
+  }
+
   function hideDeviceLive() {
     stopDeviceLive("");
+    clearLiveMarks();
     if (deviceLive.url) URL.revokeObjectURL(deviceLive.url);
     deviceLive.url = "";
     $("deviceLiveImg").hidden = true;
@@ -847,6 +893,7 @@
           deviceLive.url = url;
           setLiveState("Live", true);
           $("deviceLiveNote").textContent = `Updated ${new Date().toLocaleTimeString()} · frames stay on this computer`;
+          liveRead(device);
         } else if (response.status === 204) {
           setLiveState(state === "starting" ? "Launching emulator" : state === "busy" ? "Device busy" : "Android booting", false);
           delay = 1500;
@@ -865,6 +912,13 @@
     }
     if (deviceLive.device && !deviceLive.timer) deviceLive.timer = setTimeout(liveTick, delay);
   }
+
+  $("deviceLiveRead").addEventListener("click", () => {
+    deviceLive.reading = !deviceLive.reading;
+    $("deviceLiveRead").setAttribute("aria-pressed", String(deviceLive.reading));
+    if (!deviceLive.reading) clearLiveMarks();
+    else if (deviceLive.device) liveRead(deviceLive.device);
+  });
 
   $("deviceLivePause").addEventListener("click", () => {
     deviceLive.paused = !deviceLive.paused;

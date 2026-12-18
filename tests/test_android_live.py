@@ -121,3 +121,46 @@ def test_low_memory_launch_reports_the_warning_without_blocking(monkeypatch, tmp
     monkeypatch.setattr(emu, "memory_warning", lambda: "Only about 900 MB of memory is free.")
     result = emu.ensure_device_ready("avd:demo")
     assert result["started"] and result["memory_warning"].startswith("Only about 900 MB")
+
+
+def test_reading_reports_what_appeared_and_is_rate_limited(monkeypatch):
+    from backend import android_live, perception
+
+    clock = [100.0]
+    monkeypatch.setattr(android_live.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(android_live, "frame", lambda device: {"state": "live", "serial": "emulator-5554",
+                                                               "image": b"\xff\xd8\xff", "type": "image/jpeg"})
+    screens = iter([["Inbox"], ["Inbox", "Buy milk"]])
+    calls = []
+
+    def fake_read(image):
+        calls.append(image)
+        return {"width": 10, "height": 20, "lines": [{"text": t, "confidence": 1, "box": [0, 0, .5, .1]}
+                                                    for t in next(screens)]}
+
+    monkeypatch.setattr(perception, "read_text", fake_read)
+    android_live._reads.clear()
+    first = android_live.read("emulator-5554")
+    assert first["state"] == "live" and first["appeared"] == [] and first["lines"][0]["text"] == "Inbox"
+    clock[0] += 0.5
+    assert android_live.read("emulator-5554") is first and len(calls) == 1
+    clock[0] += android_live.READ_INTERVAL_S
+    second = android_live.read("emulator-5554")
+    assert second["appeared"] == ["Buy milk"] and second["disappeared"] == []
+    android_live._reads.clear()
+
+
+def test_reading_waits_for_a_live_frame_and_reports_an_unavailable_reader(monkeypatch):
+    from backend import android_live, perception
+
+    monkeypatch.setattr(android_live, "frame", lambda device: {"state": "booting", "serial": "emulator-5554"})
+    assert android_live.read("emulator-5554") == {"state": "booting"}
+    monkeypatch.setattr(android_live, "frame", lambda device: {"state": "live", "serial": "emulator-5556",
+                                                               "image": b"x", "type": "image/png"})
+
+    def unavailable(image):
+        raise perception.PerceptionUnavailable("needs macOS")
+
+    monkeypatch.setattr(perception, "read_text", unavailable)
+    android_live._reads.clear()
+    assert android_live.read("emulator-5556") == {"state": "unavailable", "detail": "needs macOS"}

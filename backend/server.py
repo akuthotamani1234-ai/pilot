@@ -4061,6 +4061,32 @@ async def android_live_frame(device: str, authorization: str | None = Header(Non
     return Response(content=result["image"], media_type=result["type"], headers=headers)
 
 
+@app.get("/api/android/live/read")
+async def android_live_read(device: str, authorization: str | None = Header(None),
+                            x_qa_token: str | None = Header(None)):
+    """Text on the device's current screen, read on this machine, plus what appeared or disappeared."""
+    from starlette.concurrency import run_in_threadpool
+
+    from backend.android_live import LiveUnavailable, read, resolve
+
+    reader = _signed_in_reader(authorization, x_qa_token)
+    if isinstance(reader, JSONResponse):
+        return reader
+    try:
+        serial = resolve(device)
+        if reader is not None:
+            with lock:
+                owned = any(job.get("target_type") == "android" and job.get("status") == "running"
+                            and job.get("live_device") in (device, serial) and _refuse_job(job, reader) is None
+                            for job in jobs.values())
+            if not owned:
+                return JSONResponse({"detail": "No running Android test of yours uses this device."}, status_code=403)
+        result = await run_in_threadpool(read, device)
+    except LiveUnavailable as error:
+        raise HTTPException(400, str(error)) from error
+    return JSONResponse(result, headers={"Cache-Control": "no-store"})
+
+
 @app.post("/api/mobile/runs")
 async def start_mobile_run(
     app_mode: str = Form(...),

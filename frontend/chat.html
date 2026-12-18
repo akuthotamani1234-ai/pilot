@@ -265,9 +265,11 @@
       <div class="device-live-head">
         <span class="section-label">LIVE DEVICE</span>
         <span class="device-live-state" id="deviceLiveState">Waiting</span>
+        <button class="secondary small" id="deviceLiveRead" type="button" aria-pressed="false">Read screen</button>
         <button class="secondary small" id="deviceLivePause" type="button" aria-pressed="false">Pause</button>
       </div>
-      <div class="device-live-frame"><img id="deviceLiveImg" alt="Live screen of the Android device under test" hidden></div>
+      <div class="device-live-frame"><div class="device-live-stage"><img id="deviceLiveImg" alt="Live screen of the Android device under test" hidden><div class="device-live-marks" id="deviceLiveMarks" aria-hidden="true"></div></div></div>
+      <p class="device-live-changes small" id="deviceLiveChanges" hidden></p>
       <p class="muted small" id="deviceLiveNote">The phone screen appears here as soon as Android is up. Frames stay on this computer.</p>
     </section>
     <ol class="todo-list" id="todoList" aria-live="polite"></ol>

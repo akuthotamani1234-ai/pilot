@@ -97,3 +97,34 @@ def frame(device: str) -> dict:
         image, kind = _shrink(shot.stdout)
         _frames[serial] = (time.monotonic(), image, kind)
         return {"state": "live", "serial": serial, "image": image, "type": kind}
+
+
+READ_INTERVAL_S = 2.0           # on-device text reading costs ~0.3 s; at most one reading per 2 s per device
+_reads: dict[str, dict] = {}
+
+
+def read(device: str) -> dict:
+    """What the latest frame says, read on this computer, and what changed since the previous reading.
+
+    Lines carry boxes normalised to the frame (top-left origin) so the panel can outline them on the picture.
+    """
+    from .perception import PerceptionUnavailable, read_text, text_changes
+
+    current = frame(device)
+    if current["state"] != "live":
+        return {"state": current["state"]}
+    serial = current["serial"]
+    with _lock(serial):
+        previous = _reads.get(serial)
+        if previous and time.monotonic() - previous["at"] < READ_INTERVAL_S:
+            return previous["result"]
+        try:
+            ocr = read_text(current["image"])
+        except PerceptionUnavailable as error:
+            return {"state": "unavailable", "detail": str(error)}
+        texts = [line["text"] for line in ocr["lines"]]
+        changes = text_changes(previous["texts"], texts) if previous else {"appeared": [], "disappeared": []}
+        result = {"state": "live", "lines": [{"text": line["text"][:200], "box": [round(v, 4) for v in line["box"]]}
+                                             for line in ocr["lines"][:80]], **changes}
+        _reads[serial] = {"at": time.monotonic(), "texts": texts, "result": result}
+        return result
