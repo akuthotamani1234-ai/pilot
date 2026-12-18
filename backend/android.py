@@ -1173,6 +1173,10 @@ def extract_screen(xml: str, package_name: str, device_id: str, activity: str = 
             drawer_nodes.update(candidate.iter())
     dialog_nodes = set()
     for candidate in root.iter():
+        # The soft keyboard's own window also uses android:id/parentPanel (Gboard does); it is not a dialog over the app.
+        window = candidate.attrib.get("package", "")
+        if window != package_name and IME_PACKAGE.search(window):
+            continue
         if (candidate.attrib.get("resource-id") == "android:id/parentPanel"
                 or candidate.attrib.get("class") in ("android.app.Dialog", "android.app.AlertDialog")) and rendered(candidate):
             dialog_nodes.update(candidate.iter())
