@@ -657,6 +657,8 @@ class BrowserContractAdapter:
         from .qa_values import snapshot_witness
         from .web_objectives import TABLE_SAMPLE
         self.guard()
+        if locator.value.split(":")[0] == "grid":
+            return self._snapshot_grid(witness)
         table_id = locator.value.split(":")[0].partition("#")[2] or None
         sample = self.surface.evaluate(TABLE_SAMPLE, table_id)
         if not sample or len(sample["rows"]) > 100:
@@ -676,6 +678,30 @@ class BrowserContractAdapter:
                         continue
                 elif getattr(self, "local_result_only", False):
                     self.local_entry = rows
+                return rows
+            if time.monotonic() >= deadline:
+                break
+            sample = again
+        raise ValueError("Collection changed during snapshot")
+
+    def _snapshot_grid(self, witness=None):
+        """Snapshot a product-card grid (shops that render cards, not a <table>), so the
+        same relation oracles (subset, contains, restored, partition) run on real
+        listings. Read-only and twice-stable, like the table path; a missing or
+        unstable grid is a ValueError, never a silent empty snapshot."""
+        from .qa_values import snapshot_witness
+        from .web_objectives import GRID_SAMPLE, valid_grid_sample
+        import time
+        sample = self.surface.evaluate(GRID_SAMPLE, None)
+        if not valid_grid_sample(sample) or len(sample["rows"]) > 500:
+            raise ValueError("Collection missing or outside snapshot budget")
+        deadline = time.monotonic() + 3
+        while valid_grid_sample(sample):
+            rows = snapshot_witness(sample, witness)
+            self.page.wait_for_timeout(120)
+            self.guard()
+            again = self.surface.evaluate(GRID_SAMPLE, None)
+            if valid_grid_sample(again) and rows == snapshot_witness(again, witness):
                 return rows
             if time.monotonic() >= deadline:
                 break
