@@ -1103,6 +1103,59 @@ GRID_CONTROLS = r"""() => {
 }"""
 
 
+# Find one product's detail link on a listing, anchored to a name+price we already read from
+# the grid, so the href is tied to the right product by content rather than by fragile structure.
+GRID_DETAIL_PROBE = r"""(args) => {
+  const [wantName, wantPrice] = args;
+  const vis = e => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden' && getComputedStyle(e).display !== 'none';
+  const norm = s => (s || '').replace(/\s+/g, ' ').trim().toLowerCase();
+  const PRODUCT = /product[_-]?details?|\/(product|item|detail|sku|dp)\//i;
+  const wn = norm(wantName), wp = norm(wantPrice);
+  if (!wn || !wp) return null;
+  for (const a of document.querySelectorAll('a[href]')) {
+    if (!vis(a)) continue;
+    const href = a.getAttribute('href') || '';
+    if (!PRODUCT.test(href) || href.includes('"')) continue;
+    let u; try { u = new URL(href, location.href); } catch (e) { continue; }
+    if (u.origin !== location.origin) continue;
+    // Climb a few ancestors: the product's name and price often sit in sibling sub-blocks of the
+    // same card as the detail link, so the link's immediate container may hold neither.
+    let node = a.parentElement;
+    for (let i = 0; i < 6 && node; i++, node = node.parentElement) {
+      const text = norm(node.innerText);
+      if (text.includes(wn) && text.includes(wp)) return u.pathname + (u.search || '');
+    }
+  }
+  return null;
+}"""
+
+
+# Read one product detail page's own name and price, independent of the listing. Heuristic but
+# general: the block holding the add-to-cart / buy control, its heading as the name, and the first
+# currency-formatted own-text as the price. Returns null when either cannot be read cleanly.
+DETAIL_PRODUCT = r"""() => {
+  const vis = e => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden' && getComputedStyle(e).display !== 'none';
+  const norm = s => (s || '').replace(/\s+/g, ' ').trim();
+  const CURRENCY = /(?:rs\.?|₹|\$|€|£|usd|inr)\s*\d[\d.,]*|\d[\d.,]*\s*(?:rs\.?|₹|\$|€|£)/i;
+  const act = [...document.querySelectorAll('button, a, input[type=submit], input[type=button]')]
+    .find(e => vis(e) && /\b(add to (cart|bag|basket|trolley)|buy now)\b/i.test(norm(e.innerText || e.value)));
+  if (!act) return null;
+  let block = act;
+  for (let i = 0; i < 6 && block.parentElement; i++) { block = block.parentElement; if (block.querySelector('h1, h2, h3')) break; }
+  if (!block) return null;
+  const heading = [...block.querySelectorAll('h1, h2, h3')].find(h => vis(h) && norm(h.innerText) && !CURRENCY.test(norm(h.innerText)));
+  const name = heading && norm(heading.innerText);
+  let price = null;
+  for (const el of block.querySelectorAll('span, p, h1, h2, h3, div, ins, b, strong')) {
+    if (!vis(el)) continue;
+    const own = [...el.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join('').trim();
+    if (own && CURRENCY.test(own)) { price = norm(own); break; }
+  }
+  if (!name || !price) return null;
+  return { name, price };
+}"""
+
+
 def observed_tables(page, model=None):
     """Return usable samples and record exclusions without losing other candidates."""
     from playwright.sync_api import Error
@@ -1453,10 +1506,24 @@ def autonomous_plan(url, *, exploration_budget=0, exploration_depth=4, page_budg
                         from .web_grid_workflows import compose_grid
                         grid_flows = compose_grid(grid_sample, grid_controls, model.data)
                         flows.extend(grid_flows)
+                        # Read-only listing-vs-detail price check for the first product whose
+                        # detail link can be tied to its listing name+price by content.
+                        detail_flows = []
+                        try:
+                            first_name, first_price = grid_sample["rows"][0][0], grid_sample["rows"][0][1]
+                            detail_href = page.evaluate(GRID_DETAIL_PROBE, [first_name, first_price])
+                        except (BrowserError, IndexError, KeyError):
+                            detail_href = None
+                        if detail_href:
+                            from .web_detail_workflows import compose_detail
+                            detail = compose_detail(first_name, first_price, detail_href, model.data)
+                            if detail:
+                                detail_flows.append(detail)
+                                flows.append(detail)
                         model.data.setdefault("grid_bindings", []).append(dict(
                             rows=len(grid_sample["rows"]),
-                            contracts=[f["id"] for f in grid_flows],
-                            status="pending_review" if grid_flows else "no_supported_relation",
+                            contracts=[f["id"] for f in grid_flows + detail_flows],
+                            status="pending_review" if grid_flows or detail_flows else "no_supported_relation",
                         ))
             initial_state = model.previous
             entry_document = page.url

@@ -172,6 +172,8 @@ class Step(Model):
         "open",
         "assert_alert",
         "capture_title", "assert_title", "capture_text", "assert_same", "capture_number", "cart_add", "cart_update", "assert_membership", "assert_order", "assert_items", "assert_record", "reset_collection", "check", "uncheck", "assert_value", "assert_valid", "assert_range_rejected", "assert_url", "assert_number", "assert_count", "assert_rows", "snapshot_collection", "assert_relation", "capture_identity", "assert_identity",
+        # Open a product's detail page and confirm its name / price match the listing (read-only).
+        "assert_detail_name", "assert_detail_price",
     ]
     locator: Locator | None = None
     target: Locator | None = None
@@ -254,8 +256,10 @@ class Step(Model):
             if self.action in ("back", "hide_keyboard") and self.value is not None:
                 raise ValueError("Back and hide_keyboard steps take no value")
         if self.action not in ("context", "assert_screen", "relaunch", "permission_state", "handle_permission", "assert_permission",
-                               "open", "assert_alert", "assert_toast", *DEVICE_ACTIONS) and self.locator is None:
+                               "open", "assert_alert", "assert_toast", "assert_detail_name", "assert_detail_price", *DEVICE_ACTIONS) and self.locator is None:
             raise ValueError("This step needs a locator")
+        if self.action in ("assert_detail_name", "assert_detail_price") and (self.locator is not None or self.target is not None or not self.value):
+            raise ValueError("Detail assertions read the whole product page and need only the expected value")
         if self.action in ("context", "assert_screen", "assert_text", "select", "assert_toast") and self.value is None and not self.reference:
             raise ValueError("This step needs an expected value")
         if self.action == "context" and self.value not in ("native", "webview"):
@@ -416,7 +420,7 @@ class Flow(Model):
                    "Declared numeric ordering", "Independent checkbox states",
                    "Declared control relationship", "Approved cross-page consistency",
                    "Reviewed local collection", "Reviewed catalog retrieval",
-                   "Observed product grid"] | None = None
+                   "Observed product grid", "Observed product detail"] | None = None
     id: str = Field(pattern=ID)
     title: str = Field(min_length=1, max_length=180)
     approved: bool = False
@@ -681,6 +685,21 @@ class Contract(Model):
                             raise ValueError("Specify ascending or descending order")
                         elif step.action == "assert_items" and not (step.value or "").strip():
                             raise ValueError("Specify the expected item name")
+                    if flow.basis == "Observed product detail":
+                        # Read-only listing-vs-detail check: one internal navigation tap, then two
+                        # whole-page detail assertions (which carry no locator). Validate the exact
+                        # shape here and skip the generic locator-bearing gate below.
+                        shape = [s.action for s in steps]
+                        if (not self.advanced_web or flow.workflow or flow.setup_flow or flow.authentication
+                                or flow.backend_checks or not flow.approved
+                                or shape != ["tap", "assert_detail_name", "assert_detail_price"]
+                                or steps[0].purpose != "navigation" or not steps[0].locator
+                                or steps[0].locator.strategy != "css"
+                                or not re.fullmatch(r'a\[href="/[^"]+"\]', steps[0].locator.value)
+                                or any(s.secret_ref or s.sensitive or s.reference or s.relation for s in steps)
+                                or not steps[1].value or not steps[2].value):
+                            raise ValueError("Invalid observed product detail steps")
+                        continue
                     if (not flow.approved or flow.authentication or flow.setup_flow or flow.backend_checks
                             or not steps[-1].action.startswith("assert_")
                             or any(s.action not in allowed or (s.purpose != "navigation" and not (

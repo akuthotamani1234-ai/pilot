@@ -758,6 +758,28 @@ class BrowserContractAdapter:
 
     def observe_property(self, step):
         from .qa_contracts import displayed_number
+        if step.action in ("assert_detail_name", "assert_detail_price"):
+            from .web_objectives import DETAIL_PRODUCT
+            # The first detail assertion follows the navigation tap, so let the product page settle
+            # and retry once if the context is torn down mid-navigation.
+            try:
+                self.page.wait_for_load_state("domcontentloaded", timeout=8000)
+            except Exception:
+                pass
+            self.guard()
+            try:
+                info = self.surface.evaluate(DETAIL_PRODUCT)
+            except Exception:
+                self.page.wait_for_timeout(300)
+                info = self.surface.evaluate(DETAIL_PRODUCT)
+            if not info:
+                return None  # Detail page could not be read cleanly: inconclusive, never a pass.
+            if step.action == "assert_detail_name":
+                return " ".join((info.get("name") or "").split())
+            try:
+                return format(displayed_number(info.get("price") or "").normalize(), "f")
+            except Exception:
+                return None
         if step.action == "assert_rows":
             return self.observe_rows(step.value)
         if step.action == "assert_record":
