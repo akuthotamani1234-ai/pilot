@@ -106,6 +106,8 @@ class BrowserContractAdapter:
         self.approved_destination = None
         self.local_table_only = False
         self.local_result_only = False
+        self.workflow_table = None
+        self.workflow_grid = False
         self.local_result_request_blocked = False
         self.catalog_search_active = False
         self.search_destination = None
@@ -570,6 +572,29 @@ class BrowserContractAdapter:
 
         self.guard()
         self.page.wait_for_load_state("domcontentloaded", timeout=8000)
+        self.workflow_grid = False
+        if flow.basis == "Observed product grid":
+            # Re-verify the grid workflow against the live page, as the table path re-checks
+            # observed_tables. Deterministic and tolerant of unstable sidebar ordering: the
+            # entry grid must still be present and unpaginated, the step shape must be the
+            # expected subset workflow, and the SPECIFIC collection link the flow taps must
+            # still exist on the page and be collection-shaped (never product/cart/account).
+            import re
+            from .web_objectives import GRID_CONTROLS, GRID_SAMPLE, valid_grid_sample
+            from .web_grid_workflows import _COLLECTION_HREF
+            sample = self.surface.evaluate(GRID_SAMPLE, None)
+            controls = self.surface.evaluate(GRID_CONTROLS)
+            tap = next((s for s in flow.steps if s.action == "tap"), None)
+            shape = [s.action for s in flow.steps]
+            href_match = re.fullmatch(r'a\[href="(/[^"]+)"\]', tap.locator.value) if tap and tap.locator else None
+            link_present = bool(href_match) and self.surface.evaluate(
+                "(h) => !!document.querySelector('a[href=\"' + h + '\"]')", href_match.group(1))
+            if (valid_grid_sample(sample) and isinstance(controls, dict) and not controls.get("hasPager")
+                    and shape == ["snapshot_collection", "tap", "snapshot_collection", "assert_relation"]
+                    and href_match and _COLLECTION_HREF.search(href_match.group(1)) and link_present):
+                self.workflow_grid = True
+                return
+            raise ValueError("Workflow no longer matches reviewed collection bindings")
         for sample in observed_tables(self.page):
             atomic = table_cases(sample, self.page.url)
             candidates = compose_table(sample, local_bindings(sample, atomic), {})
@@ -588,6 +613,19 @@ class BrowserContractAdapter:
         from .qa_contracts import protected
         from .web_objectives import TABLE_SAMPLE
         self.guard()
+        if self.workflow_grid:
+            # The only control a grid workflow drives is the navigation tap onto a collection
+            # page. Re-authorize it the same way bind did: a collection-shaped link that is
+            # present on the page. validate_control then confirms the element is tappable.
+            import re
+            from .web_grid_workflows import _COLLECTION_HREF
+            href_match = step.action == "tap" and step.locator and \
+                re.fullmatch(r'a\[href="(/[^"]+)"\]', step.locator.value)
+            if (href_match and _COLLECTION_HREF.search(href_match.group(1))
+                    and self.surface.evaluate(
+                        "(h) => !!document.querySelector('a[href=\"' + h + '\"]')", href_match.group(1))):
+                return "grid"
+            raise ValueError("Workflow control is unavailable or out of scope")
         sample = self.surface.evaluate(TABLE_SAMPLE, self.workflow_table)
         if not sample or self.page.url != self.start_url:
             raise ValueError("Workflow collection changed")
@@ -692,7 +730,17 @@ class BrowserContractAdapter:
         from .qa_values import snapshot_witness
         from .web_objectives import GRID_SAMPLE, valid_grid_sample
         import time
-        sample = self.surface.evaluate(GRID_SAMPLE, None)
+        # A grid snapshot can follow a navigation tap (onto a category page), so let the new
+        # document settle and retry once if the context is torn down mid-navigation.
+        try:
+            self.page.wait_for_load_state("domcontentloaded", timeout=8000)
+        except Exception:
+            pass
+        try:
+            sample = self.surface.evaluate(GRID_SAMPLE, None)
+        except Exception:
+            self.page.wait_for_timeout(300)
+            sample = self.surface.evaluate(GRID_SAMPLE, None)
         if not valid_grid_sample(sample) or len(sample["rows"]) > 500:
             raise ValueError("Collection missing or outside snapshot budget")
         deadline = time.monotonic() + 3
