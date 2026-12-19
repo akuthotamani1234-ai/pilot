@@ -213,28 +213,6 @@
   $("androidDevice").addEventListener("change", maybeStartAndroidWarmup);
   $("androidAuthorized").addEventListener("change", maybeStartAndroidWarmup);
   $("androidWholeApp").addEventListener("change", () => { $("androidContractOnly").checked = !$("androidWholeApp").checked; });
-  const syncAndroidCoverage = () => {
-    const all = $("androidTestBuild").checked && $("androidAllDiscovered").checked;
-    $("androidMaxCases").disabled = all;
-    $("androidMaxInteractions").disabled = all;
-  };
-  $("androidOfflineRecord").addEventListener("change", () => {
-    const selected = $("androidOfflineRecord").checked;
-    for (const id of ["androidAllDiscovered", "androidThorough"]) {
-      const option = $(id);
-      if (selected) {
-        option.dataset.previous = String(option.checked);
-        option.checked = false;
-      } else {
-        option.checked = option.dataset.previous === "true";
-      }
-      option.disabled = selected;
-    }
-    syncAndroidCoverage();
-  });
-  $("androidTestBuild").addEventListener("change", syncAndroidCoverage);
-  $("androidAllDiscovered").addEventListener("change", syncAndroidCoverage);
-  syncAndroidCoverage();
   $("androidContract").addEventListener('input', () => {
     refreshAndroidPermissionPolicy();
     if ($("androidContract").value.trim()) {
@@ -614,15 +592,16 @@
     data.append("workflow", "standard");
     data.append("privacy_mode", workflow.mode);
     data.append("appium_url", $("androidAppiumUrl").value);
-    data.append("max_depth", $("androidDepth").value);
+    // Fine-grained exploration caps were removed from the form: they default to "until exhausted" with the server's
+    // built-in safety caps. Only the two time limits are user-set. (0 = until exhausted.)
+    data.append("max_depth", "0");
     data.append("discovery_timeout_s", $("androidDiscoveryTimeout").value);
-    data.append("max_scroll_actions", $("androidMaxScrolls").value);
+    data.append("max_scroll_actions", "0");
     data.append("max_scrolls_per_screen", "0");
     data.append("requested_scope", JSON.stringify({
-      max_depth: Number($("androidDepth").value), max_screens: Number($("androidMaxScreens").value),
-      max_actions: Number($("androidMaxActions").value), max_scroll_actions: Number($("androidMaxScrolls").value),
+      max_depth: 0, max_screens: 0, max_actions: 0, max_scroll_actions: 0,
       max_scrolls_per_screen: 0, discovery_timeout_s: Number($("androidDiscoveryTimeout").value),
-      max_test_cases: Number($("androidMaxCases").value)
+      max_test_cases: 300
     }));
     data.append("expected_destinations", $("androidExpectations").value);
     data.append("requirements", $("androidRequirements").value);
@@ -642,7 +621,6 @@
     data.append("contract_only", $("androidContractOnly").checked ? "true" : "false");
     // Websites too: the ticked box is the person's confirmation that it is a test / demo site they may test
     data.append("interaction_testing", $("androidTestBuild").checked ? "true" : "false");
-    data.append("offline_record", $("androidOfflineRecord").checked ? "true" : "false");
     const accountMode = $("androidAccountMode").value;
     data.append("account_mode", accountMode);
     if (accountMode === "existing" && (!$("androidTestUsername").value.trim() || !$("androidTestPassword").value)) {
@@ -655,13 +633,13 @@
     }
     data.append("test_all_discovered", $("androidAllDiscovered").checked ? "true" : "false");
     data.append("thorough", $("androidThorough") && $("androidThorough").checked ? "true" : "false");
-    data.append("max_test_cases", $("androidMaxCases").value);
-    // Test mode's limits are sent explicitly, so a run never falls back to an older server's smaller defaults
-    data.append("max_interactions", $("androidMaxInteractions").value || "0");
+    data.append("max_test_cases", "300");
+    // Removed fine-grained caps use the server defaults; the test-mode time limit stays user-set.
+    data.append("max_interactions", "0");
     data.append("interaction_timeout_s", $("androidInteractionTimeout").value || "0");
-    data.append("dynamic_wait_s", $("androidDynamicWait") ? $("androidDynamicWait").value : "12");
-    data.append("dynamic_retries", $("androidDynamicRetries") ? $("androidDynamicRetries").value : "1");
-    data.append("scroll_stalls", $("androidScrollStalls") ? $("androidScrollStalls").value : "2");
+    data.append("dynamic_wait_s", "12");
+    data.append("dynamic_retries", "1");
+    data.append("scroll_stalls", "2");
     data.append("allow_rules_fallback", $("androidFallback").checked ? "true" : "false");
     if ($("androidProvider").value) data.append("llm_provider", $("androidProvider").value);
     if ($("androidModel").value.trim()) data.append("llm_model", $("androidModel").value.trim());
@@ -675,8 +653,8 @@
     data.append("package_name", mode === "installed" ? $("androidPackage").value.trim() : "");
     data.append("app_activity", mode === "web" ? "" : $("androidActivity").value.trim());
     data.append("start_url", mode === "web" ? $("androidUrl").value.trim() : "");
-    data.append("max_screens", $("androidMaxScreens").value);
-    data.append("max_actions", $("androidMaxActions").value);
+    data.append("max_screens", "0");
+    data.append("max_actions", "0");
     data.append("authorized", $("androidAuthorized").checked ? "true" : "false");
     if (mode === "apk" && includeUpload) data.append("apk", $("androidApk").files[0]);
     return data;

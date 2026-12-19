@@ -62,8 +62,6 @@ def test_native_contract_form_and_accuracy_lab(tmp_path):
             page.locator("#androidActivity").fill(".MainActivity")
             page.locator("#androidDevice").select_option("emulator-5554")
             page.locator("#androidProvider").select_option("none")
-            page.locator("#androidMaxScreens").fill("1")
-            page.locator("#androidMaxActions").fill("0")
             page.locator("#androidContract").fill(json.dumps(contract))
             page.locator("#androidContractOnly").check()
             page.locator("#androidAuthorized").check()

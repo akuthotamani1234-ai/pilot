@@ -55,9 +55,7 @@ def test_android_ui_upload_runs_to_report(tmp_path):
             page.locator("#androidApk").set_input_files(str(apk))
             page.locator("#androidProvider").select_option("none")
             page.locator("details.mobile-advanced > summary").click()
-            page.locator("#androidMaxScreens").fill("2")
-            page.locator("#androidMaxActions").fill("6")
-            page.locator("#androidDepth").fill("1")
+            # Fine-grained caps were removed from the form; a run is bounded by the exploration time limit.
             page.locator("#androidDiscoveryTimeout").fill("300")
             page.locator("#androidExpectations").fill("About = About")
             page.locator("#androidAuthorized").check()

@@ -42,24 +42,23 @@ def test_android_shared_settings_prepare_exact_private_configuration(ui, prepare
     page.locator('#androidAccountMode').select_option('existing')
     page.locator('#androidTestUsername').fill('private-user')
     page.locator('#androidTestPassword').fill('private-password')
-    page.locator('#androidMaxScreens').fill('8')
-    page.locator('#androidDepth').fill('3')
     page.locator('#androidExpectations').fill('About = About')
     page.locator('#copyMcpRequest').click()
     expect(page.locator('#mcpRequestPreview')).to_be_visible()
     prompt = page.locator('#mcpRequestPreview').input_value()
     assert 'start_prepared_test' in prompt and 'authorized=true' in prompt
     assert 'private-user' not in prompt and 'private-password' not in prompt
-    assert captured[0]['settings']['max_screens'] == '8'
-    assert captured[0]['settings']['max_depth'] == '3'
+    # Fine-grained caps were removed from the form; the prepared request carries the server defaults.
+    assert captured[0]['settings']['max_screens'] == '0'
+    assert captured[0]['settings']['max_depth'] == '0'
     assert captured[0]['settings']['test_all_discovered'] is True
     assert len(store.entries) == 1 and not launched and not devices
     assert page.locator('#androidTestPassword').input_value() == ''
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
     # The one shared field moves back without duplicating IDs or dropping nonprivate settings.
     page.locator('#standardWorkflowBtn').click()
-    expect(page.locator('#mobileForm #androidMaxScreens')).to_have_value('8')
-    assert page.locator('#androidMaxScreens').count() == 1
+    expect(page.locator('#mobileForm #androidExpectations')).to_have_value('About = About')
+    assert page.locator('#androidExpectations').count() == 1
     assert page.locator('#mcpRequestPreview').is_hidden()
     assert not errors
 
