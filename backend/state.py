@@ -70,6 +70,7 @@ class QAState(TypedDict, total=False):
     screens: list[dict[str, Any]]
     actions: list[dict[str, Any]]
     discovery_issues: list[dict[str, Any]]
+    exploration_crashes: list[dict[str, Any]]  # app crashes / ANRs seen in the device log while exploring
     unvisited: list[dict[str, Any]]
     execution_duration_s: float
     ai_unavailable: bool

@@ -158,6 +158,7 @@ def mobile_quality_gates(state: dict) -> list[dict]:
     blocked = sum(c.get("blocked_count", 1) for c in cases if c.get("blocked"))
     inferred = sum(c.get("functionality_status") == "inferred" for c in cases)
     features = feature_matrix(state)
+    crashes = [c for c in state.get("exploration_crashes") or [] if isinstance(c, dict)]
     missing_functional = features['controls_needing_functional_checks_count']
     passed_functional = features['functional_checks'].get('passed', 0)
     return [
@@ -171,6 +172,14 @@ def mobile_quality_gates(state: dict) -> list[dict]:
         _gate("ai_provider", "Selected AI availability", "risk" if state.get("ai_warnings") else "pass",
               " ".join(state.get("ai_warnings", [])) or "No AI fallback was recorded.", mandatory=False),
         _gate("app_started", "The Android app launches", "pass", "Actual app hierarchy was inspected."),
+        _gate("no_crash", "The app did not crash while it was explored",
+              "fail" if crashes else "pass",
+              "; ".join(f"{c.get('kind', 'crash')} after '{c.get('after_action')}'"
+                        + (f" on {c['on_screen']}" if c.get("on_screen") else "")
+                        + f": {c.get('summary', '')}" + (f" at {c['where']}" if c.get("where") else "")
+                        for c in crashes[:5])
+              + (f" (and {len(crashes) - 5} more)" if len(crashes) > 5 else "")
+              if crashes else "No crash or 'not responding' of this app was found in the device's crash log."),
         _gate(
             "tests_ran",
             "Meaningful Android tests ran",

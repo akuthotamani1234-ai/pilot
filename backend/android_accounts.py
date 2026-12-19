@@ -5,7 +5,9 @@ from pathlib import Path
 
 from .android import AndroidEnvironmentError
 
-MODES = {"legacy", "none", "existing", "create"}
+# signed_in: a person signed in to the app by hand on this emulator (Google, a phone code, any login Qpilot must not
+# type itself); the run keeps the app's data so it starts signed in, and never registers or types an account.
+MODES = {"legacy", "none", "existing", "create", "signed_in"}
 
 
 def validate_credentials(mode: str, username: str, password: str) -> None:
@@ -14,7 +16,7 @@ def validate_credentials(mode: str, username: str, password: str) -> None:
 
 
 def preserves_account(config: dict) -> bool:
-    return config.get("account_mode") in {"existing", "create"}
+    return config.get("account_mode") in {"existing", "create", "signed_in"}
 
 
 def reset_for_check(driver, config: dict, package: str) -> None:
@@ -22,8 +24,9 @@ def reset_for_check(driver, config: dict, package: str) -> None:
 
     if preserves_account(config) or config.get("offline_record"):
         # Clearing data deletes locally registered users and supplied local accounts.
-        driver.terminate_app(package)
-        driver.activate_app(package)
+        from .android import restart_app
+
+        restart_app(driver, package)
     else:
         reset_app_data(driver, package)
 
@@ -33,7 +36,7 @@ def initialize(session) -> None:
 
     session.account_mode = session.device.config.get("account_mode", "legacy")
     session.account_setup = {"mode": session.account_mode, "status": "not_started", "registrations_attempted": 0}
-    if session.account_mode == "none":
+    if session.account_mode in {"none", "signed_in"}:
         session.account = None
         session.given_account = False
     if session.account_mode != "create":

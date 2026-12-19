@@ -556,6 +556,9 @@ def validate_mobile_config(config: dict) -> dict:
     account_mode = config.get("account_mode", "legacy")
     if not isinstance(account_mode, str) or account_mode not in MODES:
         raise AndroidEnvironmentError("Choose no account, an existing test account, or create one account for this run.")
+    if account_mode == "signed_in" and (mode != "installed" or config.get("fresh_start")):
+        raise AndroidEnvironmentError("Keeping the app signed in needs an app already installed on the device, and "
+                                      "no fresh start (a fresh start clears the sign-in).")
     if account_mode == "create" and not config.get("interaction_testing"):
         raise AndroidEnvironmentError("Creating a test account requires confirmation that this is an authorized test build.")
     if not isinstance(config.get("test_all_discovered", False), bool):
@@ -642,7 +645,9 @@ def build_capabilities(config: dict) -> dict:
         "platformName": "Android",
         "appium:automationName": "UiAutomator2",
         "appium:udid": config["device_id"],
-        "appium:newCommandTimeout": 120,
+        # Longer than the wait for a person (a one-time code): Appium otherwise ends the idle session mid-wait
+        # (StackLab, 2026-12-19: 180 s wait, 120 s timeout -> session lost, device quarantined).
+        "appium:newCommandTimeout": max(120, int(config.get("human_wait_s") or 0) + 120),
         "appium:uiautomator2ServerLaunchTimeout": 90000,
         "appium:uiautomator2ServerInstallTimeout": 60000,
         "appium:adbExecTimeout": 60000,
@@ -995,6 +1000,37 @@ def interaction_blocker(config: dict) -> str:
         # Each user-like test starts from cleared app data; never clear an app on someone's real phone.
         return "For an app already installed on a physical phone, user-like testing is off (it resets app data). Use an emulator or upload the APK."
     return ""
+
+
+def stop_app(driver, package: str, timeout_ms: int = 10000) -> bool:
+    """Close the app before starting it again. Appium's terminate_app waits only 500 ms by default; an app with a
+    running service takes longer (Google Clock, 2026-12-19: 3 of 8 tests ended in "still running after 500ms timeout",
+    errors that were Qpilot's, not the app's). True = the app is no longer running; False = it could not be confirmed
+    stopped (the caller re-activates it anyway, a warm start). A lost device is raised, never swallowed."""
+    from .android_runtime import device_unavailable
+
+    try:
+        # Returns True when it terminated the app and False when the app was not running: either way it is not running.
+        driver.execute_script("mobile: terminateApp", {"appId": package, "timeout": timeout_ms})
+        return True
+    except Exception as first:
+        if device_unavailable(first):
+            raise
+    try:
+        try:
+            return bool(driver.terminate_app(package, timeout=timeout_ms))
+        except TypeError:  # (a client without the timeout option)
+            return bool(driver.terminate_app(package))
+    except Exception as again:
+        if device_unavailable(again):
+            raise
+        return False  # still running after the timeout, or an unknown teardown error: not confirmed stopped
+
+
+def restart_app(driver, package: str) -> None:
+    """Stop the app (allowing it time to close) and start it again."""
+    stop_app(driver, package)
+    driver.activate_app(package)
 
 
 def reset_app_data(driver, package: str) -> None:

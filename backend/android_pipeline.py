@@ -24,6 +24,7 @@ from .android import (
     inspect_driver,
     require_device,
     safe_navigation_elements,
+    stop_app,
     validate_mobile_config,
 )
 from .android_design import normalize_screens, validate_mobile_script
@@ -197,7 +198,10 @@ def discovery_agent(state):
     if _folder_is_linked(root):
         raise AndroidEnvironmentError("The Android run is a link.")
     started = time.monotonic()
-    seconds = int(state["config"].get("discovery_timeout_s") or 300)
+    # 0 = "until exhausted": an emergency wall clock still applies. Test-build mode explores AND acts like a user in
+    # this one budget, so 5 minutes was never enough (My Demo App, 2026-12-18: stopped mid-way through the menu).
+    seconds = int(state["config"].get("discovery_timeout_s")
+                  or (1800 if state["config"].get("interaction_testing") else 300))
     end = started + seconds
     limit = dict(end=end, work=end-min(10, seconds/10), stage="session")
     future = Future()
@@ -223,7 +227,11 @@ def discovery_agent(state):
                 raise
             limit["expired"] = True
             status = "watchdog_timeout"
-            # Never forcibly release DeviceLock or retry a command with an unknown outcome.
+            # Never forcibly release DeviceLock or retry a command with an unknown outcome. The worker already has a
+            # teardown window before this hard wall (limit["work"] is before limit["end"]): a healthy run stops itself
+            # there and its finally-block saves the screens and checks found so far. This fires only for a stalled
+            # device, and discarding is the only safe choice then. (The "stopped mid-run" loss was fixed by giving
+            # interaction runs a far larger default budget, so a healthy run no longer reaches this wall.)
             raise AndroidEnvironmentError("Android discovery deadline reached. Unconfirmed session remains quarantined.") from None
         status = "incomplete" if result.get("incomplete") or result.get("setup_error") else "finished"
         return result
@@ -246,6 +254,15 @@ def _bounded_discovery(state, limit):
     set_progress_log(run_dir / "progress.log")
     driver = create_session(config)
     limit["stage"] = "discovery"
+    crash_watch = None
+    if config.get("app_mode") != "web":
+        # Crashes during exploration were never looked for (My Demo App, 2026-12-18: 18 of 24 products crash the app;
+        # StackLab: the home screen crashes 10 of 10 times). The device clock is noted now and its crash log read later.
+        from .android_evidence import device_time
+
+        started = device_time(config["device_id"])
+        if started is not None:
+            crash_watch = {"device": started, "host": time.time()}
     screens, actions, issues, unvisited = [], [], [], []
     deadline = limit["work"]
     reasoning = dict(calls=0, max_calls=3, prompt_eval_count=0, eval_count=0,
@@ -380,7 +397,7 @@ def _bounded_discovery(state, limit):
         else:
             package = config["package_name"]
             try:
-                navigation_action(lambda: driver.terminate_app(package), recovery=True)
+                navigation_action(lambda: stop_app(driver, package), recovery=True)
             except DiscoveryLimitReached:
                 raise
             except Exception:
@@ -597,18 +614,25 @@ def _bounded_discovery(state, limit):
         from .android import repeat_family
         from .android_runtime import device_unavailable
 
-        families = set()
+        # Look-alike items of one list are sampled, not all tapped and not only the first: the first, a middle and
+        # the last item. A defect that hits only some rows is then still found (My Demo App, 2026-12-18: products 1-6
+        # open, 7-24 crash the app; opening only the first item could never show it).
+        members = {}
+        for element in candidates:
+            family = repeat_family(element)
+            if family:
+                members.setdefault(family, []).append(element["id"])
+        sampled = {ids[i] for ids in members.values() for i in {0, len(ids) // 2, len(ids) - 1}}
         for position, element in enumerate(candidates):
             label = (
                 element.get("text") or element.get("accessibility_id") or element.get("resource_id") or "navigation"
             )[:100]
             family = repeat_family(element)
-            if family in families:
+            if family and element["id"] not in sampled:
                 skipped.append({"screen_id": screen["id"], "element_id": element["id"], "label": label,
-                                "reason": "Same kind of unlabelled control as one already tried on this screen"})
+                                "reason": "Same kind of unlabelled control as others on this screen: the first, a "
+                                          "middle and the last of them are tried"})
                 continue
-            if family:
-                families.add(family)
             label_key = label.strip().casefold()
             # A toolbar control the launch screen shows too (View menu, View cart) leads to the same place from
             # every screen: explored once, like a tab (run android_20261109_170355_a7b3dd re-explored it everywhere).
@@ -656,6 +680,7 @@ def _bounded_discovery(state, limit):
                 "element_id": element["id"],
                 "before_fingerprint": screen["fingerprint"],
                 "depth": depth,
+                "at": time.time(),
             }
             actions.append(record)
             print("[android] Exploring a safe navigation control.", flush=True)
@@ -932,7 +957,13 @@ def _bounded_discovery(state, limit):
                 reset_for_check(driver, config, package)
             except Exception:
                 pass
-        if not stopped.startswith("Stop requested") and not _stop_file(run_dir) and not config.get("skip_phone_checks"):
+        if (not stopped.startswith("Stop requested") and not _stop_file(run_dir) and not config.get("skip_phone_checks")
+                and deadline - time.monotonic() < 120):
+            # The phone checks restart the app many times: started with too little time left they ran past the
+            # deadline and the watchdog discarded the whole run (My Demo App, 2026-12-18).
+            issues.append({"error": "Phone checks (deep links, dark mode, large font, language, start time) were skipped: "
+                                    "less than 2 minutes of the time limit was left."})
+        elif not stopped.startswith("Stop requested") and not _stop_file(run_dir) and not config.get("skip_phone_checks"):
             # deep links, dark mode / large font / another language, device-only features, start time and memory
             print("[android] Phone checks: deep links, dark mode, large font, another language, start time, memory.",
                   flush=True)
@@ -983,6 +1014,20 @@ def _bounded_discovery(state, limit):
                 except (OSError, subprocess.TimeoutExpired):
                     pass
             initial = settled(timeout=30)
+            if config.get("offline_record"):
+                from .android_dynamic import require_offline_editor
+                try:
+                    require_offline_editor(driver, config, True)
+                except ValueError as precondition:
+                    if str(precondition) != "Offline test session required":
+                        raise
+                    # The optional "save one new record" check needs the phone offline. Without it, skip that one
+                    # check and explore as usual (Google Clock, 2026-12-19: the whole run ended after 31 s instead).
+                    config["offline_record"] = False
+                    record_proposal_skipped = ("The optional offline save-a-record check was skipped: it needs the "
+                                               "phone in airplane mode with Wi-Fi off. Normal testing continued.")
+                    print("[android] " + record_proposal_skipped, flush=True)
+                    issues.append({"action": "offline save-a-record check", "error": record_proposal_skipped})
             if config.get("offline_record"):
                 from .android_dynamic import propose_local_record
                 if _discovery_stopped() or config.get("contract_only"):
@@ -1081,6 +1126,26 @@ def _bounded_discovery(state, limit):
             raise AndroidEnvironmentError("Offline approval scope changed")
         stored.update(contract_only=True, dynamic_retries=0, qa_contract=config["qa_contract"])
         path.write_text(json.dumps(stored), encoding="utf-8")
+    exploration_crashes = []
+    if crash_watch and not lost:
+        from .android_evidence import app_problems, read_log
+
+        for problem in app_problems(read_log(config["device_id"], crash_watch["device"], ("crash",)),
+                                    config.get("package_name") or ""):
+            happened = problem["device_time"] - crash_watch["device"] + crash_watch["host"]
+            before = [a for a in actions if a.get("at") and a["at"] <= happened + 0.5]
+            trigger = before[-1] if before else None
+            screen_name = next((sc.get("screen_name") for sc in screens
+                                if trigger and sc.get("fingerprint") == trigger.get("before_fingerprint")), None)
+            exploration_crashes.append({
+                **problem,
+                "after_action": trigger.get("label") if trigger else "while testing the app like a user",
+                "on_screen": screen_name,
+                "seconds_into_run": round(happened - crash_watch["host"], 1),
+            })
+        if exploration_crashes:
+            _save_json(run_dir / "exploration_crashes.json", exploration_crashes)
+            print(f"[android] The app crashed {len(exploration_crashes)} time(s) while being explored.", flush=True)
     app_map = [
         {
             "url": s.get("web_url") or f"android://{s['package_name']}/{s['id']}",
@@ -1125,6 +1190,7 @@ def _bounded_discovery(state, limit):
         "auto_flows": auto_flows,
         "interaction": interaction or {},
         "bot_check": bot_check_result(bot_gate),
+        "exploration_crashes": exploration_crashes,
         "log": state.get("log", []) + log,
     }
     if lost or cleanup or time.monotonic() >= deadline:

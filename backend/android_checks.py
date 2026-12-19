@@ -139,7 +139,9 @@ class Checks:
 
     def relaunch(self):
         try:
-            self.driver.terminate_app(self.package)
+            from .android import stop_app
+
+            stop_app(self.driver, self.package)
         except Exception:
             pass
         self.driver.activate_app(self.package)

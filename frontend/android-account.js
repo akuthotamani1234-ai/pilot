@@ -23,7 +23,9 @@
       $('androidTestUsername').value = '';
       $('androidTestPassword').value = '';
     }
-    $('androidAccountHelp').textContent = mode === 'create'
+    $('androidAccountHelp').textContent = mode === 'signed_in'
+      ? 'Sign in to the installed app yourself on the emulator first (Google, a code by SMS or any other login). Qpilot keeps the app\'s data, so every test starts signed in, and it never types or creates an account. The sign-in stays on the emulator after the run.'
+      : mode === 'create'
       ? 'With test-build mode enabled, register one new account for this run and reuse it for login and protected checks. A new run gets a different account. Existing app data is preserved.'
       : mode === 'existing'
         ? 'Use the same supplied account throughout this run. No account is registered. Values stay private and are cleared after submission; existing app data is preserved.'

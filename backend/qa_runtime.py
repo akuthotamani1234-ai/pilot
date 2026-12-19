@@ -674,8 +674,9 @@ class AndroidContractAdapter:
         from .android_runtime import settled_screen
 
         package = self.config['package_name']
-        self.driver.terminate_app(package)
-        self.driver.activate_app(package)
+        from .android import restart_app
+
+        restart_app(self.driver, package)
         deadline = time.monotonic() + 30
         while self.driver.current_package != package:
             if time.monotonic() >= deadline:

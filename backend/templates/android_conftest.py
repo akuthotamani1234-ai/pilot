@@ -240,13 +240,15 @@ def mobile(request, appium_driver):
                         {"component": _app_package() + "/" + launcher, "wait": True, "stop": True},
                     )
                 else:
-                    driver.terminate_app(_app_package())
-                    driver.activate_app(_app_package())
+                    from backend.android import restart_app
+
+                    restart_app(driver, _app_package())
             else:
                 raise
     else:
-        driver.terminate_app(_app_package())
-        driver.activate_app(_app_package())
+        from backend.android import restart_app
+
+        restart_app(driver, _app_package())
     runtime = MobileRuntime(driver, CONFIG, SCREENS, case, RUN)
     driver._blowai_previous_read_only = read_only
     if not reuse:

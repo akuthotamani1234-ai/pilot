@@ -221,7 +221,9 @@ def test_android_conftest_prefers_config_package_for_reset_and_launch():
     assert "def _app_package():" in source
     assert 'CONFIG.get("package_name")' in source
     assert "reset_for_check(driver, CONFIG, _app_package())" in source
-    assert "driver.activate_app(_app_package())" in source
+    # Relaunch goes through restart_app (a longer terminate timeout for apps with a background service), still with
+    # the config package, never a screen-derived or redacted one.
+    assert "restart_app(driver, _app_package())" in source
     assert 'reset_app_data(driver, SCREENS[0]["package_name"])' not in source
 
     runtime_source = (

@@ -78,6 +78,27 @@ def app_problem(lines: list[str], package: str) -> dict | None:
     return None
 
 
+def app_problems(lines: list[str], package: str) -> list[dict]:
+    """Every crash and ANR of this app in these log lines (not only the first), with the device time it happened
+    and the top of the stack, so one exploration can report several different crashes."""
+    found, seen = [], set()
+    for index, line in enumerate(lines):
+        match = LINE.match(line)
+        if not match:
+            continue
+        problem = app_problem(lines[index:index + 40], package)
+        if problem is None or not (match["message"].startswith("FATAL EXCEPTION") or "ANR in " + package in match["message"]):
+            continue
+        stack = [_message(w)[2].strip() for w in lines[index + 1:index + 40]]
+        frame = next((w for w in stack if w.startswith("at ") and package.split(".")[0] in w), "")
+        key = (problem["kind"], problem["summary"], frame)
+        if key in seen:
+            problem["repeats"] = True
+        seen.add(key)
+        found.append({**problem, "device_time": float(match["time"]), "where": frame[3:][:200]})
+    return found[:50]
+
+
 def save_log(run_dir: Path, case_id: str, lines: list[str], package: str, device_id: str) -> str | None:
     """Only this app's lines (its process, its crash and ANR entries), bounded and redacted."""
     if not re.fullmatch(r"[A-Za-z0-9_-]+", case_id):

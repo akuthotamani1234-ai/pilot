@@ -85,7 +85,11 @@ def test_a_full_run_puts_every_phone_setting_back(tmp_path, monkeypatch):
                        lambda: screen, SimpleNamespace(findings=[], tried=[]))
     monkeypatch.setattr(checks, "shell", lambda *a, timeout=20: shell.append(a) or answers.get(a[:2], ""))
     results = checks.run_all([{"screen_name": "QR Code Scanner", "elements": []}])
-    assert scripts == [("mobile: deepLink", {"url": "myshop://product/item", "package": "com.shop"})]
+    # Relaunch between checks now closes the app through mobile: terminateApp (with a real timeout, so an app with a
+    # background service still closes); that call is expected noise beside the deep-link probe.
+    assert [s for s in scripts if s[0] != "mobile: terminateApp"] == [
+        ("mobile: deepLink", {"url": "myshop://product/item", "package": "com.shop"})]
+    assert ("mobile: terminateApp", {"appId": "com.shop", "timeout": 10000}) in scripts
     assert results["deep_links"] == [{"url": "myshop://product/item", "opened": True, "why": ""}]
     assert [a["look"] for a in results["appearance"]] == ["dark mode", "large font (130%)", "German language"]
     # every change put back

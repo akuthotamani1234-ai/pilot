@@ -21,6 +21,9 @@ CODE_FIELD = re.compile(r"\b(otp|one[- ]?time|verification code|verify code|secu
                         r"enter (?:the |your )?(?:\d[- ]digit )?code|\d[- ]digit code|sms code|code sent|"
                         r"passcode|pin sent)\b", re.I)
 CODE = re.compile(r"[A-Za-z0-9]{3,12}")
+# A box for the phone number or e-mail the code is SENT to is not the code box (StackLab, 2026-12-19: "What's your
+# mobile number? We'll send you a confirmation OTP" was taken for a code screen and the run waited for a person).
+ADDRESS_FIELD = re.compile(r"\b(phone|mobile|e-?mail|number)\b|^\s*\+\d{1,4}\s*$", re.I)
 REQUEST, ANSWER = "needs_code.json", "code.txt"
 
 
@@ -34,10 +37,14 @@ def code_field(screen: dict) -> dict | None:
     boxes = [e for e in elements if e.get("input_capable") and e.get("locators") and not e.get("password")]
     if not boxes:
         return None
+    def own(box):
+        return " ".join(str(box.get(k) or "") for k in ("hint", "text", "accessibility_id", "resource_id"))
+
     for box in boxes:
-        if CODE_FIELD.search(" ".join(str(box.get(k) or "") for k in ("hint", "text", "accessibility_id", "resource_id"))):
+        if CODE_FIELD.search(own(box)):
             return box
-    return boxes[0] if CODE_FIELD.search(words) and len(boxes) <= 6 else None
+    boxes = [box for box in boxes if not ADDRESS_FIELD.search(own(box))]
+    return boxes[0] if boxes and CODE_FIELD.search(words) and len(boxes) <= 6 else None
 
 
 def ask_person(run_dir: Path, screen_name: str, field: str, wait_s: int, stop_path: Path | None = None,
