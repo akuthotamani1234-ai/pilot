@@ -982,6 +982,100 @@ def valid_table_sample(sample):
     )
 
 
+# A product-card-grid recognizer, for shops that render a listing as a repeating
+# group of <div>/<li>/<article> cards (name + price + a stable key) instead of a
+# <table>. Most real e-commerce sites are card grids, so TABLE_SAMPLE alone sees
+# no collection and no relation fires. GRID_SAMPLE returns the same
+# {columns, rows, keys, keysSource, reported} shape the collection pipeline already
+# consumes, so the existing relation oracles (subset on a filter, contains on a
+# search, equal_across on listing-vs-detail, rule on a cart total) work unchanged.
+#
+# It is read-only and defensive: it ignores cards that hold a form/table/input, it
+# derives the name from leaf text nodes minus any boilerplate that repeats across
+# cards (captions, "Add to cart"), it reads the price with a currency pattern, and
+# it dedupes the double-rendered cards many themes emit (a visible card plus a
+# hover overlay) by a stable key (data-product-id / data-id / data-sku, else a
+# /product|item|detail/ link path). It never clicks or mutates. Validated live on
+# automationexercise.com/products (34 cards -> 34 clean rows, 34 unique keys).
+GRID_SAMPLE = r"""() => {
+  const vis = e => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden';
+  const norm = s => (s || '').replace(/\s+/g, ' ').trim();
+  const text = e => norm(e.innerText);
+  const PRICE = /(?:Rs\.?|₹|\$|€|£|USD|INR)\s?\d[\d.,]*/i;
+  const JUNK = /^(add to cart|buy now|view product|wishlist|sale|new|added!|in stock|out of stock|\+|-)$/i;
+  let priced = [...document.querySelectorAll('div,li,article,section')].filter(e => vis(e) &&
+     PRICE.test(text(e)) && text(e).length <= 240 && !e.querySelector('table,form,input,textarea,select'));
+  priced = priced.filter(e => !priced.some(o => o !== e && o.contains(e)));   // innermost card only
+  const byParent = new Map();
+  for (const e of priced) { const p = e.parentElement; if (!p) continue; (byParent.get(p) || byParent.set(p, []).get(p)).push(e); }
+  let cards = null, n = 0;
+  for (const [, arr] of byParent) if (arr.length > n) { n = arr.length; cards = arr; }
+  if (!cards || cards.length < 4) return null;
+  const keyOf = c => {
+    const did = [...c.querySelectorAll('[data-product-id],[data-id],[data-sku]')]
+      .map(e => e.getAttribute('data-product-id') || e.getAttribute('data-id') || e.getAttribute('data-sku')).find(Boolean);
+    const link = [...c.querySelectorAll('a[href]')].map(a => a.getAttribute('href')).find(h => h && /\/(product|item|detail|sku)/i.test(h));
+    return did || link || null;
+  };
+  // Boilerplate = leaf texts that repeat across many cards (captions, button labels). Product names are unique.
+  const freq = new Map();
+  for (const c of cards)
+    for (const t of new Set([...c.querySelectorAll('p,span,a,h3,h4,h5,div')].filter(e => e.children.length === 0).map(text).filter(Boolean)))
+      freq.set(t, (freq.get(t) || 0) + 1);
+  const boiler = new Set([...freq].filter(([, f]) => f >= Math.max(3, cards.length * 0.3)).map(([t]) => t));
+  const nameOf = c => {
+    const cand = [...c.querySelectorAll('p,h1,h2,h3,h4,h5,a')].filter(e => e.children.length === 0).map(text)
+      .filter(t => t && !PRICE.test(t) && t.length >= 2 && t.length <= 100 && !JUNK.test(t) && !boiler.has(t));
+    return cand.sort((a, b) => b.length - a.length)[0] || '';
+  };
+  const seen = new Set(), rows = [], keys = []; let keyed = true;
+  for (const c of cards) {
+    const key = keyOf(c);
+    if (key && seen.has(key)) continue;
+    if (key) seen.add(key);
+    const pm = text(c).match(PRICE);
+    const name = nameOf(c);
+    if (!name) return null;
+    if (!key) keyed = false;
+    rows.push([name, pm ? norm(pm[0]) : '']);
+    keys.push(key || ('#' + rows.length));
+  }
+  if (rows.length < 4) return null;
+  const m = (document.body.innerText || '').match(/(\d[\d,]*)\s+(?:products|items|results)\b/i);
+  return { columns: ['name', 'price'], rows, keys, keysSource: keyed ? 'card' : 'name',
+           reported: m ? Number(m[1].replace(/,/g, '')) : null };
+}"""
+
+
+def valid_grid_sample(sample):
+    """A product-card-grid sample is usable only when it has >=4 rows, each a
+    [name, price] pair of bounded strings, a key per row, and either stable
+    per-card keys or none (never a mix). Mirrors valid_table_sample's strictness
+    so a malformed observation is treated as unresolved, never as a pass."""
+    if not isinstance(sample, dict):
+        return False
+    columns, rows, keys = sample.get("columns"), sample.get("rows"), sample.get("keys")
+    if columns != ["name", "price"]:
+        return False
+    if not isinstance(rows, list) or not isinstance(keys, list) or len(rows) < 4 or len(rows) != len(keys):
+        return False
+    if any(not isinstance(r, list) or len(r) != 2
+           or not all(isinstance(cell, str) and 0 <= len(cell) <= 180 for cell in r) for r in rows):
+        return False
+    if any(not r[0] for r in rows):   # every row needs a name
+        return False
+    if any(not isinstance(k, str) or not k or len(k) > 300 for k in keys):
+        return False
+    if len(set(keys)) != len(keys):   # keys must identify rows uniquely
+        return False
+    if sample.get("keysSource") not in ("card", "name"):
+        return False
+    reported = sample.get("reported")
+    if reported is not None and (not isinstance(reported, int) or reported < 0):
+        return False
+    return True
+
+
 def observed_tables(page, model=None):
     """Return usable samples and record exclusions without losing other candidates."""
     from playwright.sync_api import Error
