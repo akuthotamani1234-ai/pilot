@@ -251,6 +251,8 @@ class ContractRuntime:
                             self.assertion.update(expected=" ".join((step.value or "").split()))
                         if step.action == "assert_detail_price":
                             self.assertion.update(expected=format(displayed_number(step.value).normalize(), "f"), expression=step.value)
+                        if step.action == "assert_query_filter":
+                            self.assertion.update(expected="true", expression=step.value)
                         if step.action == "assert_range_rejected":
                             self.assertion.update(expected="rejected", expression=step.value)
                         if step.action == "assert_identity":

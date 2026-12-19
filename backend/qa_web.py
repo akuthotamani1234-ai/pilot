@@ -780,6 +780,21 @@ class BrowserContractAdapter:
                 return format(displayed_number(info.get("price") or "").normalize(), "f")
             except Exception:
                 return None
+        if step.action == "assert_query_filter":
+            from .web_objectives import SEARCH_RESULT_HIT
+            try:
+                self.page.wait_for_load_state("domcontentloaded", timeout=8000)
+            except Exception:
+                pass
+            self.guard()
+            try:
+                result = self.surface.evaluate(SEARCH_RESULT_HIT, step.value)
+            except Exception:
+                self.page.wait_for_timeout(300)
+                result = self.surface.evaluate(SEARCH_RESULT_HIT, step.value)
+            if not result or not result.get("any"):
+                return None  # No readable product names on the results page: inconclusive.
+            return "true" if result.get("hit") else "false"
         if step.action == "assert_rows":
             return self.observe_rows(step.value)
         if step.action == "assert_record":

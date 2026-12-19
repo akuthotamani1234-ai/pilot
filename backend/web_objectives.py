@@ -1156,6 +1156,56 @@ DETAIL_PRODUCT = r"""() => {
 }"""
 
 
+# Find a product-search box and its submit control on a listing. Returns stable id-based CSS
+# selectors (so the composed flow re-finds the same controls at execution) or null.
+GRID_SEARCH = r"""() => {
+  const vis = e => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden' && getComputedStyle(e).display !== 'none';
+  const SEARCHY = /search|find|query|keyword/i;
+  const sel = e => {
+    if (!e.id) return null;
+    const tag = e.tagName === 'INPUT' ? 'input' : e.tagName.toLowerCase();
+    return tag + '#' + (window.CSS && CSS.escape ? CSS.escape(e.id) : e.id);
+  };
+  const inputs = [...document.querySelectorAll('input[type=text], input[type=search], input:not([type])')];
+  const field = inputs.find(i => vis(i) && SEARCHY.test((i.id || '') + (i.name || '') + (i.placeholder || '')));
+  if (!field) return null;
+  const scope = field.closest('form') || field.parentElement && field.parentElement.parentElement || document;
+  const submit = [...scope.querySelectorAll('button, input[type=submit], input[type=button], a')]
+    .find(b => vis(b) && (b.type === 'submit' || SEARCHY.test((b.id || '') + (b.name || '') + (b.innerText || b.value || ''))));
+  const f = sel(field), s = submit && sel(submit);
+  if (!f || !s) return null;  // Need stable id selectors for both controls.
+  return { field: f, submit: s };
+}"""
+
+
+# On a search-results page, decide whether the searched term appears among the result products.
+# Reads product-name nodes (detail-link cards and product-name elements), not the whole page, so a
+# query echoed in a heading or the search box does not count. Returns {any, hit}: any is whether any
+# product name was readable at all (false -> inconclusive), hit whether one contains the term.
+SEARCH_RESULT_HIT = r"""(term) => {
+  const t = (term || '').replace(/\s+/g, ' ').trim().toLowerCase();
+  if (!t) return null;
+  const vis = e => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden' && getComputedStyle(e).display !== 'none';
+  const PRODUCT = /product[_-]?details?|\/(product|item|detail|sku|dp)\//i;
+  const nodes = new Set();
+  for (const a of document.querySelectorAll('a[href]')) {
+    const h = a.getAttribute('href') || '';
+    if (PRODUCT.test(h)) nodes.add(a.closest('article, li, div') || a);
+  }
+  for (const e of document.querySelectorAll('[class*="product" i] p, [class*="product" i] h2, [class*="product" i] h3, [class*="product" i] h4, .productinfo p, .product-name'))
+    nodes.add(e);
+  let any = false, hit = false;
+  for (const n of nodes) {
+    if (!vis(n)) continue;
+    const txt = (n.innerText || '').replace(/\s+/g, ' ').trim().toLowerCase();
+    if (!txt || txt.length > 300) continue;
+    any = true;
+    if (txt.includes(t)) { hit = true; break; }
+  }
+  return { any, hit };
+}"""
+
+
 def observed_tables(page, model=None):
     """Return usable samples and record exclusions without losing other candidates."""
     from playwright.sync_api import Error
@@ -1509,10 +1559,11 @@ def autonomous_plan(url, *, exploration_budget=0, exploration_depth=4, page_budg
                         # Read-only listing-vs-detail price check for the first product whose
                         # detail link can be tied to its listing name+price by content.
                         detail_flows = []
+                        first_name = grid_sample["rows"][0][0]
+                        first_price = grid_sample["rows"][0][1]
                         try:
-                            first_name, first_price = grid_sample["rows"][0][0], grid_sample["rows"][0][1]
                             detail_href = page.evaluate(GRID_DETAIL_PROBE, [first_name, first_price])
-                        except (BrowserError, IndexError, KeyError):
+                        except BrowserError:
                             detail_href = None
                         if detail_href:
                             from .web_detail_workflows import compose_detail
@@ -1520,10 +1571,24 @@ def autonomous_plan(url, *, exploration_budget=0, exploration_depth=4, page_budg
                             if detail:
                                 detail_flows.append(detail)
                                 flows.append(detail)
+                        # Read-only search-finds-item check: search for the first product's name and
+                        # confirm the results are real products that include that item.
+                        search_flows = []
+                        try:
+                            search_ui = page.evaluate(GRID_SEARCH)
+                        except BrowserError:
+                            search_ui = None
+                        if search_ui:
+                            from .web_search_workflows import compose_search
+                            search = compose_search(search_ui.get("field"), search_ui.get("submit"),
+                                                    first_name, model.data)
+                            if search:
+                                search_flows.append(search)
+                                flows.append(search)
                         model.data.setdefault("grid_bindings", []).append(dict(
                             rows=len(grid_sample["rows"]),
-                            contracts=[f["id"] for f in grid_flows + detail_flows],
-                            status="pending_review" if grid_flows or detail_flows else "no_supported_relation",
+                            contracts=[f["id"] for f in grid_flows + detail_flows + search_flows],
+                            status="pending_review" if grid_flows or detail_flows or search_flows else "no_supported_relation",
                         ))
             initial_state = model.previous
             entry_document = page.url
