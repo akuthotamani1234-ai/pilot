@@ -667,6 +667,16 @@ def build_capabilities(config: dict) -> dict:
             managed = _managed_web_chromedriver(config)
             if managed:
                 caps["appium:chromedriverExecutable"] = managed
+            else:
+                # No local driver matches the device's Chrome: offer a folder of drivers, and (only when the owner
+                # turns it on) let Appium fetch the matching ChromeDriver. The server must also allow
+                # 'chromedriver_autodownload' (ensure_appium_ready passes the flag under the same env switch).
+                folder = os.environ.get("QPILOT_CHROMEDRIVER_DIR") or str(
+                    Path(__file__).resolve().parent.parent / "tools" / "chromedriver")
+                if Path(folder).is_dir():
+                    caps["appium:chromedriverExecutableDir"] = str(Path(folder).resolve())
+                if os.environ.get("QPILOT_CHROMEDRIVER_AUTODOWNLOAD") == "1":
+                    caps["appium:chromedriverAutodownload"] = True
         caps["appium:noReset"] = True
         caps["appium:chromeOptions"] = {"args": ["--no-first-run", "--no-default-browser-check", "--disable-fre"]}
         return caps

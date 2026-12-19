@@ -81,6 +81,10 @@ def ensure_appium_ready(server_url: str, timeout_s: int = 60) -> dict:
             folder.mkdir(parents=True, exist_ok=True)
             command = [*_command(program), "--address", host, "--port", str(port),
                        "--base-path", parsed.path or "/", "--log-level", "warn"]
+            # Let the uiautomator2 driver fetch a matching ChromeDriver for web/Chrome runs, only when the owner
+            # turns it on. Without this the server refuses chromedriverAutodownload even if the capability is set.
+            if os.environ.get("QPILOT_CHROMEDRIVER_AUTODOWNLOAD") == "1":
+                command += ["--allow-insecure", "chromedriver_autodownload"]
             env = dict(os.environ)
             sdk, java = _sdk_path(), _java_path()
             if sdk:
