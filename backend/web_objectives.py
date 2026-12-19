@@ -1206,6 +1206,40 @@ SEARCH_RESULT_HIT = r"""(term) => {
 }"""
 
 
+# Find category/brand links that declare a product count in a "(N)" badge, so a check can confirm
+# the badge matches reality. Returns [{href, count}] for internal, collection-shaped links.
+GRID_CATEGORY_COUNTS = r"""() => {
+  const vis = e => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden' && getComputedStyle(e).display !== 'none';
+  const COLLECTION = /\/(categor|collection|brand|department|shop|product-categor|c\/)/i;
+  const out = []; const seen = new Set();
+  for (const a of document.querySelectorAll('a[href]')) {
+    if (!vis(a)) continue;
+    const href = a.getAttribute('href') || '';
+    if (!href.startsWith('/') || href.includes('"') || !COLLECTION.test(href)) continue;
+    const m = (a.innerText || '').match(/\((\d{1,6})\)/);
+    if (!m) continue;
+    if (seen.has(href)) continue; seen.add(href);
+    out.push({ href, count: parseInt(m[1], 10) });
+  }
+  return out.slice(0, 12);
+}"""
+
+
+# Count distinct internal product-detail links on a page and report whether it paginates.
+# Used to confirm a category/brand badge count against what the page actually shows.
+PRODUCT_COUNT = r"""() => {
+  const PRODUCT = /product[_-]?details?|\/(product|item|detail|sku|dp)\//i;
+  const hrefs = new Set();
+  for (const a of document.querySelectorAll('a[href]')) {
+    const h = a.getAttribute('href') || '';
+    if (!PRODUCT.test(h)) continue;
+    try { const u = new URL(h, location.href); if (u.origin === location.origin) hrefs.add(u.pathname); } catch (e) {}
+  }
+  const pager = !!document.querySelector('.pagination, [aria-label*="pag" i], a[href*="page="], a[rel="next"], .pager');
+  return { count: hrefs.size, pager };
+}"""
+
+
 def observed_tables(page, model=None):
     """Return usable samples and record exclusions without losing other candidates."""
     from playwright.sync_api import Error
@@ -1585,10 +1619,24 @@ def autonomous_plan(url, *, exploration_budget=0, exploration_depth=4, page_budg
                             if search:
                                 search_flows.append(search)
                                 flows.append(search)
+                        # Read-only category/brand count check: confirm a declared "(N)" badge
+                        # matches the number of products the category actually lists.
+                        count_flows = []
+                        try:
+                            category_counts = page.evaluate(GRID_CATEGORY_COUNTS)
+                        except BrowserError:
+                            category_counts = []
+                        for entry in (category_counts or []):
+                            from .web_category_workflows import compose_category_count
+                            count_flow = compose_category_count(entry.get("href"), entry.get("count"), model.data)
+                            if count_flow:
+                                count_flows.append(count_flow)
+                                flows.append(count_flow)
+                                break  # One count check is enough evidence for the badge property.
                         model.data.setdefault("grid_bindings", []).append(dict(
                             rows=len(grid_sample["rows"]),
-                            contracts=[f["id"] for f in grid_flows + detail_flows + search_flows],
-                            status="pending_review" if grid_flows or detail_flows or search_flows else "no_supported_relation",
+                            contracts=[f["id"] for f in grid_flows + detail_flows + search_flows + count_flows],
+                            status="pending_review" if grid_flows or detail_flows or search_flows or count_flows else "no_supported_relation",
                         ))
             initial_state = model.previous
             entry_document = page.url

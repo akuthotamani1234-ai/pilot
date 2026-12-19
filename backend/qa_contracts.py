@@ -176,6 +176,8 @@ class Step(Model):
         "assert_detail_name", "assert_detail_price",
         # After a product search, confirm the searched item appears among the results (read-only).
         "assert_query_filter",
+        # Open a category/brand and confirm its product count matches the badge (read-only).
+        "assert_category_count",
     ]
     locator: Locator | None = None
     target: Locator | None = None
@@ -259,10 +261,12 @@ class Step(Model):
                 raise ValueError("Back and hide_keyboard steps take no value")
         if self.action not in ("context", "assert_screen", "relaunch", "permission_state", "handle_permission", "assert_permission",
                                "open", "assert_alert", "assert_toast", "assert_detail_name", "assert_detail_price",
-                               "assert_query_filter", *DEVICE_ACTIONS) and self.locator is None:
+                               "assert_query_filter", "assert_category_count", *DEVICE_ACTIONS) and self.locator is None:
             raise ValueError("This step needs a locator")
-        if self.action in ("assert_detail_name", "assert_detail_price", "assert_query_filter") and (self.locator is not None or self.target is not None or not self.value):
-            raise ValueError("Detail and search assertions read the whole results page and need only the expected value")
+        if self.action in ("assert_detail_name", "assert_detail_price", "assert_query_filter", "assert_category_count") and (self.locator is not None or self.target is not None or not self.value):
+            raise ValueError("Detail, search and category assertions read the whole results page and need only the expected value")
+        if self.action == "assert_category_count" and not re.fullmatch(r"[0-9]{1,6}", self.value or ""):
+            raise ValueError("Category count must be a nonnegative integer")
         if self.action in ("context", "assert_screen", "assert_text", "select", "assert_toast") and self.value is None and not self.reference:
             raise ValueError("This step needs an expected value")
         if self.action == "context" and self.value not in ("native", "webview"):
@@ -423,7 +427,8 @@ class Flow(Model):
                    "Declared numeric ordering", "Independent checkbox states",
                    "Declared control relationship", "Approved cross-page consistency",
                    "Reviewed local collection", "Reviewed catalog retrieval",
-                   "Observed product grid", "Observed product detail", "Observed product search"] | None = None
+                   "Observed product grid", "Observed product detail", "Observed product search",
+                   "Observed category count"] | None = None
     id: str = Field(pattern=ID)
     title: str = Field(min_length=1, max_length=180)
     approved: bool = False
@@ -716,6 +721,20 @@ class Contract(Model):
                                 or any(s.secret_ref or s.sensitive or s.reference or s.relation for s in steps)
                                 or not steps[0].value or steps[0].value != steps[2].value):
                             raise ValueError("Invalid observed product search steps")
+                        continue
+                    if flow.basis == "Observed category count":
+                        # Read-only count check: tap a category/brand, then assert the number of
+                        # products shown matches the badge count (whole-page, no locator).
+                        shape = [s.action for s in steps]
+                        if (not self.advanced_web or flow.workflow or flow.setup_flow or flow.authentication
+                                or flow.backend_checks or not flow.approved
+                                or shape != ["tap", "assert_category_count"]
+                                or steps[0].purpose != "navigation" or not steps[0].locator
+                                or steps[0].locator.strategy != "css"
+                                or not re.fullmatch(r'a\[href="/[^"]+"\]', steps[0].locator.value)
+                                or any(s.secret_ref or s.sensitive or s.reference or s.relation for s in steps)
+                                or not steps[1].value):
+                            raise ValueError("Invalid observed category count steps")
                         continue
                     if (not flow.approved or flow.authentication or flow.setup_flow or flow.backend_checks
                             or not steps[-1].action.startswith("assert_")

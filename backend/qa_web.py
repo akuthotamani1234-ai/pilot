@@ -795,6 +795,21 @@ class BrowserContractAdapter:
             if not result or not result.get("any"):
                 return None  # No readable product names on the results page: inconclusive.
             return "true" if result.get("hit") else "false"
+        if step.action == "assert_category_count":
+            from .web_objectives import PRODUCT_COUNT
+            try:
+                self.page.wait_for_load_state("domcontentloaded", timeout=8000)
+            except Exception:
+                pass
+            self.guard()
+            try:
+                result = self.surface.evaluate(PRODUCT_COUNT)
+            except Exception:
+                self.page.wait_for_timeout(300)
+                result = self.surface.evaluate(PRODUCT_COUNT)
+            if not result or result.get("pager") or not result.get("count"):
+                return None  # Paginated or no products readable: cannot judge the total here.
+            return str(result["count"])
         if step.action == "assert_rows":
             return self.observe_rows(step.value)
         if step.action == "assert_record":
