@@ -415,7 +415,8 @@ class Flow(Model):
                    "Approved filter and restoration property", "Approved option retention",
                    "Declared numeric ordering", "Independent checkbox states",
                    "Declared control relationship", "Approved cross-page consistency",
-                   "Reviewed local collection", "Reviewed catalog retrieval"] | None = None
+                   "Reviewed local collection", "Reviewed catalog retrieval",
+                   "Observed product grid"] | None = None
     id: str = Field(pattern=ID)
     title: str = Field(min_length=1, max_length=180)
     approved: bool = False
@@ -793,7 +794,7 @@ class Contract(Model):
                              "capture_number": "number", "snapshot_collection": "collection", "capture_identity": "identity"}
                     if step.action == "snapshot_collection" and (
                             not re.fullmatch(r"[a-z][a-z0-9_]{0,30}", step.value or "") or
-                            not re.fullmatch(r"table(?:#[A-Za-z][\w-]{0,60})?:visible", step.locator.value)):
+                            not re.fullmatch(r"(?:table(?:#[A-Za-z][\w-]{0,60})?|grid):visible", step.locator.value)):
                         raise ValueError("Invalid collection capture")
                     if step.action in types:
                         if step.value in bindings and self.advanced_web:

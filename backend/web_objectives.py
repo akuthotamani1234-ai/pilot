@@ -1076,6 +1076,33 @@ def valid_grid_sample(sample):
     return True
 
 
+# Read-only companion to GRID_SAMPLE: the collection controls on a card-grid page.
+# Returns the visible, same-origin "collection" links (category / brand / collection /
+# department) with a short label, and whether the listing is paginated. The grid composer
+# uses these to emit a "filtering to a collection yields a subset of the catalogue" check,
+# but only when the listing is NOT paginated - a paginated entry page is a partial view, so
+# the subset invariant would not hold. It never returns product, cart or account links, and
+# it never clicks anything. Validated live on automationexercise.com/products.
+GRID_CONTROLS = r"""() => {
+  const vis = e => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden' && getComputedStyle(e).display !== 'none';
+  const norm = s => (s || '').replace(/\s+/g, ' ').trim();
+  const COLLECTION = /\/(categor|collection|brand|department|shop|product-categor|c\/)/i;
+  const PRODUCT = /\/(product[_-]?details?|item|sku|p\/)\//i;
+  const sameOrigin = h => h && (h.startsWith('/') || h.startsWith(location.origin));
+  const seen = new Set(); const categories = [];
+  for (const a of document.querySelectorAll('a[href]')) {
+    if (!vis(a)) continue;
+    const href = a.getAttribute('href'); const label = norm(a.innerText);
+    if (!sameOrigin(href) || PRODUCT.test(href) || !COLLECTION.test(href)) continue;
+    if (href.includes('"') || label.length < 2 || label.length > 40) continue;
+    if (seen.has(href)) continue; seen.add(href);
+    categories.push({ label: label.replace(/^\(\d+\)\s*/, ''), href });
+  }
+  const pager = !!document.querySelector('.pagination, [aria-label*="pag" i], a[href*="page="], a[rel="next"], .pager');
+  return { categories: categories.slice(0, 8), hasPager: pager };
+}"""
+
+
 def observed_tables(page, model=None):
     """Return usable samples and record exclusions without losing other candidates."""
     from playwright.sync_api import Error
@@ -1413,6 +1440,24 @@ def autonomous_plan(url, *, exploration_budget=0, exploration_depth=4, page_budg
                             "no_unlinked_next_control",
                         },
                     )
+                if not model.data.get("table_bindings"):
+                    # No <table> collection was found. Try the product-card grid most shops
+                    # use, and emit its subset workflows. Additive: this never runs when a
+                    # table bound, so the table path is unaffected.
+                    try:
+                        grid_controls = page.evaluate(GRID_CONTROLS)
+                        grid_sample = page.evaluate(GRID_SAMPLE, None)
+                    except BrowserError:
+                        grid_controls, grid_sample = None, None
+                    if valid_grid_sample(grid_sample):
+                        from .web_grid_workflows import compose_grid
+                        grid_flows = compose_grid(grid_sample, grid_controls, model.data)
+                        flows.extend(grid_flows)
+                        model.data.setdefault("grid_bindings", []).append(dict(
+                            rows=len(grid_sample["rows"]),
+                            contracts=[f["id"] for f in grid_flows],
+                            status="pending_review" if grid_flows else "no_supported_relation",
+                        ))
             initial_state = model.previous
             entry_document = page.url
             root_records = [] if current_page_only else record_edges(page, url, candidates)
