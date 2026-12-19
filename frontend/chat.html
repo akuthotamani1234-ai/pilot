@@ -106,7 +106,6 @@
         <select id="mcpAndroidSource" hidden>
           <option value="apk">APK path on this computer</option>
           <option value="installed">Installed app package</option>
-          <option value="web">Website in Android Chrome</option>
         </select>
         <div id="mcpAndroidControls" hidden>
           <div class="note" id="mcpAndroidEnvNote" role="status" aria-live="polite">Checking Android tools and connected devices…</div>
@@ -150,7 +149,7 @@
       <button class="secondary" id="androidEnvRefresh" type="button">Refresh device status</button>
       <div class="fields">
         <label>App source
-          <select id="androidMode" aria-describedby="androidSourceHelp"><option value="apk">Upload an APK</option><option value="installed">Already installed on the device</option><option value="web">Website in Android Chrome</option></select>
+          <select id="androidMode" aria-describedby="androidSourceHelp"><option value="apk">Upload an APK</option><option value="installed">Already installed on the device</option></select>
         </label>
         <label>Android device
           <select id="androidDevice" required><option value="">Refresh device status first</option></select>
@@ -160,7 +159,6 @@
           <table><caption>Choose how to connect your target</caption><tbody>
             <tr><th scope="row">Upload an APK</th><td>Choose an .apk file from your computer. It is installed on the selected device.</td></tr>
             <tr><th scope="row">Already installed</th><td>Install the app on that device first, then enter its package name.</td></tr>
-            <tr><th scope="row">Website in Chrome</th><td>Enter a URL. Chrome must be installed on the selected Android device; no APK is needed.</td></tr>
           </tbody></table>
         </div>
         <label id="androidApkField">APK file
