@@ -1240,6 +1240,24 @@ PRODUCT_COUNT = r"""() => {
 }"""
 
 
+# On a no-match search results page, report the product count and whether the search box is still
+# present. A present search box means the page rendered normally (not a crash), so a count that is
+# below the catalogue size proves the query was actually applied.
+EMPTY_SEARCH_STATE = r"""() => {
+  const PRODUCT = /product[_-]?details?|\/(product|item|detail|sku|dp)\//i;
+  const hrefs = new Set();
+  for (const a of document.querySelectorAll('a[href]')) {
+    const h = a.getAttribute('href') || '';
+    if (!PRODUCT.test(h)) continue;
+    try { const u = new URL(h, location.href); if (u.origin === location.origin) hrefs.add(u.pathname); } catch (e) {}
+  }
+  const vis = e => e && e.getClientRects().length;
+  const box = [...document.querySelectorAll('input[type=text], input[type=search], input:not([type])')]
+    .some(i => vis(i) && /search|find|query|keyword/i.test((i.id || '') + (i.name || '') + (i.placeholder || '')));
+  return { count: hrefs.size, hasSearchBox: box };
+}"""
+
+
 def observed_tables(page, model=None):
     """Return usable samples and record exclusions without losing other candidates."""
     from playwright.sync_api import Error
@@ -1619,6 +1637,14 @@ def autonomous_plan(url, *, exploration_budget=0, exploration_depth=4, page_budg
                             if search:
                                 search_flows.append(search)
                                 flows.append(search)
+                            # Read-only no-match-search check: a nonsense query must not return the
+                            # whole catalogue. Uses the catalogue size observed on the listing.
+                            from .web_empty_search_workflows import compose_empty_search
+                            empty = compose_empty_search(search_ui.get("field"), search_ui.get("submit"),
+                                                         len(grid_sample["rows"]), model.data)
+                            if empty:
+                                search_flows.append(empty)
+                                flows.append(empty)
                         # Read-only category/brand count check: confirm a declared "(N)" badge
                         # matches the number of products the category actually lists.
                         count_flows = []

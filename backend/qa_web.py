@@ -782,10 +782,8 @@ class BrowserContractAdapter:
                 return None
         if step.action == "assert_query_filter":
             from .web_objectives import SEARCH_RESULT_HIT
-            try:
-                self.page.wait_for_load_state("domcontentloaded", timeout=8000)
-            except Exception:
-                pass
+            if not self._await_search_navigation():
+                return None  # The search did not navigate to a results page: cannot judge it.
             self.guard()
             try:
                 result = self.surface.evaluate(SEARCH_RESULT_HIT, step.value)
@@ -810,6 +808,24 @@ class BrowserContractAdapter:
             if not result or result.get("pager") or not result.get("count"):
                 return None  # Paginated or no products readable: cannot judge the total here.
             return str(result["count"])
+        if step.action == "assert_empty_search":
+            from .web_objectives import EMPTY_SEARCH_STATE
+            if not self._await_search_navigation():
+                return None  # The search did not navigate to a results page: cannot judge it.
+            self.guard()
+            try:
+                state = self.surface.evaluate(EMPTY_SEARCH_STATE)
+            except Exception:
+                self.page.wait_for_timeout(300)
+                state = self.surface.evaluate(EMPTY_SEARCH_STATE)
+            if not state or not state.get("hasSearchBox"):
+                return None  # Results page did not render normally: inconclusive, never a pass.
+            try:
+                catalogue = int(step.value)
+            except (TypeError, ValueError):
+                return None
+            # A correctly applied no-match query returns fewer than the whole catalogue.
+            return "true" if state.get("count", 0) < catalogue else "false"
         if step.action == "assert_rows":
             return self.observe_rows(step.value)
         if step.action == "assert_record":
@@ -1045,6 +1061,27 @@ class BrowserContractAdapter:
             element.click(timeout=10000, no_wait_after=True)
         else:
             element.click(timeout=10000)
+
+    def _await_search_navigation(self):
+        """Wait for a search submit (dispatched with no_wait_after) to actually navigate to a
+        results page before the page is read. Returns True once the URL has left the start
+        listing, False if no navigation is observed. Waiting on the URL (rather than running
+        page scripts) avoids interrupting the in-flight navigation, and confirming the move
+        off the listing is what proves the query was applied rather than reading the stale page.
+        """
+        from playwright.sync_api import TimeoutError as PlaywrightTimeout
+        if self.page.url != self.start_url:
+            pass  # Already navigated.
+        else:
+            try:
+                self.page.wait_for_url(lambda address: address != self.start_url, timeout=5000)
+            except PlaywrightTimeout:
+                return False
+        try:
+            self.page.wait_for_load_state("domcontentloaded", timeout=8000)
+        except Exception:
+            pass
+        return self.page.url != self.start_url
 
     def open(self, url):
         """Open a page inside the approved origins (an `open` flow step).
