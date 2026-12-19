@@ -1594,7 +1594,22 @@ def safe_navigation_elements(screen: dict) -> list[dict]:
         for e in screen.get("elements", [])
     ) or sum(bool(e.get("visible") and re.search(r"\bproduct image\b", " ".join(
         (e.get("text") or "", e.get("accessibility_id") or "")), re.I)) for e in screen.get("elements", [])) >= 2
-    product_image_seen = False
+    # In a catalog, sample the first, a middle and the last product (not just the first): a crash or data bug that
+    # hits only some items is otherwise missed (My Demo App, 2026-12-18: opening products 7-24 crashes the app, but
+    # discovery only ever opened the first). Still bounded (at most 3), so it does not explore every card.
+    product_image_ids = []
+    if has_product_list and not screen.get("web_url"):
+        for element in screen.get("elements", []):
+            if element.get("within_webview"):
+                continue
+            resource = (element.get("resource_id") or "").rsplit("/", 1)[-1]
+            lab = " ".join((element.get("text") or "", element.get("accessibility_id") or "", resource))
+            lab = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", lab).replace("_", " ")
+            if (re.search(r"\bproduct image\b", lab, re.I) and element.get("visible") and element.get("clickable")
+                    and element.get("enabled") and element.get("locators") and element.get("locator_unique", True)):
+                product_image_ids.append(element.get("id"))
+    sampled_product_images = ({product_image_ids[i] for i in (0, len(product_image_ids) // 2, len(product_image_ids) - 1)}
+                              if product_image_ids else set())
     for element in screen.get("elements", []):
         if element.get("within_webview"):
             continue  # Embedded DOM interaction belongs to an explicitly approved hybrid flow.
@@ -1609,7 +1624,7 @@ def safe_navigation_elements(screen: dict) -> list[dict]:
         # Product images are navigation in a catalog, but can open external
         # image content from a product detail page. Keep discovery in-app.
         product_image = bool(re.search(r"\bproduct image\b", label, re.I))
-        if product_image and (not has_product_list or product_image_seen):
+        if product_image and (not has_product_list or element.get("id") not in sampled_product_images):
             continue
         explicit_login_screen = primary.strip().casefold() in {
             "open login screen",
@@ -1642,8 +1657,6 @@ def safe_navigation_elements(screen: dict) -> list[dict]:
                  or SAFE_NAVIGATION.search(label))
         ):
             out.append(element)
-            if product_image:
-                product_image_seen = True
     return out
 
 

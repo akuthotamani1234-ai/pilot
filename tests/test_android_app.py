@@ -55,7 +55,11 @@ def flow(run, start):
 def test_the_real_my_demo_app_screens_offer_the_menu_first_and_no_rating_stars():
     screens = {s["screen_name"]: s for s in json.loads(FIXTURE.read_text(encoding="utf-8"))}
     names = lambda screen: [e.get("text") or e.get("accessibility_id") for e in safe_navigation_elements(screen)]  # noqa: E731
-    assert names(screens["Products"]) == ["View menu", "View cart", "Product Image"]
+    products = names(screens["Products"])
+    # The toolbar first, then a bounded sample of product cards: the first, a middle and the last (not every card,
+    # and no longer only the first) so a per-item defect on a later product is still reachable.
+    assert products[:2] == ["View menu", "View cart"]
+    assert products.count("Product Image") == 3 and set(products) == {"View menu", "View cart", "Product Image"}
     assert names(screens["Navigation menu"]) == ["Catalog", "WebView", "Drawing", "About", "FingerPrint",
                                                  "Virtual USB", "Log In"]
 
@@ -65,7 +69,8 @@ def test_a_list_of_product_pictures_is_a_list_even_without_a_list_widget():
            'ImageView" resource-id="product" content-desc="Product Image" clickable="true"/></node><node><node class='
            '"android.widget.TextView" text="Lamp"/><node class="android.widget.ImageView" resource-id="product" '
            'content-desc="Product Image" clickable="true"/></node></hierarchy>')
-    assert len(safe_navigation_elements(extract_screen(xml, "com.example", "test"))) == 1
+    # Two product pictures form a catalog: both are sampled (first and last of a two-item list).
+    assert len(safe_navigation_elements(extract_screen(xml, "com.example", "test"))) == 2
     single = xml.split("<node><node class=\"android.widget.TextView\" text=\"Lamp\"")[0] + "</hierarchy>"
     assert safe_navigation_elements(extract_screen(single, "com.example", "test")) == []  # a detail screen's picture
 
