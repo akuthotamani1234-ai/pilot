@@ -265,7 +265,13 @@ def decide_verdict(state: QAState) -> tuple[str, list[str], list[dict]]:
     failed = [g for g in gates if g["status"] == "fail"]
     risky = [g for g in gates if g["status"] == "risk" or (g["status"] == "missing" and not g["mandatory"])]
     if state.get("incomplete"):  # what was found is reported, but an unfinished run can never be "Ready" - reason first
-        return "Insufficient Evidence", [g["detail"] for g in missing + failed] or [
+        # A confirmed failing check (a crash, a contradicted postcondition) is proof of a real defect; an unfinished
+        # run does not erase it. Report Not Ready with the defect first, not the softer "Insufficient Evidence"
+        # (My Demo App, 2026-12-19: the product-catalog crash was observed, but the disrupted run was marked
+        # incomplete, which hid a definitive defect behind "Insufficient Evidence").
+        if failed:
+            return "Not Ready", [g["detail"] for g in failed] + [g["detail"] for g in missing], gates
+        return "Insufficient Evidence", [g["detail"] for g in missing] or [
             "The run did not finish — Insufficient Evidence until execution completes."], gates
     basic = [g for g in missing if g["id"] in ("app_started", "start_page", "tests_ran")]
     if basic:  # nothing (or nearly nothing) could be tested
