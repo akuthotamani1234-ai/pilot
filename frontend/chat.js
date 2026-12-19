@@ -496,17 +496,22 @@
       if (!response.ok) throw new Error(data.detail || "Could not check the Android environment.");
       window.QpilotAndroidAccount.checkRevision(data);
       device.replaceChildren(new Option("Choose a device", ""));
+      const pretty = (name) => (name || "").replace(/_/g, " ").trim();
+      // One entry per running device, with its friendly AVD name instead of the raw product dump.
       (data.devices || []).forEach((item) => {
-        const label = `${item.device_id} · ${item.status}${item.details ? " · " + item.details : ""}`;
+        const nice = pretty(item.avd_name);
+        const label = item.status === "device"
+          ? `${nice || item.device_id} · running`
+          : `${item.device_id} · ${item.status}`;
         const option = new Option(label, item.device_id);
         option.disabled = item.status !== "device";
         option.dataset.avd = item.avd_name || "";
         device.add(option);
       });
+      // Only offer AVDs that are NOT already running, so one emulator never appears twice.
       const connectedNames = new Set((data.devices || []).filter(item => item.status === "device").map(item => item.avd_name));
-      (data.emulators || []).forEach(item => {
-        const state = connectedNames.has(item.name) ? "running" : "start emulator automatically";
-        const option = new Option(`${item.name} · ${state}`, item.device_id);
+      (data.emulators || []).filter(item => !connectedNames.has(item.name)).forEach(item => {
+        const option = new Option(`${pretty(item.name)} · tap Start to launch`, item.device_id);
         option.dataset.avd = item.name;
         device.add(option);
       });

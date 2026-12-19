@@ -87,8 +87,8 @@ def discovery_report(state: QAState) -> dict:
            '<p>Features: ' + esc(feat_line) + '</p>'
            '<p>' + str(len(pages)) + ' page(s) observed. No functional tests run. This is not a release verdict.</p><p>'
            + esc(reason) + '</p>'
-           '<p><a href="components.html">Browse component inventory</a> ? '
-           '<a href="components.json">Inventory JSON</a> ? <a href="crawl.json">Crawl limits and gaps</a></p>'
+           '<p><a href="components.html">Browse component inventory</a> · '
+           '<a href="components.json">Inventory JSON</a> · <a href="crawl.json">Crawl limits and gaps</a></p>'
            '<table><tr><th>Page</th><th>URL</th><th>Load result</th></tr>' + rows + '</table></main></html>')
     report = run_dir / "report.html"
     write_text_unless_linked(run_dir, "report.html", doc)

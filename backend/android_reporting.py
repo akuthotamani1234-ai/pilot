@@ -736,7 +736,7 @@ def render_mobile_report(summary, cases, results, failures, screens, healing):
         + "</td></tr>" for screen, element in controls[:500]
     )
     unvisited = "".join(
-        "<li>" + esc(item.get("label")) + " ? " + esc(item.get("reason")) + "</li>"
+        "<li>" + esc(item.get("label")) + " · " + esc(item.get("reason")) + "</li>"
         for item in summary["coverage"].get("unvisited", [])
     )
     ai_warning = ('<section class="scope"><b>AI failed or its output was rejected; fallback used</b><ul>'
@@ -764,7 +764,7 @@ def render_mobile_report(summary, cases, results, failures, screens, healing):
         + '</ul></section>'
     )
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Qpilot ? Android evidence report</title><style>
+<title>Qpilot · Android evidence report</title><style>
 *{{box-sizing:border-box}}body{{margin:0;background:#f5f7fb;color:#18223a;font:15px/1.6 system-ui,sans-serif}}
 main{{max-width:1200px;margin:auto;padding:32px}}header{{padding:28px;border-radius:20px;background:#121d39;color:white}}
 header p{{color:#d7def0}}h1{{font-size:30px;margin:4px 0}}h2{{margin-top:28px}}.brand{{letter-spacing:3px;font-size:12px;color:#b7b5ff}}
@@ -776,7 +776,7 @@ pre{{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px}}code{{overflow-
 .gallery{{display:flex;gap:16px;overflow-x:auto;padding:10px 0}}.shot{{min-width:180px;max-width:220px;text-decoration:none}}.shot img{{width:100%;border:1px solid #ddd;border-radius:12px}}.shot span{{display:block}}
 .scope{{border-left:4px solid #6e65df}}.stop{{border-left-color:#c2410c}}@media(max-width:600px){{main{{padding:12px}}header{{padding:20px}}}}
 </style></head><body><main><header><div class="brand">QPILOT / ANDROID</div><h1>Test results with evidence</h1>
-<p>{esc(summary["package_name"])} ? Android {esc(summary["android_version"])} ? {esc(summary["device_id"])}</p>
+<p>{esc(summary["package_name"])} · Android {esc(summary["android_version"])} · {esc(summary["device_id"])}</p>
 <span class="verdict">{esc(summary["verdict"])}</span><p>{esc(" ".join(summary["reasons"]))}</p></header>
 {bot_section}{early}{ai_warning}{incomplete_warning}{account_section}{dynamic_section}<div class="metrics">{cards}</div>{interaction_section}<section class="scope"><b>Coverage has limits</b><p>Only discovered controls and approved expectations were checked.
 Blocked, inferred and unexplored functionality is not counted as passed. A changed observed label needs review; business correctness requires explicit requirements.</p>
@@ -793,5 +793,5 @@ Blocked, inferred and unexplored functionality is not counted as passed. A chang
 <section><h2>Business and backend evidence</h2><ul>{contract_evidence or "<li>No business or backend contract was executed.</li>"}</ul></section>
 <section><h2>Locator recovery</h2><div class="table"><table><tr><th>Case</th><th>Original</th><th>Replacement</th><th>Reason</th><th>Outcome</th></tr>{recovery}</table></div><p>Recovery changes only the locator. Approved assertions remain unchanged.</p></section>
 <section><h2>Identified controls left unexplored</h2><ul>{unvisited or "<li>No additional control was recorded as unexplored.</li>"}</ul></section>
-<footer>Run {esc(summary["run_id"])} ? App version {esc(summary.get("application_version")) or "unknown"} ? UiAutomator2 ? {esc(summary.get("duration_s"))} seconds</footer>
+<footer>Run {esc(summary["run_id"])} · App version {esc(summary.get("application_version")) or "unknown"} · UiAutomator2 · {esc(summary.get("duration_s"))} seconds</footer>
 </main></body></html>"""
