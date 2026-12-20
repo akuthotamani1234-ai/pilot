@@ -912,8 +912,11 @@ def _check_valid(page, F, tag, write_guard=None, track=None):
         _inconclusive(f"the form refused the values the test took for valid: {how!r} - check the value or the rule")
         return
     if what == 'silent':
-        _inconclusive("the form neither sent the values nor showed a message (it may need something the test can't "
-                      "give: a CAPTCHA, a choice, an upload)")
+        _inconclusive("the form neither sent the values nor showed a message"
+                      + (" - safe mode did not submit it, so this can't be decided here; run in test-build mode "
+                         "(authorized writes) and the test will submit the values and judge the result"
+                         if F.get('mode') == 'guard' else
+                         " (it may need something the test can't give: a CAPTCHA, a choice, an upload)"))
         return
     assert what in ('sent', 'accepted'), what
     _step_ok(f"valid values: would send ({how}) - stopped by the write guard, nothing reached the website"
@@ -952,14 +955,20 @@ def _check_wrong(page, F, tag, write_guard=None, track=None):
             f"({typed_sent[0][2]}); {typed_refused[0][0]!r} was refused, so the form does check this box")
         if typed_sent:
             _inconclusive(f"the page does not check '{F['box_name']}' before sending (it would send "
-                          f"{typed_sent[0][0]!r}): the website's own check happens when the form is sent")
+                          f"{typed_sent[0][0]!r}): any check is server-side - safe mode did not submit it, so whether "
+                          "the server refuses it stays undecided here; run in test-build mode (authorized writes) to "
+                          "submit the value and decide")
             return
     else:  # staging: the website itself took a wrong value
         assert not passed, (f"'{F['box_name']}' = {passed[0][0]!r} was accepted - a wrong value the form should "
                             f"refuse ({passed[0][2]})")
     if not refused:
         _inconclusive(f"'{F['box_name']}': the form neither refused the wrong values nor sent them - no evidence "
-                      "either way (it may need something the test can't give)")
+                      "either way"
+                      + (" - safe mode did not submit them; run in test-build mode (authorized writes) to submit and "
+                         "decide whether the website refuses them"
+                         if F.get('mode') == 'guard' else
+                         " (it may need something the test can't give)"))
         return
     assert refused, "no wrong value was refused"
 
