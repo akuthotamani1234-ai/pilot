@@ -1,9 +1,10 @@
-/* Shared workflow selection and server-enforced privacy settings. No automation starts here. */
+/* Shared workflow selection and server-enforced privacy settings. AI-assisted testing runs here with the chosen
+   Qpilot AI model; there is no external assistant or MCP. No automation starts here. */
 (function () {
   "use strict";
   const $ = (id) => document.getElementById(id);
   const state = { engine: "web", workflow: "standard", busy: false, loaded: false, privacy: null,
-    connection: null, lastAttachedId: null, targets: { web: "", android: "" } };
+    lastAttachedId: null, targets: { web: "", android: "" } };
   let focusBeforePrivacy = null;
 
   function detail(data, fallback) {
@@ -19,56 +20,31 @@
     return data;
   }
 
-  function androidSource() {
-    return ($("mcpAndroidSource") && $("mcpAndroidSource").value) || "apk";
-  }
-
-  function updateMcpTargetLabel() {
-    const android = state.engine === "android";
-    const source = androidSource();
-    const mobileWeb = android && source === "web";
-    const apk = android && source === "apk";
-    const label = $("mcpTargetLabel");
-    const input = $("mcpTarget");
-    if (!label || !input) return;
-    // Set label before paint when switching engines so "Website URL" does not flash on Android MCP.
-    label.textContent = mobileWeb ? "Website URL in Android Chrome"
-      : android ? (apk ? "Trusted APK path" : "Installed Android package")
-      : "Website URL";
-    input.placeholder = android && !mobileWeb
-      ? (apk ? "/path/to/app.apk" : "com.example.myapp")
-      : "https://your-test-site.example";
-  }
-
   function render() {
     document.body.dataset.workflow = state.workflow;
-    $("standardWorkflowBtn").classList.toggle("selected", state.workflow === "standard");
-    $("mcpWorkflowBtn").classList.toggle("selected", state.workflow === "mcp");
-    $("standardWorkflowBtn").setAttribute("aria-pressed", String(state.workflow === "standard"));
-    $("mcpWorkflowBtn").setAttribute("aria-pressed", String(state.workflow === "mcp"));
+    const aiAssisted = state.workflow === "mcp";
+    const android = state.engine === "android";
+    $("standardWorkflowBtn").classList.toggle("selected", !aiAssisted);
+    $("mcpWorkflowBtn").classList.toggle("selected", aiAssisted);
+    $("standardWorkflowBtn").setAttribute("aria-pressed", String(!aiAssisted));
+    $("mcpWorkflowBtn").setAttribute("aria-pressed", String(aiAssisted));
     $("standardWorkflowBtn").disabled = state.busy;
     $("mcpWorkflowBtn").disabled = state.busy;
-    $("copyMcpRequest").disabled = state.busy;
     const label = !state.loaded ? "Privacy unavailable" : state.privacy.mode === "local" ? "Local only" : "Cloud assisted";
     $("privacyStatusBtn").textContent = label;
     $("workflowPrivacyBadge").textContent = label;
     $("workflowPrivacyBadge").dataset.mode = state.loaded ? state.privacy.mode : "unknown";
     $("privacySave").disabled = state.busy || !state.loaded;
     $("privacyForm").querySelectorAll("input").forEach((input) => { input.disabled = state.busy || !state.loaded; });
-    const android = state.engine === "android";
-    const source = androidSource();
-    const installed = android && source === "installed";
-    $("mcpPanel").hidden = state.workflow !== "mcp";
-    $("mcpAndroidSourceLabel").hidden = !android;
-    $("mcpAndroidSource").hidden = !android;
-    $("mcpAndroidControls").hidden = !android;
-    if ($("mcpAndroidActivityLabel")) $("mcpAndroidActivityLabel").hidden = !installed;
-    if ($("mcpAndroidActivity")) $("mcpAndroidActivity").hidden = !installed;
-    updateMcpTargetLabel();
-    $("mcpTask").placeholder = android ? "Explore screens and verify the approved navigation expectations."
-      : "Log in as Admin, open PIM and search an employee by name and by ID - every result must match. Then press Reset.";
+    // The AI-assisted panel is web-only. For Android, AI-assisted reuses the Standard Android form; only the run
+    // button's wording changes, so there is a single "Run it here with Qpilot AI" path on both platforms.
+    $("mcpPanel").hidden = !(aiAssisted && !android);
+    if (android && $("androidStart") && !state.busy) {
+      $("androidStart").textContent = aiAssisted ? "Run it here with Qpilot AI" : "Start Android test";
+    }
+    const mcpTargetLabel = $("mcpTargetLabel");
+    if (mcpTargetLabel) mcpTargetLabel.textContent = "Website URL";
     updateAndroidProviders();
-    renderConnection();
     window.QpilotMcpSettings?.mount(state.engine, state.workflow, state.busy);
   }
 
@@ -108,7 +84,6 @@
   function privacyFields(event) {
     const cloud = $("privacyCloud").checked;
     $("privacyCloudConsentField").hidden = !cloud;
-    $("privacyLocalAssistantField").hidden = cloud || !$("privacyAllowMcp").checked;
     if (event && !state.busy) $("privacyMessage").textContent = "Save to apply these settings to new runs.";
   }
 
@@ -122,11 +97,9 @@
       $("privacyLocal").checked = p.mode === "local";
       $("privacyCloud").checked = p.mode === "cloud";
       $("privacyCloudConsent").checked = p.cloud_consent;
-      $("privacyAllowMcp").checked = p.allow_mcp;
-      $("privacyLocalAssistant").checked = p.local_assistant_confirmed;
       $("privacyMessage").textContent = state.busy
         ? "A test is running. You can review privacy now and change it after the run stops."
-        : "Local only is the default. MCP access requires approval of the assistant you connect.";
+        : "Local only is the default. Cloud assisted lets you use cloud AI models and report integrations.";
     }
     privacyFields();
     $("privacyClose").focus();
@@ -142,15 +115,9 @@
     event.preventDefault();
     if (state.busy || !state.loaded) return;
     const cloud = $("privacyCloud").checked;
-    const allow = $("privacyAllowMcp").checked;
     if (cloud && !$("privacyCloudConsent").checked) {
       $("privacyMessage").textContent = "Confirm the data-sharing explanation before enabling Cloud assisted.";
       $("privacyCloudConsent").focus();
-      return;
-    }
-    if (!cloud && allow && !$("privacyLocalAssistant").checked) {
-      $("privacyMessage").textContent = "Confirm that your MCP assistant processes data locally, or leave MCP access off.";
-      $("privacyLocalAssistant").focus();
       return;
     }
     $("privacySave").disabled = true;
@@ -158,273 +125,42 @@
       state.privacy = await api("/api/settings/privacy", { method: "PUT",
         headers: { "Content-Type": "application/json", "X-Agentic-QA": "1" },
         body: JSON.stringify({ mode: cloud ? "cloud" : "local", cloud_consent: cloud,
-          allow_mcp: allow, local_assistant_confirmed: !cloud && allow }) });
+          allow_mcp: false, local_assistant_confirmed: false }) });
       state.loaded = true;
       render();
       window.dispatchEvent(new CustomEvent("blowai:privacychange", { detail: state.privacy }));
       closePrivacy();
-      loadConnection();
     } catch (error) {
       $("privacyMessage").textContent = error.message;
       $("privacySave").disabled = false;
     }
   }
 
-  function renderConnection() {
-    const status = $("mcpConnectionStatus"), note = $("mcpConnectionNote");
-    const c = state.connection;
-    status.className = "mcp-state";
-    if (!c) {
-      status.textContent = "Connection not checked";
-      note.textContent = "Start the UI and connect your MCP assistant using the configuration below.";
-      return;
-    }
-    const allowed = state.loaded && state.privacy.mcp_allowed;
-    if (!c.server_online) {
-      status.textContent = "Not connected";
-      note.textContent = "Connect an MCP client to this workspace. Copy the configuration below; connecting does not start a test.";
-    } else if (!allowed) {
-      status.textContent = "Access needs approval";
-      status.classList.add("pending");
-      note.textContent = "The MCP server is online. Open Privacy settings to approve your assistant before it can read results or start tests.";
-    } else if (c.assistant_active) {
-      status.textContent = "Assistant available";
-      status.classList.add("ready");
-      note.textContent = "Your assistant has reached Qpilot and its server is online. Send the prepared request in that assistant; runs appear here.";
-    } else {
-      status.textContent = "Server online";
-      note.textContent = "The MCP server is online and awaiting an assistant request. Ask your assistant to check the Qpilot connection.";
-    }
-  }
-
-  async function loadConnection() {
-    try {
-      state.connection = await api("/api/mcp/connection");
-      renderConnection();
-      if (state.workflow === "mcp" && !state.busy) {
-        const latest = await api("/api/runs/latest");
-        const available = latest && (latest.status === "running" || (latest.run && latest.report_ready));
-        if (state.workflow === "mcp" && !state.busy && available && latest.workflow === "mcp"
-            && latest.id !== state.lastAttachedId) {
-          state.lastAttachedId = latest.id;
-          window.dispatchEvent(new CustomEvent("blowai:mcpjob", { detail: latest }));
-        }
-      }
-    } catch (_) {
-      state.connection = null;
-      renderConnection();
-    }
-  }
-
-  async function copyText(text) {
-    try {
-      if (navigator.clipboard) { await navigator.clipboard.writeText(text); return true; }
-    } catch (_) {}
-    return false;
-  }
-
-  async function copyConfig() {
-    $("mcpPanelMessage").textContent = "Preparing configuration…";
-    try {
-      const text = JSON.stringify(await api("/api/mcp/config"), null, 2);
-      $("mcpConfigText").textContent = text;
-      $("mcpConfigText").hidden = false;
-      const copied = await copyText(text);
-      $("mcpPanelMessage").textContent = copied
-        ? "Configuration copied. Add it to your MCP client's server settings and reconnect."
-        : "Configuration is shown above. Select and copy it into your MCP client's server settings.";
-    } catch (error) { $("mcpPanelMessage").textContent = error.message; }
-  }
-
-  async function refreshMcpAndroidEnvironment() {
-    const note = $("mcpAndroidEnvNote");
-    const device = $("mcpAndroidDevice");
-    const appium = ($("mcpAndroidAppiumUrl") && $("mcpAndroidAppiumUrl").value.trim()) || "http://127.0.0.1:4723";
-    if (!note || !device) return;
-    const previousDevice = device.value;
-    const previousAvd = device.selectedOptions[0]?.dataset.avd || "";
-    note.textContent = "Checking Android SDK, Java, Appium and connected devices…";
-    device.replaceChildren(new Option("Checking devices…", ""));
-    try {
-      const response = await fetch("/api/android/environment?appium_url=" + encodeURIComponent(appium));
-      const data = await response.json();
-      if (!response.ok) throw new Error(detail(data, "Could not check the Android environment."));
-      device.replaceChildren(new Option("Choose a device", ""));
-      (data.devices || []).forEach((item) => {
-        const label = `${item.device_id} · ${item.status}${item.details ? " · " + item.details : ""}`;
-        const option = new Option(label, item.device_id);
-        option.disabled = item.status !== "device";
-        option.dataset.avd = item.avd_name || "";
-        device.add(option);
-      });
-      const connectedNames = new Set((data.devices || []).filter((item) => item.status === "device").map((item) => item.avd_name));
-      (data.emulators || []).filter((item) => !connectedNames.has(item.name)).forEach((item) => {
-        const option = new Option(`${item.name} · start emulator automatically`, item.device_id);
-        option.dataset.avd = item.name;
-        device.add(option);
-      });
-      if (previousDevice && [...device.options].some((option) => option.value === previousDevice && !option.disabled)) {
-        device.value = previousDevice;
-      } else if (previousAvd && [...device.options].some((option) => option.dataset.avd === previousAvd && !option.disabled)) {
-        device.value = [...device.options].find((option) => option.dataset.avd === previousAvd && !option.disabled).value;
-      } else {
-        const selectable = [...device.options].filter((option) => option.value && !option.disabled);
-        if (selectable.length === 1) device.value = selectable[0].value;
-      }
-      if (data.ok) note.textContent = "Android tools and a device are ready. Appium stays local to this computer.";
-      else if (data.can_prepare || data.can_start_emulator) {
-        note.textContent = "Installed tools are ready. Starting the prepared MCP request can launch local Appium and the selected emulator automatically.";
-      } else {
-        note.textContent = (data.errors || ["Android environment is not ready."])
-          .map(message => message.replaceAll("`", "")).join(" ");
-      }
-    } catch (error) {
-      note.textContent = error.message || "Could not check the Android environment.";
-      device.replaceChildren(new Option("Refresh device status first", ""));
-    }
-  }
-
   function syncFromStandard() {
-    if (state.engine === "web") {
-      const msg = $("msg");
-      if (msg && msg.value.trim()) {
-        state.targets.web = msg.value.trim();
-        if ($("mcpTarget")) $("mcpTarget").value = state.targets.web;
-      }
-      return;
+    if (state.engine !== "web") return;
+    const msg = $("msg");
+    if (msg && msg.value.trim()) {
+      state.targets.web = msg.value.trim();
+      if ($("mcpTarget")) $("mcpTarget").value = state.targets.web;
     }
-    const mode = $("androidMode");
-    if (mode && $("mcpAndroidSource")) {
-      const value = mode.value === "web" || mode.value === "installed" || mode.value === "apk" ? mode.value : "apk";
-      $("mcpAndroidSource").value = value;
-    }
-    const source = androidSource();
-    if (source === "web" && $("androidUrl") && $("androidUrl").value.trim()) {
-      $("mcpTarget").value = $("androidUrl").value.trim();
-    } else if (source === "installed" && $("androidPackage") && $("androidPackage").value.trim()) {
-      $("mcpTarget").value = $("androidPackage").value.trim();
-    } else if (source === "apk") {
-      // MCP keeps a path string (not a file upload). Prefer an existing MCP path; else neutral placeholder.
-      if (!($("mcpTarget").value || "").trim() || !/\.apk$/i.test($("mcpTarget").value)) {
-        $("mcpTarget").value = "";
-      }
-    }
-    if ($("androidAppiumUrl") && $("mcpAndroidAppiumUrl")) {
-      $("mcpAndroidAppiumUrl").value = $("androidAppiumUrl").value || "http://127.0.0.1:4723";
-    }
-    if ($("androidActivity") && $("mcpAndroidActivity")) {
-      $("mcpAndroidActivity").value = $("androidActivity").value || "";
-    }
-    if ($("androidTestBuild") && $("mcpAndroidTestBuild")) {
-      $("mcpAndroidTestBuild").checked = !!$("androidTestBuild").checked;
-    }
-    if ($("androidAuthorized") && $("mcpAndroidAuthorized")) {
-      $("mcpAndroidAuthorized").checked = !!$("androidAuthorized").checked;
-    }
-    if ($("androidDevice") && $("mcpAndroidDevice") && $("androidDevice").value) {
-      const std = $("androidDevice");
-      const mcp = $("mcpAndroidDevice");
-      let option = [...mcp.options].find((item) => item.value === std.value);
-      if (!option && std.value) {
-        option = new Option(std.selectedOptions[0]?.textContent || std.value, std.value);
-        option.dataset.avd = std.selectedOptions[0]?.dataset.avd || "";
-        mcp.add(option);
-      }
-      if (option) mcp.value = std.value;
-    }
-    state.targets.android = $("mcpTarget").value;
   }
 
   function syncToStandard() {
-    if (state.engine === "web") {
-      const target = ($("mcpTarget") && $("mcpTarget").value.trim()) || "";
-      if (target && $("msg") && !$("msg").disabled) $("msg").value = target;
-      state.targets.web = target;
-      return;
-    }
-    const source = androidSource();
-    if ($("androidMode")) $("androidMode").value = source;
+    if (state.engine !== "web") return;
     const target = ($("mcpTarget") && $("mcpTarget").value.trim()) || "";
-    if (source === "web" && $("androidUrl")) $("androidUrl").value = target;
-    else if (source === "installed" && $("androidPackage")) $("androidPackage").value = target;
-    if ($("androidAppiumUrl") && $("mcpAndroidAppiumUrl")) {
-      $("androidAppiumUrl").value = $("mcpAndroidAppiumUrl").value || "http://127.0.0.1:4723";
-    }
-    if ($("androidActivity") && $("mcpAndroidActivity")) {
-      $("androidActivity").value = $("mcpAndroidActivity").value || "";
-    }
-    if ($("androidTestBuild") && $("mcpAndroidTestBuild")) {
-      $("androidTestBuild").checked = !!$("mcpAndroidTestBuild").checked;
-    }
-    if ($("androidAuthorized") && $("mcpAndroidAuthorized")) {
-      $("androidAuthorized").checked = !!$("mcpAndroidAuthorized").checked;
-    }
-    state.targets.android = target;
-    if (typeof window.BlowAIChat !== "undefined" && window.BlowAIChat.updateAndroidFields) {
-      window.BlowAIChat.updateAndroidFields();
-    } else if ($("androidMode")) {
-      $("androidMode").dispatchEvent(new Event("change"));
-    }
-  }
-
-  async function prepareRequest() {
-    const target = $("mcpTarget").value.trim(), task = $("mcpTask").value.trim();
-    if (!target || !task) {
-      $("mcpPanelMessage").textContent = "Enter a target and describe what you want to check.";
-      return;
-    }
-    if (state.engine === "android") {
-      if (!$("mcpAndroidAuthorized") || !$("mcpAndroidAuthorized").checked) {
-        $("mcpPanelMessage").textContent = "Confirm ownership / permission before preparing the Android request.";
-        $("mcpAndroidAuthorized").focus();
-        return;
-      }
-      if (!$("mcpAndroidDevice") || !$("mcpAndroidDevice").value) {
-        $("mcpPanelMessage").textContent = "Choose an Android device (Refresh if the list is empty).";
-        return;
-      }
-    }
-    if (state.engine === "web" || androidSource() === "web") {
-      try {
-        const url = new URL(target);
-        if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) throw new Error();
-      } catch (_) {
-        $("mcpPanelMessage").textContent = "Enter a complete website URL without an embedded password.";
-        return;
-      }
-    } else if (androidSource() === "apk" && !/\.apk$/i.test(target)) {
-      $("mcpPanelMessage").textContent = "Enter the path to a trusted .apk on this computer (for example /path/to/app.apk).";
-      return;
-    } else if (androidSource() === "installed" && !/^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$/.test(target)) {
-      $("mcpPanelMessage").textContent = "Enter an installed Android package, such as com.example.myapp.";
-      return;
-    }
-    const button = $("copyMcpRequest"); button.disabled = true;
-    $("mcpPanelMessage").textContent = "Validating and preparing the local configuration...";
-    try {
-      if (!window.QpilotMcpSettings) throw new Error("Reload the latest Qpilot Studio to prepare a private request.");
-      const text = await window.QpilotMcpSettings.prepare(state.engine, target, task);
-      $("mcpRequestPreview").value = text; $("mcpRequestPreview").hidden = false;
-      const copied = await copyText(text);
-      $("mcpPanelMessage").textContent = copied
-        ? "Request prepared and copied. Private inputs stay local for up to 15 minutes. Paste it into your connected assistant; nothing has executed yet."
-        : "Request prepared below. Copy it into your connected assistant. Private inputs stay local for up to 15 minutes; nothing has executed yet.";
-    } catch(error) { $("mcpPanelMessage").textContent = error.message; }
-    finally { button.disabled = state.busy; }
+    if (target && $("msg") && !$("msg").disabled) $("msg").value = target;
+    state.targets.web = target;
   }
 
   function setEngine(engine) {
     const next = engine === "android" ? "android" : "web";
     if (next !== state.engine) {
-      state.targets[state.engine] = $("mcpTarget").value;
+      if ($("mcpTarget")) state.targets[state.engine] = $("mcpTarget").value;
       state.engine = next;
-      updateMcpTargetLabel();  // before restoring value / paint
-      $("mcpTarget").value = state.targets[next] || "";
-      $("mcpRequestPreview").hidden = true;
-      if (state.workflow === "mcp") syncFromStandard();
+      if ($("mcpTarget")) $("mcpTarget").value = state.targets[next] || "";
+      if (state.workflow === "mcp" && next === "web") syncFromStandard();
     }
     render();
-    if (state.workflow === "mcp" && state.engine === "android") refreshMcpAndroidEnvironment();
   }
 
   function setWorkflow(workflow, force) {
@@ -434,35 +170,16 @@
     if (next === "standard" && state.workflow === "mcp") syncToStandard();
     state.workflow = next;
     render();
-    if (state.workflow === "mcp") {
-      loadConnection();
-      if (state.engine === "android") refreshMcpAndroidEnvironment();
-    }
     window.dispatchEvent(new CustomEvent("blowai:workflowchange", { detail: state.workflow }));
   }
 
-  ["privacyStatusBtn", "privacySettingsBtn", "mcpPrivacyBtn"].forEach((id) => $(id).addEventListener("click", openPrivacy));
+  ["privacyStatusBtn", "privacySettingsBtn"].forEach((id) => { const el = $(id); if (el) el.addEventListener("click", openPrivacy); });
   ["privacyClose", "privacyCancel"].forEach((id) => $(id).addEventListener("click", closePrivacy));
   $("privacyModal").addEventListener("click", (event) => { if (event.target === $("privacyModal")) closePrivacy(); });
   $("privacyForm").addEventListener("submit", savePrivacy);
-  ["privacyLocal", "privacyCloud", "privacyAllowMcp", "privacyCloudConsent", "privacyLocalAssistant"].forEach((id) => $(id).addEventListener("change", privacyFields));
+  ["privacyLocal", "privacyCloud", "privacyCloudConsent"].forEach((id) => { const el = $(id); if (el) el.addEventListener("change", privacyFields); });
   $("standardWorkflowBtn").addEventListener("click", () => setWorkflow("standard"));
   $("mcpWorkflowBtn").addEventListener("click", () => setWorkflow("mcp"));
-  $("mcpAndroidSource").addEventListener("change", () => {
-    const source = androidSource();
-    if (source === "apk" && !/\.apk$/i.test(($("mcpTarget").value || "").trim())) {
-      $("mcpTarget").value = "";
-    } else if (source !== "apk") {
-      $("mcpTarget").value = "";
-    }
-    $("mcpRequestPreview").hidden = true;
-    updateMcpTargetLabel();
-    render();
-  });
-  $("mcpAndroidEnvRefresh").addEventListener("click", refreshMcpAndroidEnvironment);
-  $("mcpAndroidAppiumUrl").addEventListener("change", refreshMcpAndroidEnvironment);
-  $("copyMcpConfig").addEventListener("click", copyConfig);
-  $("copyMcpRequest").addEventListener("click", prepareRequest);
   document.addEventListener("keydown", (event) => {
     if ($("privacyModal").hidden) return;
     if (event.key === "Escape") { closePrivacy(); return; }
@@ -477,7 +194,6 @@
 
   window.QpilotWorkflow = {
     ready: null, providerAllowed, setEngine, setWorkflow, syncFromStandard, syncToStandard,
-    refreshMcpAndroidEnvironment,
     markAttached(id) { state.lastAttachedId = id; },
     setBusy(value) { state.busy = !!value; render(); },
     get workflow() { return state.workflow; },
@@ -488,9 +204,4 @@
   };
   window.BlowAIWorkflow = window.QpilotWorkflow; // Legacy extension alias.
   window.QpilotWorkflow.ready = loadPrivacy();
-  loadConnection();
-  document.addEventListener("visibilitychange", () => {
-    if (state.workflow === "mcp" && !document.hidden) loadConnection();
-  });
-  window.setInterval(() => { if (state.workflow === "mcp" && !document.hidden) loadConnection(); }, 5000);
 })();

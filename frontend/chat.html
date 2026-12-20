@@ -84,49 +84,12 @@
     </section>
     <section class="mcp-panel" id="mcpPanel" hidden aria-labelledby="mcpPanelTitle">
       <div class="mcp-panel-head"><div><span class="section-label">AI-ASSISTED TESTING</span><h2 id="mcpPanelTitle">Tell Qpilot what to test.</h2></div></div>
-      <p class="mcp-panel-copy">1. Enter the website. 2. Write what you want tested, in plain words. 3. Press <b>Run it here with Qpilot AI</b>, choose the AI model and account, and press it again. The AI turns your words into steps and checks; Qpilot runs them and reports what really happened.</p>
-      <details class="mcp-external"><summary>Use an external assistant instead (Cursor / Claude through MCP) - optional</summary>
-      <span class="mcp-state" id="mcpConnectionStatus" role="status" aria-live="polite">Checking connection…</span>
-      <div class="mcp-help" id="mcpHelpBlurb" role="note">
-        <table><caption>Where to configure, chat and test</caption><tbody>
-          <tr><th scope="row">Studio Standard</th><td>Composer / Android form in Qpilot — configure and run tests here.</td></tr>
-          <tr><th scope="row">MCP</th><td>External MCP client (Cursor/Claude) + Privacy approve — prepare the request in Studio, paste or ask in the assistant; Studio shows the run.</td></tr>
-          <tr><th scope="row">Testing always</th><td>Local <b>ui.bat</b> Studio — MCP does not replace Studio.</td></tr>
-        </tbody></table>
-      </div>
-      <p class="note" id="mcpConnectionNote" role="status"></p>
-      <details class="mcp-setup"><summary>Connect your assistant</summary>
-        <ol><li>Run <b>setup/install-mcp.bat</b> once.</li><li>Add the Qpilot server configuration to your MCP client.</li><li>Approve the assistant in <button type="button" class="inline-button" id="mcpPrivacyBtn">Privacy settings</button>, then ask it to check the connection.</li></ol>
-        <button class="secondary" id="copyMcpConfig" type="button">Copy server configuration</button>
-        <pre class="mcp-config" id="mcpConfigText" hidden tabindex="0" aria-label="MCP server configuration"></pre>
-      </details>
-      </details>
+      <p class="mcp-panel-copy">1. Enter the website. 2. Write what you want tested, in plain words. 3. Press <b>Run it here with Qpilot AI</b>, choose the AI model and account, and press it again. The AI turns your words into steps and checks; Qpilot runs them and reports what really happened — all on this computer, with no external assistant.</p>
       <div class="mcp-request">
-        <label for="mcpAndroidSource" id="mcpAndroidSourceLabel" hidden>Android app source</label>
-        <select id="mcpAndroidSource" hidden>
-          <option value="apk">APK path on this computer</option>
-          <option value="installed">Installed app package</option>
-        </select>
-        <div id="mcpAndroidControls" hidden>
-          <div class="note" id="mcpAndroidEnvNote" role="status" aria-live="polite">Checking Android tools and connected devices…</div>
-          <div class="row mcp-android-env-row">
-            <label class="mcp-device-label" for="mcpAndroidDevice">Android device
-              <select id="mcpAndroidDevice"><option value="">Refresh device status first</option></select>
-            </label>
-            <button class="secondary" id="mcpAndroidEnvRefresh" type="button">Refresh</button>
-          </div>
-          <label for="mcpAndroidAppiumUrl">Appium server URL</label>
-          <input id="mcpAndroidAppiumUrl" type="url" value="http://127.0.0.1:4723" spellcheck="false">
-          <label for="mcpAndroidActivity" id="mcpAndroidActivityLabel">Launch activity (optional)</label>
-          <input id="mcpAndroidActivity" type="text" spellcheck="false" placeholder=".MainActivity">
-          <label class="tick"><input type="checkbox" id="mcpAndroidTestBuild"><span><b>This is a test build</b> — test menus, forms, cart and approved login/logout flows. Payment and destructive actions remain blocked.</span></label>
-          <label class="tick"><input type="checkbox" id="mcpAndroidAuthorized"><span>I own this app or have permission to test it, and trust the APK.</span></label>
-        </div>
-        <label for="mcpTarget" id="mcpTargetLabel">Target</label>
+        <label for="mcpTarget" id="mcpTargetLabel">Website URL</label>
         <input id="mcpTarget" type="text" spellcheck="false" placeholder="https://your-test-site.example">
         <label for="mcpTask">What would you like to test? (one test per line)</label><textarea id="mcpTask" rows="3" maxlength="4000" placeholder="Log in as Admin, open PIM and search an employee by name and by ID - every result must match. Then press Reset."></textarea>
-        <div class="row"><button class="primary" id="copyMcpRequest" type="button">Prepare assistant request</button><span class="muted small">Review it, then paste it into your assistant.</span></div>
-        <textarea class="mcp-prepared" id="mcpRequestPreview" rows="8" readonly hidden aria-label="Prepared assistant request"></textarea>
+        <div class="row" id="mcpRunRow"></div>
       </div>
       <p class="muted small" id="mcpPanelMessage" role="status" aria-live="polite"></p>
     </section>
@@ -307,11 +270,7 @@
         <label class="privacy-mode"><input type="radio" name="privacyMode" id="privacyLocal" value="local" checked><span><b>Local only <small>Default</small></b><span>Use rules or local Ollama. Cloud AI and automatic Slack/Jira report sharing are disabled.</span></span></label>
         <label class="privacy-mode"><input type="radio" name="privacyMode" id="privacyCloud" value="cloud"><span><b>Cloud assisted</b><span>Enable cloud models. Page content, screenshots and test evidence may be sent to the provider you choose.</span></span></label>
       </fieldset>
-      <label class="tick privacy-consent" id="privacyCloudConsentField" hidden><input type="checkbox" id="privacyCloudConsent"><span>I agree that selected cloud models, approved assistants and configured report integrations may receive testing data.</span></label>
-      <div class="privacy-assistant">
-        <label class="tick"><input type="checkbox" id="privacyAllowMcp"><span><b>Allow my MCP assistant to access Qpilot</b><br>It can start permitted tests and read public run history, results and reports. Credentials and private session files are excluded.</span></label>
-        <label class="tick privacy-consent" id="privacyLocalAssistantField" hidden><input type="checkbox" id="privacyLocalAssistant"><span>I confirm this assistant processes tool data locally. Qpilot cannot verify where an assistant processes data.</span></label>
-      </div>
+      <label class="tick privacy-consent" id="privacyCloudConsentField" hidden><input type="checkbox" id="privacyCloudConsent"><span>I agree that selected cloud models and configured report integrations may receive testing data.</span></label>
       <p class="note" id="privacyMessage" role="status" aria-live="polite"></p>
       <div class="privacy-dialog-actions"><button class="secondary" id="privacyCancel" type="button">Cancel</button><button class="primary" id="privacySave" type="submit">Save privacy settings</button></div>
     </form>

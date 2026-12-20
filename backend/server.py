@@ -171,9 +171,7 @@ from backend.privacy import (  # noqa: E402 - workspace and application state ar
     public_policy,
     select_provider,
 )
-from backend.privacy_api import MCPPresence, register_privacy_api  # noqa: E402
-
-mcp_presence = MCPPresence()
+from backend.privacy_api import register_privacy_api  # noqa: E402
 
 
 def key_provider(key: str) -> str | None:
@@ -220,14 +218,6 @@ async def local_only(request: Request, call_next):
     elif resolved.get("version") is not None and not resolved.get("ok"):
         return JSONResponse({"detail": resolved.get("reason") or "unsupported API version"}, status_code=404)
     path = request.url.path
-    mcp_request = request.headers.get("x-qpilot-client", request.headers.get("x-blowai-client")) == "mcp"
-    if mcp_request:
-        control = path in {"/api/mcp/info", "/api/mcp/heartbeat"}
-        if path.startswith("/api/settings/"):
-            return JSONResponse({"detail": "Change privacy settings in the Qpilot UI."}, status_code=403)
-        if not control and not load_policy().allow_mcp:
-            return JSONResponse({"detail": "MCP data access is disabled. Approve your assistant in Privacy settings."},
-                                status_code=403)
     host = request.headers.get("host", "")
     host = host[:host.index("]") + 1] if host.startswith("[") and "]" in host else host.split(":")[0]
     if host.lower() not in UI_HOSTS:
@@ -479,17 +469,6 @@ def _job_or_404(job_id: int) -> dict:
     if not job:
         raise HTTPException(404, "job not found")
     return job
-
-
-def _mcp_visible_job(request, job):
-    """None when this caller may see the live test. A refusal response when they may not sign in.
-    False when the test belongs to another tenant."""
-    reader = _signed_in_reader(request.headers.get("authorization"), request.headers.get("x-qa-token"))
-    if isinstance(reader, JSONResponse):
-        return reader
-    if job is None or _refuse_job(job, reader) is None:
-        return None
-    return False
 
 
 def _refuse_job(job: dict, reader, action: str = "run.read"):
@@ -5587,21 +5566,12 @@ def component_inventory(run: str, page: str | None = None, offset: int = 0, limi
             "total": len(selected["components"]), "offset": offset, "limit": limit}
 
 
-# These read-only views have no optional MCP SDK dependency.
-from backend.mcp_api import register_mcp_api  # noqa: E402 - register views after their shared handlers exist
-
-register_mcp_api(app, jobs, lock, _run_dir, _read_json, mcp_presence, _mcp_visible_job)
-register_privacy_api(app, jobs, lock, mcp_presence,
+register_privacy_api(app, jobs, lock,
                      lambda: any(r.get("running") for r in rechecks.values()))
 
 from backend.requirements_api import register_requirements_api  # noqa: E402 - Jira / Confluence requirements
 
 register_requirements_api(app)
-
-from backend.mcp_prepared import register_prepared_api  # noqa: E402 - uses existing start handlers
-
-register_prepared_api(app, RunRequest, start_run, start_mobile_run, prepare_android_device,
-                      AndroidPrepareRequest, _privacy_provider, key_provider, KEY_ENV)
 
 
 def main() -> None:

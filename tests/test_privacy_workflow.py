@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from backend import privacy
-from backend.privacy_api import MCPPresence, register_privacy_api
+from backend.privacy_api import register_privacy_api
 
 
 @pytest.fixture
@@ -101,38 +101,13 @@ def test_local_model_redirect_and_proxy_are_blocked(policy_file, monkeypatch):
 def test_privacy_controls_are_locked_during_a_run(policy_file):
     app = FastAPI()
     jobs = {1: {"status": "running"}}
-    register_privacy_api(app, jobs, threading.Lock(), MCPPresence())
+    register_privacy_api(app, jobs, threading.Lock())
     with TestClient(app) as client:
         response = client.put("/api/settings/privacy", json={"mode": "cloud", "cloud_consent": True})
         assert response.status_code == 409
         assert not policy_file.exists()
         jobs.clear()
         assert client.put("/api/settings/privacy", json={"mode": "cloud"}).status_code == 422
-        assert not policy_file.exists()
-
-
-def test_presence_expires_and_never_claims_assistant_location_verified(policy_file, monkeypatch):
-    from backend import privacy_api
-    clock = [1000.0]
-    monkeypatch.setattr(privacy_api.time, "time", lambda: clock[0])
-    presence = MCPPresence()
-    presence.touch("a" * 32, active=True)
-    assert presence.status()["status"] == "blocked"
-    privacy.save_policy(privacy.PrivacyPolicy(allow_mcp=True, local_assistant_confirmed=True))
-    assert presence.status()["status"] == "active"
-    assert presence.status()["location_verified"] is False
-    clock[0] += 40
-    assert presence.status()["status"] == "offline"
-
-
-def test_mcp_cannot_read_history_or_approve_its_own_access(policy_file):
-    from backend import server
-    with TestClient(server.app, base_url="http://127.0.0.1") as client:
-        headers = {"X-Agentic-QA": "1", "X-BlowAI-Client": "mcp"}
-        assert client.get("/api/history", headers=headers).status_code == 403
-        assert client.get("/api/mcp/info", headers=headers).status_code == 200
-        assert client.put("/api/settings/privacy", headers=headers,
-                          json={"mode": "cloud", "cloud_consent": True, "allow_mcp": True}).status_code == 403
         assert not policy_file.exists()
 
 

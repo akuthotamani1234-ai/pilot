@@ -64,7 +64,7 @@
       return false;
     }
     if (workflow.workflow !== "standard") {
-      $("mcpPanelMessage").textContent = "Send your request through the connected assistant, or choose Standard testing.";
+      $("mcpPanelMessage").textContent = "Use Run it here with Qpilot AI, or choose Standard testing.";
       return false;
     }
     return true;
