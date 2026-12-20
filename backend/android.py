@@ -116,6 +116,14 @@ def _sdk_path() -> str | None:
     candidate = Path(local) / "Android" / "Sdk" if local else None
     if candidate and not folder_is_linked(candidate) and candidate.is_dir():
         return str(candidate)
+    # Default install locations, so the UI finds the SDK even when no env var is set.
+    for default in (
+        Path.home() / "Library" / "Android" / "sdk",   # macOS (Android Studio default)
+        Path.home() / "Android" / "Sdk",               # Linux (Android Studio default)
+        Path.home() / "Android" / "sdk",
+    ):
+        if not folder_is_linked(default) and default.is_dir():
+            return str(default)
     return sdk
 
 
@@ -137,6 +145,11 @@ def _appium_path() -> str | None:
     )
     if candidate and not folder_is_linked(candidate) and candidate.is_file():
         return str(candidate)
+    # Common install locations, so Appium is found even when it is not on PATH.
+    if os.name != "nt":
+        for default in (Path("/opt/homebrew/bin/appium"), Path("/usr/local/bin/appium")):
+            if default.is_file():  # is_file() follows the Homebrew symlink to appium's entry point
+                return str(default)
     return None
 
 
@@ -147,6 +160,12 @@ def _java_path() -> str | None:
     candidate = Path(home) / "bin" / name if home else None
     if candidate and not folder_is_linked(candidate) and candidate.is_file():
         return str(candidate)
+    # Android Studio bundles a JDK 17+ (macOS); prefer it over the /usr/bin/java stub that
+    # reports "Unable to locate a Java Runtime" when no real JDK is installed.
+    if os.name != "nt":
+        mac_jbr = Path("/Applications/Android Studio.app/Contents/jbr/Contents/Home") / "bin" / name
+        if mac_jbr.is_file():
+            return str(mac_jbr)
     found = shutil.which("java")
     if found:
         return found
