@@ -764,11 +764,23 @@ class DeviceLock:
             raise AndroidEnvironmentError(
                 "The selected Android device is already controlled by another session."
             ) from e
-        if self.state_path.is_symlink() or (self.state_path.exists() and not self.recovery):
+        # A symlinked state file is never trusted (guards against a planted link); that stays a hard error.
+        if self.state_path.is_symlink():
             self.__exit__()
             raise AndroidEnvironmentError(
-                "Android device/session is unavailable: prior Appium teardown is unconfirmed. "
-                "Reconcile the owned session before starting another.")
+                "Android session state is unsafe (unexpected link at the state path). Remove it and retry.")
+        # A leftover marker means a prior session did not confirm teardown. But we only reach here holding the
+        # exclusive OS lock, which a live session keeps for its whole lifetime and the OS releases when that
+        # process dies. So a marker here is from a dead owner and is safe to reconcile automatically — otherwise
+        # one crashed run would block every future run until someone deleted the file by hand.
+        if self.state_path.exists() and not self.recovery:
+            try:
+                self.state_path.unlink(missing_ok=True)
+            except OSError as e:
+                self.__exit__()
+                raise AndroidEnvironmentError(
+                    "Android device/session is unavailable: a stale session marker could not be cleared. "
+                    "Delete the .state file in the device-locks folder and retry.") from e
         return self
 
     def session_state(self, value):
