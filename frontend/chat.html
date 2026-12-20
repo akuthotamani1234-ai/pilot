@@ -110,6 +110,11 @@
         <button class="secondary" id="mobileCancel" type="button">Switch to web</button></div>
       <div class="note" id="androidEnvNote" role="status" aria-live="polite">Checking Android tools and connected devices...</div>
       <button class="secondary" id="androidEnvRefresh" type="button">Refresh device status</button>
+      <section id="androidAiIntent" class="card" hidden>
+        <div><span class="section-label">AI-ASSISTED TESTING</span> <b>Tell Qpilot what to test.</b></div>
+        <p class="muted small">Write what you want tested, in plain words &mdash; one scenario per line. Qpilot plans the steps and runs them on the device. Leave blank to explore the whole app.</p>
+        <label class="wide"><textarea id="androidIntent" rows="3" maxlength="12000" placeholder="e.g. Log in, add a product to the cart, and check the cart shows it with the right price."></textarea></label>
+      </section>
       <div class="fields">
         <label>App source
           <select id="androidMode" aria-describedby="androidSourceHelp"><option value="apk">Upload an APK</option><option value="installed">Already installed on the device</option></select>

@@ -609,7 +609,11 @@
       max_test_cases: 300
     }));
     data.append("expected_destinations", $("androidExpectations").value);
-    data.append("requirements", $("androidRequirements").value);
+    // In AI-assisted mode the prominent "what to test" box is the requirements. When it has text it wins over the
+    // advanced Requirements field; otherwise fall back to the advanced field (Standard mode uses that field directly).
+    const intentEl = $("androidIntent");
+    const aiIntent = (document.body.dataset.workflow === "mcp" && intentEl) ? intentEl.value.trim() : "";
+    data.append("requirements", aiIntent || $("androidRequirements").value);
     data.append("expected_values", $("androidExpectedValues").value);
     const contractText = $("androidContract").value.trim();
     if (contractText) {

@@ -42,6 +42,9 @@
     if (android && $("androidStart") && !state.busy) {
       $("androidStart").textContent = aiAssisted ? "Run it here with Qpilot AI" : "Start Android test";
     }
+    // The plain-English "what to test" box is what makes Android AI-assisted different from Standard:
+    // show it only in AI-assisted mode. Its value feeds the run's requirements (see androidRequest).
+    if ($("androidAiIntent")) $("androidAiIntent").hidden = !(aiAssisted && android);
     const mcpTargetLabel = $("mcpTargetLabel");
     if (mcpTargetLabel) mcpTargetLabel.textContent = "Website URL";
     updateAndroidProviders();
