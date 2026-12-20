@@ -670,7 +670,12 @@
   }
 
   async function startMobileRun() {
-    if (!await standardReady()) return;
+    // Android runs here in BOTH Standard and AI-assisted modes, so don't require the "standard" workflow
+    // (standardReady would block AI-assisted and write to the hidden web panel). Only privacy must be loaded.
+    if (!workflow.loaded && !await workflow.ready) {
+      $("androidRunNote").textContent = "Privacy settings could not be loaded. Open Privacy & connections before starting.";
+      return;
+    }
     const form = $("mobileForm");
     if (!form.reportValidity() || timer || mobilePreparing) return;
     if (androidWarmupPromise) await androidWarmupPromise;
